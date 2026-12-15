@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#eef7f6" />
+    <title>Citadela Electron · Circuit Workspace</title>
+    <link rel="icon" type="image/png" href="./assets/citadela-logo.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand" aria-label="Citadela Electron">
+          <div class="brand-mark" aria-hidden="true"><img class="brand-logo" src="./assets/citadela-logo.png" alt="" /></div>
+          <div class="brand-name"><strong>Citadela Electron</strong><span>CREATE · EXPLORE</span></div>
+        </div>
+        <div class="project-heading"><span class="project-kicker">PROJECT</span><strong>Untitled circuit</strong></div>
+        <div class="file-actions" aria-label="Circuit file actions">
+          <label class="example-picker-label visually-hidden" for="exampleCircuit">Examples</label>
+          <select id="exampleCircuit" class="example-picker" aria-label="Load an example circuit">
+            <option value="">Explore examples…</option>
+            <option value="capacitor">Capacitor charge / release</option>
+            <option value="inductor">Inductor magnetic field</option>
+            <option value="led">LED junction</option>
+            <option value="motor">Motor and magnetic field</option>
+            <option value="arduino">Arduino I/O, LED, and servo</option>
+          </select>
+          <button id="openSchemeAssistant" class="top-action top-action-ai" type="button" aria-haspopup="dialog" aria-controls="schemeAssistantDialog" title="Build a circuit from a prompt, offline"><span class="action-symbol" aria-hidden="true">✦</span> Ask AI</button>
+          <button id="newCircuit" class="top-action" type="button" title="Create a new circuit"><span class="action-symbol" aria-hidden="true">＋</span> New</button>
+          <button id="loadCircuit" class="top-action" type="button" title="Open a saved circuit"><span class="action-symbol" aria-hidden="true">↥</span> Open</button>
+          <button id="saveCircuit" class="top-action top-action-accent" type="button" title="Save circuit as JSON"><span class="action-symbol" aria-hidden="true">↧</span> Save</button>
+          <button id="exportCad" class="top-action" type="button" title="Export KiCad and EasyEDA project files as a ZIP"><span class="action-symbol" aria-hidden="true">⇧</span> Export CAD</button>
+          <input id="loadFile" type="file" accept=".json,application/json" hidden />
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="palette-panel" aria-labelledby="paletteTitle">
+          <div class="palette-header">
+            <div class="panel-kicker">01 / LIBRARY</div>
+            <h1 id="paletteTitle">Components</h1>
+            <p>Pick a part and place it on the canvas.</p>
+            <label class="search-box" for="paletteSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.5"/><path d="m15.8 15.8 4.1 4.1"/></svg><input id="paletteSearch" type="search" placeholder="Search components" autocomplete="off" spellcheck="false" /></label>
+            <div class="palette-create-row"><span id="componentLibraryCount">Built-in parts</span><button id="openCustomPartDialog" type="button" aria-haspopup="dialog" aria-controls="customPartDialog">＋ Add your part</button></div>
+          </div>
+          <div id="paletteList" class="palette-list" aria-live="polite">
+            <div class="palette-loading">Loading component library…</div>
+          </div>
+          <div class="palette-footer">
+            <div class="palette-footer-hint"><span class="palette-footer-icon" aria-hidden="true">✦</span><span>Click to place · <kbd>Esc</kbd> to cancel</span></div>
+            <div class="palette-data-actions">
+              <button id="exportLibraryDatabase" type="button" title="Export the component library database">Export database</button>
+              <button id="importLibraryDatabase" type="button" title="Import a component library database">Import database</button>
+            </div>
+          </div>
+        </aside>
+
+        <section class="editor-panel" aria-label="Circuit editor and physics preview">
+          <nav class="view-tabs" aria-label="Circuit views">
+            <div class="view-tabs-group" role="tablist" aria-label="Circuit views">
+              <button id="previewTab" class="view-tab is-active" type="button" role="tab" aria-label="3D Physics Preview" aria-selected="true" aria-controls="viewport"><span class="view-tab-icon" aria-hidden="true">◈</span> 3D view</button>
+              <button id="schematicTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="schematicViewport"><span class="view-tab-icon" aria-hidden="true">⌁</span> Schematic</button>
+              <button id="pcbTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="pcbViewport"><span class="view-tab-icon" aria-hidden="true">▣</span> PCB</button>
+            </div>
+            <button id="inspectElectrons" class="view-inspect" type="button" aria-controls="electronMicroscopePanel" aria-expanded="false" title="Inspect the selected wire, or automatically choose a live wire"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5M8 11h5m-2.5-2.5v5"/></svg> Inspect electrons</button>
+            <button id="popoutPreview" class="view-popout" type="button" title="Open a separate 3D preview window"><span aria-hidden="true">↗</span> Pop out</button>
+          </nav>
+          <div class="editor-toolbar">
+            <div class="edit-actions" role="toolbar" aria-label="Edit actions">
+              <button id="undoButton" class="icon-button" type="button" aria-label="Undo" title="Undo (Ctrl+Z / ⌘Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H4V3M4 8a9 9 0 1 1-.3 7"/></svg></button>
+              <button id="redoButton" class="icon-button" type="button" aria-label="Redo" title="Redo (Ctrl+Y / ⌘⇧Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8h5V3m0 5a9 9 0 1 0 .3 7"/></svg></button>
+              <button id="rotateButton" class="icon-button" type="button" aria-label="Rotate selected component" title="Rotate selected component (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7V3h-4M20 7a8 8 0 1 0 1 7M9 9l3-2 3 2"/></svg></button>
+            </div>
+            <div class="toolbar-hint">Drag to move <span>·</span> click pins to wire</div>
+            <button id="showDisplaySettings" class="icon-button display-button" type="button" aria-label="Open display controls" title="Component, electron density, field, and time controls">◐</button>
+            <button id="resetView" class="icon-button reset-button" type="button" aria-label="Reset 3D camera" title="Reset 3D camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 6.4M3 4v7h7"/></svg></button>
+            <button id="toggleSimulation" class="run-button" type="button" aria-label="Pause simulation"><span class="run-icon" aria-hidden="true"><i></i><i></i></span><span class="run-label">Pause</span></button>
+          </div>
+
+          <div id="pcbToolbar" class="pcb-toolbar" role="toolbar" aria-label="PCB board tools" hidden>
+            <label class="pcb-place-field" for="pcbPlaceTool"><span>＋ Place</span><select id="pcbPlaceTool" aria-label="Place PCB item"><option value="">Choose item…</option><option value="via">Via</option><option value="hole">Mounting hole</option><option value="plated-hole">Plated drill hole</option><option value="text">Silkscreen text</option><option value="rectangle">Rectangular outline</option><option value="polygon">Polygon outline</option></select></label>
+            <button id="pcbDrawBoard" class="pcb-tool" type="button" aria-pressed="false" title="Drag on the PCB canvas to draw a rectangular board outline">▣ <span>Draw board</span></button>
+            <label class="pcb-size-field">W <input id="pcbBoardWidth" type="number" min="10" max="500" step="1" inputmode="decimal" aria-label="PCB width in millimetres" /> <span>mm</span></label>
+            <label class="pcb-size-field">H <input id="pcbBoardHeight" type="number" min="10" max="500" step="1" inputmode="decimal" aria-label="PCB height in millimetres" /> <span>mm</span></label>
+            <span class="pcb-toolbar-divider" aria-hidden="true"></span>
+            <button id="pcbAutoArrange" class="pcb-tool" type="button" title="Arrange components within the board outline">✦ <span>Arrange</span></button>
+            <button id="pcbRotateFootprint" class="pcb-tool" type="button" title="Rotate selected footprint by 90 degrees">↻ <span>Rotate</span></button>
+            <button id="pcbRouteTrace" class="pcb-tool pcb-route-tool" type="button" aria-pressed="false" title="Click two pads to auto-route; click the board between them to place manual bends">⌁ <span>Route trace</span></button>
+            <button id="pcbCheckBoard" class="pcb-tool" type="button" title="Check trace clearance, holes, and unrouted connections">✓ <span>Check board</span></button>
+            <button id="pcbFitView" class="pcb-tool pcb-tool-icon" type="button" title="Fit the PCB board in view" aria-label="Fit PCB board in view">⤢</button>
+            <span class="pcb-toolbar-spacer"></span>
+            <div class="pcb-view-switch" role="group" aria-label="PCB view">
+              <button id="pcbView2d" type="button" class="is-active" aria-pressed="true" title="2D PCB editor">2D</button>
+              <button id="pcbView3d" type="button" aria-pressed="false" title="3D PCB layout">3D</button>
+            </div>
+            <span id="pcbBoardSizeText" class="pcb-board-size-label" aria-live="polite">Board</span>
+          </div>
+
+          <div class="stage" data-view="preview">
+            <div id="viewport" class="viewport" role="region" aria-label="Interactive 3D circuit editor"></div>
+            <div id="schematicViewport" class="schematic-viewport" role="region" aria-label="Interactive 2D circuit schematic"></div>
+            <div id="pcbViewport" class="pcb-viewport" role="region" aria-label="Interactive PCB component placement"></div>
+            <div id="pcb3dViewport" class="pcb-3d-viewport" role="region" aria-label="Interactive 3D PCB layout"></div>
+            <div class="viewport-vignette" aria-hidden="true"></div>
+            <div class="stage-label preview-only"><span class="stage-label-dot"></span><span id="stageModeLabel">3D PHYSICS PREVIEW</span></div>
+            <div class="stage-label schematic-only"><span class="stage-label-dot"></span> 2D SCHEMATIC</div>
+            <div class="stage-label pcb-only"><span class="stage-label-dot"></span> PCB LAYOUT</div>
+            <div class="stage-corner preview-only"><span class="corner-line"></span><strong>See inside</strong><span>Select a resistor to magnify its spiral.</span></div>
+            <div class="stage-corner schematic-only"><span class="corner-line"></span><strong>Build your circuit</strong><span>Click two terminals to wire them.</span></div>
+            <section id="electronMicroscopePanel" class="electron-microscope-panel preview-only" aria-label="Magnified electron sample" hidden><div class="electron-microscope-heading"><strong>Electron microscope</strong><button id="closeElectronMicroscope" type="button" aria-label="Close electron microscope">×</button></div><p id="electronMicroscopeCount">2 nm copper sample</p><small>One glyph per modeled electron in this cube. Positions are a statistical snapshot, not tracked paths.</small><p id="electronMicroscopeChargeState" class="charge-microscope-state" hidden></p><p id="electronFlowLensCount" class="flow-lens-count" hidden></p><small id="electronFlowLensDetail" hidden></small></section>
+            <div class="stage-help" id="hintText">Drag parts to move · click pins to connect</div>
+            <div class="pcb-readout pcb-only" aria-live="polite"><span><strong id="pcbComponentCount">0</strong> parts</span><span class="pcb-readout-divider"></span><span><strong id="pcbAirwireCount">0</strong> unrouted connections</span></div>
+            <div id="pcbRouteHint" class="pcb-route-hint pcb-only" role="status" aria-live="polite">Click a pad to start a trace</div>
+            <div class="viewport-controls preview-only">DRAG TO ORBIT <span>·</span> SCROLL TO ZOOM</div>
+            <div class="viewport-controls schematic-only">DRAG TO MOVE <span>·</span> CLICK PINS TO WIRE</div>
+          </div>
+
+          <div class="statusbar"><div class="status-message"><span class="status-dot"></span><span id="statusText" aria-live="polite">Ready to edit</span></div><span class="status-divider"></span><span id="densityStatus" class="density-status">STARTING DENSITY VIEW</span><span class="status-spacer"></span><span class="time-label">MODEL TIME</span><strong id="simulationTime">0.000 s</strong></div>
+        </section>
+
+        <aside class="detail-panel" aria-label="Component properties and measurements">
+          <div class="detail-scroll">
+            <div class="pcb-side-tabs" role="tablist" aria-label="PCB controls">
+              <button id="pcbPropertiesTab" type="button" role="tab" aria-selected="true" aria-controls="inspector">Properties</button>
+              <button id="pcbOptionsTab" type="button" role="tab" aria-selected="false" aria-controls="pcbOptionsPanel">Options</button>
+            </div>
+            <section class="detail-section inspector-section" aria-labelledby="inspectorTitle">
+              <div class="panel-kicker">02 / SELECTED PART</div>
+              <div class="detail-title-row"><h2 id="inspectorTitle">Properties</h2><span class="title-indicator" aria-hidden="true"></span></div>
+              <div id="inspector" class="inspector" aria-live="polite"><div class="inspector-empty"><span class="empty-icon" aria-hidden="true">◇</span><strong>No component selected</strong><p>Click a part on the board to edit its values, orientation, or name.</p></div></div>
+            </section>
+
+            <section id="pcbOptionsPanel" class="detail-section pcb-options-panel" aria-labelledby="pcbOptionsTitle">
+              <div class="panel-kicker">PCB / ROUTING</div>
+              <h2 id="pcbOptionsTitle">Board options</h2>
+              <p class="pcb-options-intro">Defaults for the next trace. Select a trace to change its own properties.</p>
+              <div class="pcb-option-field"><label for="pcbTraceWidth">Trace width <span>mm</span></label><input id="pcbTraceWidth" type="number" min="0.15" max="5" step="0.05" value="0.5" /></div>
+              <div class="pcb-option-field"><label for="pcbBendAngle">Trace bends</label><select id="pcbBendAngle"><option value="45">45°</option><option value="90">90°</option></select></div>
+              <div class="pcb-option-field"><label for="pcbGridSize">Routing grid <span>mm</span></label><select id="pcbGridSize"><option value="0.25">0.25</option><option value="0.5" selected>0.5</option><option value="1">1</option><option value="2.5">2.5</option></select></div>
+              <div class="pcb-option-field"><label for="pcbClearance">Clearance <span>mm</span></label><input id="pcbClearance" type="number" min="0.1" max="2" step="0.05" value="0.25" /></div>
+              <div class="pcb-option-field"><label for="pcbCopperLayer">Copper layer</label><select id="pcbCopperLayer"><option value="F.Cu">Front copper</option><option value="B.Cu">Back copper</option></select></div>
+              <div class="pcb-option-field pcb-color-field"><label for="pcbTraceColor">Trace color</label><input id="pcbTraceColor" type="color" value="#27a3a8" /><output id="pcbTraceColorValue" for="pcbTraceColor">#27A3A8</output></div>
+              <div class="pcb-options-divider"></div>
+              <div class="pcb-option-field"><label for="pcbBoardThickness">Board thickness <span>mm</span></label><input id="pcbBoardThickness" type="number" min="0.6" max="3.2" step="0.1" value="1.6" /></div>
+              <div class="pcb-option-field pcb-color-field"><label for="pcbMaskColor">Solder mask</label><input id="pcbMaskColor" type="color" value="#157b78" /><output id="pcbMaskColorValue" for="pcbMaskColor">#157B78</output></div>
+              <p class="pcb-options-note">Trace colors help distinguish routes on screen. Copper layers and widths export to CAD.</p>
+              <div id="pcbDrcReport" class="pcb-drc-report" role="status" aria-live="polite" hidden></div>
+            </section>
+
+            <section class="detail-section measurements" aria-labelledby="measureTitle">
+              <div class="panel-kicker">03 / LIVE ANALYSIS</div>
+              <h2 id="measureTitle">Measurements</h2>
+              <div class="metric-grid"><div class="metric metric-primary"><span>CURRENT</span><strong id="currentValue">0.50 <small>A</small></strong></div><div class="metric"><span>DISSIPATED</span><strong id="powerValue">6.0 <small>W</small></strong></div></div>
+              <div class="quick-stats"><div class="analysis-line"><span>Components</span><strong id="componentCount">3</strong></div><div class="analysis-line"><span>Wires</span><strong id="wireCount">3</strong></div></div>
+              <details class="disclosure-card advanced-metrics"><summary>More measurements</summary><div class="disclosure-content">
+                <div class="analysis-line"><span>Mobile wire electrons</span><strong id="mobileElectronCount">—</strong></div>
+                <div class="analysis-line"><span>All wire electrons</span><strong id="allElectronCount">—</strong></div>
+                <div class="analysis-line"><span>Peak wire drift / model s</span><strong id="electronDriftValue">—</strong></div>
+                <div class="analysis-line"><span>Max net drift</span><strong id="electronDriftTotal">—</strong></div>
+                <div class="drift-ruler" aria-label="Maximum net electron drift shown against one millimeter"><div class="drift-ruler-track"><span id="driftRulerFill"></span></div><div class="drift-ruler-labels"><span>0</span><span>1 mm</span></div></div>
+                <div class="analysis-line"><span>Peak wire electrons / s</span><strong id="electronFluxValue">—</strong></div>
+                <div class="analysis-line" title="Estimated field propagation speed from the effective permittivity."><span>Signal speed estimate</span><strong id="signalSpeedValue">—</strong></div>
+                <div class="analysis-line" title="Estimated one-way field transit time from the drawn wire length. Circuit currents use lumped copper resistance."><span>Longest wire delay estimate</span><strong id="signalDelayValue">—</strong></div>
+                <div class="analysis-line"><span>Field segments</span><strong id="magneticSourcesValue">0</strong></div>
+                <div class="analysis-line"><span>Peak field</span><strong id="magneticStrengthValue">0 µT</strong></div>
+                <div class="analysis-line"><span>Hottest part</span><strong id="hottestValue">22.0 °C</strong></div>
+                <p class="measurement-note">Wire counts use copper estimates. Field and junction readings are approximate.</p>
+              </div></details>
+              <div id="analysisWarnings" class="analysis-warnings" aria-live="polite"></div>
+            </section>
+
+            <section class="detail-section visual-settings" aria-labelledby="visualSettingsTitle">
+              <div class="panel-kicker">04 / DISPLAY CONTROLS</div>
+              <h2 id="visualSettingsTitle">Inside the circuit</h2>
+              <div class="setting-row time-setting" title="At 1×, one elapsed second targets one simulated second. Circuit, heat, and electron drift share that clock."><label for="timeScale">Simulation speed <output id="timeScaleValue" for="timeScale">1×</output></label><input id="timeScale" type="range" min="-200" max="100" step="1" value="0" /><div class="setting-range-labels"><span>Slow</span><button id="realTimeSpeed" type="button" class="real-time-speed">Real time</button><span>Fast</span></div><p id="timeScaleFeedback" class="time-scale-feedback" role="status" hidden></p></div>
+              <div class="workspace-size-setting" role="group" aria-labelledby="workspaceSizeTitle">
+                <div class="workspace-size-heading"><strong id="workspaceSizeTitle">Workspace size</strong><button id="fitBoardToCircuit" type="button" title="Shrink the board around the placed parts and wire bends">Fit circuit</button></div>
+                <div class="setting-row"><label for="boardWidth">Width <output id="boardWidthValue" for="boardWidth">18 units</output></label><input id="boardWidth" type="range" min="12" max="80" step="0.5" value="18" /></div>
+                <div class="setting-row"><label for="boardHeight">Height <output id="boardHeightValue" for="boardHeight">11.5 units</output></label><input id="boardHeight" type="range" min="8" max="50" step="0.5" value="11.5" /></div>
+                <p>Parts and wire bends stay in place.</p>
+              </div>
+              <div class="layer-group" aria-label="Circuit layers">
+                <label class="layer-switch" for="electronDensityLayer"><span><strong>Electron density</strong><small>Filled copper wires</small></span><input id="electronDensityLayer" type="checkbox" checked /></label>
+                <label class="layer-switch" for="electronFlowLayer"><span><strong>Flow overlay</strong><small>Wires and component interiors</small></span><input id="electronFlowLayer" type="checkbox" checked /></label>
+              </div>
+              <div class="setting-row flow-view-setting"><label for="flowView">Flow view</label><select id="flowView"><option value="signal">Signal pulses</option><option value="carrier">Electron drift (3D)</option></select></div>
+              <div class="setting-row particle-size-setting" title="Changes the visible diameter of particles in wires, components, and magnified views. Circuit physics stays the same."><label for="particleSizeScale">Particle size <output id="particleSizeScaleValue" for="particleSizeScale">1×</output></label><input id="particleSizeScale" type="range" min="0.5" max="6" step="0.25" value="1" /><div class="setting-range-labels"><span>0.5×</span><span>6×</span></div></div>
+              <div class="flow-readouts"><p id="electronFlowReadout" class="flow-readout">Preparing wire flow…</p><p id="componentFlowReadout" class="flow-readout">Preparing interiors…</p></div>
+              <label class="layer-switch" for="electronChargeColorLayer"><span><strong>Charge colors</strong><small>Potential and capacitor phase</small></span><input id="electronChargeColorLayer" type="checkbox" checked /></label>
+              <div class="charge-color-legend" aria-label="Charging color legend"><span><i class="charge-swatch charge-neutral"></i>Neutral / steady</span><span><i class="charge-swatch charge-positive"></i>Positive / charging</span><span><i class="charge-swatch charge-negative"></i>Negative potential</span><span><i class="charge-swatch charge-discharging"></i>Capacitor discharge</span></div>
+              <p id="electronChargeReadout" class="flow-readout charge-readout">Waiting for conductor voltage…</p>
+              <div class="layer-group" aria-label="Component layers">
+                <label class="layer-switch" for="componentExteriors"><span><strong>Component shells</strong><small>Actual 3D housings</small></span><input id="componentExteriors" type="checkbox" /></label>
+                <label class="layer-switch" for="magneticField"><span><strong>Magnetic field</strong><small>Current-driven field lines</small></span><input id="magneticField" type="checkbox" checked /></label>
+                <label class="layer-switch" for="temperatureLayer"><span><strong>Heat map</strong><small>Estimated component warmth</small></span><input id="temperatureLayer" type="checkbox" /></label>
+              </div>
+              <div class="setting-row ambient-row"><label for="ambientTemp">Ambient temperature <span>°C</span></label><input id="ambientTemp" type="number" min="-40" max="100" step="1" value="22" /></div>
+              <div class="thermal-legend" aria-hidden="true"><div class="thermal-scale"></div><span>22 °C</span><span>160 °C</span></div>
+              <details class="disclosure-card advanced-settings"><summary>Advanced wire settings</summary><div class="disclosure-content">
+                <div class="setting-row permittivity-row"><label for="wirePermittivity">Wire ε<sub>eff</sub></label><input id="wirePermittivity" type="number" min="1" max="20" step="0.01" value="2.77" /><p>Used for the signal delay estimate.</p></div>
+                <div class="setting-row permittivity-row"><label for="wireArea">Copper area (mm²)</label><input id="wireArea" type="number" min="0.05" max="20" step="0.01" value="1" /><p>Sets wire resistance, electron count, and drift speed.</p></div>
+              </div></details>
+              <details class="disclosure-card science-note"><summary>What do the particles show?</summary><div class="disclosure-content">
+                <p>Signal pulses trace live current paths with expanded transit time so they stay visible. The microscope shows the slower mean drift of carrier groups. Component interiors use illustrative geometry.</p>
+                <p>A capacitor gathers carriers on separate plates; none crosses its dielectric. Colors show conductor potential or capacitor phase. Electrons remain negatively charged.</p>
+                <p><span class="field-out">⊙</span> field out of the board · <span class="field-in">⊗</span> into the board.</p>
+              </div></details>
+            </section>
+
+            <section class="detail-section guide-section" aria-labelledby="guideTitle">
+              <details class="guide-disclosure"><summary id="guideTitle">How to wire a circuit</summary>
+                <div class="guide-step"><span>1</span><p>Place two parts from the library.</p></div>
+                <div class="guide-step"><span>2</span><p>Click a cyan terminal, then the destination terminal.</p></div>
+                <div class="guide-step"><span>3</span><p>Connect the return to GND. Drag wires to adjust bends.</p></div>
+                <details class="guide-extra"><summary>Terminal labels</summary><p><code>A/B</code> two ends · <code>G</code> gate · <code>D/S</code> drain/source · <code>B/C/E</code> base/collector/emitter · <code>IN/OUT</code> signal direction</p><p>Uno R3: <code>D0–D13</code> digital I/O, <code>A0–A5</code> analog or digital I/O. Select the board and open <strong>Arduino code</strong> to upload a sketch.</p></details>
+              </details>
+            </section>
+          </div>
+        </aside>
+      </main>
+      <dialog id="unoEditor" class="uno-editor" aria-labelledby="unoCodeTitle">
+        <div class="uno-editor-body">
+          <div class="uno-editor-header">
+            <h2 id="unoCodeTitle">Arduino code</h2>
+            <button id="closeUnoEditor" class="scheme-assistant-close" type="button" aria-label="Close Arduino editor">×</button>
+          </div>
+          <div class="uno-code-actions">
+            <button id="unoUpload" class="uno-primary" type="button">Upload</button>
+            <button id="unoReset" type="button" disabled>Reset Uno</button>
+            <label for="unoCodeFile">Open .ino or .hex</label>
+            <input id="unoCodeFile" type="file" accept=".ino,.hex" />
+          </div>
+          <p id="unoCodeStatus" role="status" aria-live="polite"></p>
+          <div id="unoSource" class="uno-source"></div>
+          <pre id="unoDiagnostics" class="uno-diagnostics" aria-label="Compiler output" hidden></pre>
+          <section aria-labelledby="unoSerialTitle" class="uno-serial">
+            <div class="uno-serial-heading"><h3 id="unoSerialTitle">Serial monitor</h3><button id="unoClearSerial" type="button">Clear</button></div>
+            <pre id="unoSerialLog" aria-label="Serial output"></pre>
+            <form id="unoSerialForm"><input id="unoSerialInput" maxlength="256" aria-label="Serial message" placeholder="Send a line to the sketch" /><button id="unoSerialSend" type="submit" disabled>Send</button></form>
+          </section>
+        </div>
+      </dialog>
+      <dialog id="mosfetPicker" class="mosfet-picker" aria-labelledby="mosfetPickerTitle">
+        <div class="mosfet-picker-body">
+          <div class="mosfet-picker-header">
+            <h2 id="mosfetPickerTitle">Choose a MOSFET</h2>
+            <button id="closeMosfetPicker" class="scheme-assistant-close" type="button" aria-label="Cancel MOSFET selection">×</button>
+          </div>
+          <label for="mosfetSearch">Search MOSFETs</label>
+          <input id="mosfetSearch" type="search" placeholder="Model, manufacturer, package, or catalog ID" autocomplete="off" />
+          <p id="mosfetCount" role="status"></p>
+          <div id="mosfetResults" class="mosfet-results" aria-label="Catalog matches"></div>
+          <button id="useGenericMosfet" class="mosfet-generic" type="button">Use generic MOSFET</button>
+        </div>
+      </dialog>
+      <dialog id="bjtPicker" class="mosfet-picker" aria-labelledby="bjtPickerTitle">
+        <div class="mosfet-picker-body">
+          <div class="mosfet-picker-header">
+            <h2 id="bjtPickerTitle">Choose a bipolar transistor</h2>
+            <button class="scheme-assistant-close" type="button" aria-label="Cancel transistor selection">×</button>
+          </div>
+          <label for="bjtSearch">Search transistors</label>
+          <input id="bjtSearch" type="search" placeholder="Model, manufacturer, package, or complementary part" autocomplete="off" />
+          <p role="status"></p>
+          <div class="mosfet-results" aria-label="Catalog matches"></div>
+          <button class="mosfet-generic" type="button">Use generic transistor</button>
+        </div>
+      </dialog>
+      <dialog id="electricalPartsPicker" class="mosfet-picker" aria-labelledby="electricalPartsTitle">
+        <div class="mosfet-picker-body">
+          <div class="mosfet-picker-header">
+            <h2 id="electricalPartsTitle">Choose a component</h2>
+            <button class="scheme-assistant-close" type="button" aria-label="Cancel component selection">×</button>
+          </div>
+          <label for="electricalPartsSearch">Search parts</label>
+          <input id="electricalPartsSearch" type="search" placeholder="Model, manufacturer, package, or subtype" autocomplete="off" />
+          <p role="status"></p>
+          <div class="mosfet-results" aria-label="Catalog matches"></div>
+          <button class="mosfet-generic" type="button">Use generic part</button>
+        </div>
+      </dialog>
+      <dialog id="schemeAssistantDialog" class="scheme-assistant-dialog" aria-labelledby="schemeAssistantTitle" aria-describedby="schemeAssistantIntro">
+        <div class="scheme-ai-aura" aria-hidden="true"></div>
+        <div class="scheme-assistant-surface">
+        <div class="scheme-assistant-head">
+          <span class="scheme-assistant-kicker"><span aria-hidden="true">✦</span> CITADELA AI</span>
+          <button id="closeSchemeAssistant" class="scheme-assistant-close" type="button" aria-label="Close Ask AI">×</button>
+        </div>
+        <div class="scheme-assistant-content">
+          <h2 id="schemeAssistantTitle">Ask Citadela</h2>
+          <p id="schemeAssistantIntro">Describe a circuit or a change to this one.</p>
+          <form id="schemeAssistantForm">
+            <label for="schemeModel">MODEL</label>
+            <select id="schemeModel" disabled><option value="">Loading models…</option></select>
+            <label for="schemePrompt">YOUR REQUEST</label>
+            <textarea id="schemePrompt" name="schemePrompt" rows="5" maxlength="1000" placeholder="Describe what you want to build or change…" autocomplete="off" spellcheck="true" required></textarea>
+            <p id="schemeAssistantStatus" class="scheme-assistant-status" role="status" aria-live="polite" hidden></p>
+            <div class="scheme-assistant-footer"><span class="scheme-assistant-local"><span aria-hidden="true"></span> Runs locally</span><button id="generateScheme" type="submit" disabled>Build circuit <span aria-hidden="true">→</span></button></div>
+          </form>
+        </div>
+        </div>
+        <div class="scheme-ai-rim" aria-hidden="true"></div>
+      </dialog>
+      <dialog id="customPartDialog" class="custom-part-dialog" aria-labelledby="customPartTitle">
+        <form id="customPartForm">
+          <div class="custom-part-head"><div><span class="panel-kicker">MY LIBRARY</span><h2 id="customPartTitle">Add your part</h2></div><button id="closeCustomPartDialog" type="button" aria-label="Close custom part editor">×</button></div>
+          <p>Give a part its own name and choose the electrical model it uses.</p>
+          <label for="customPartName">Part name</label><input id="customPartName" name="name" type="text" maxlength="60" placeholder="e.g. Precision 10 kΩ resistor" required />
+          <label for="customPartNumber">Part number <span>optional</span></label><input id="customPartNumber" name="partNumber" type="text" maxlength="40" placeholder="e.g. MFR-25FBF52-10K" />
+          <label for="customPartBaseType">Electrical model</label><select id="customPartBaseType" name="baseType" required></select>
+          <small>Custom parts use the selected model’s terminals and simulation.</small>
+          <details id="customPartParamDetails" class="custom-part-params-section" open>
+            <summary>Simulation values</summary>
+            <div id="customPartParams" class="custom-part-params"></div>
+          </details>
+          <p id="customPartError" class="custom-part-error" role="alert" hidden></p>
+          <div class="custom-part-actions"><button id="cancelCustomPart" type="button">Cancel</button><button id="saveCustomPart" type="submit">Add to library</button></div>
+        </form>
+      </dialog>
+    </div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

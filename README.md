@@ -1,0 +1,204 @@
+# Citadela Electron
+
+Citadela Electron is a macOS and Windows circuit editor and simulator with a linked 2D schematic, PCB placement workspace, and orbitable 3D physics preview. It uses the Citadela clover logo and teal and white palette. It starts with a voltage source, resistor, and ground reference. The 72-part built-in library includes passives, diodes, transistors, logic gates, Arduino style boards, sensors, motors, sources, controls, loads, and instruments. You can also save your own named part variants.
+
+## Run
+
+Install Node.js 24 and run these commands from the project directory on either macOS or Windows:
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Install dependencies on the machine where you will run the app. A `node_modules` directory copied from another operating system needs a fresh `npm ci`.
+
+To verify or package the app:
+
+```sh
+npm run test:models
+npm run test:field
+npm run test:smoke
+npm run test:pcb-ui
+npm run test:access-db
+npm run package:mac   # On macOS: build an Apple Silicon .dmg
+```
+
+## Windows 11 release workflow
+
+Run the workflow from the project directory with Python 3 and Node.js 24 (including npm) on PATH.
+
+```powershell
+python tools/workflow.py                 # Test, package, and verify Windows x64
+python tools/workflow.py test            # Model, AI pipeline, PCB logic, and field tests
+python tools/workflow.py test pcb-ui     # Exercise the PCB editor in Electron
+python tools/workflow.py test smoke      # Run the full app smoke test
+python tools/workflow.py test packaged   # Smoke-test the existing unpacked release
+python tools/workflow.py test ai         # Verify Ask AI with local Ollama
+python tools/workflow.py test arduino    # Compile a sketch and test its simulated I/O
+python tools/workflow.py watch           # Rebuild after source edits settle
+python tools/publish_desktop.py          # Copy the current portable build to the desktop
+```
+
+### Publish Windows builds to GitHub
+
+Run `python tools/publish_github.py --setup` in a terminal. It opens GitHub CLI sign-in when needed, uses `CitadelaInventions/Citadela-Electron` by default, and creates a private repository if needed. The script commits project source and attaches the portable app and installer to a versioned GitHub release. Pass `--repo OWNER/REPOSITORY` to set a different destination.
+
+After setup, `python tools/workflow.py` and `python tools/workflow.py watch` publish after the Windows smoke test passes. Use `python tools/publish_github.py` to retry an upload of the completed build. Bump the package version when publishing a new download.
+
+The release workflow installs dependencies if needed and writes an installer and a portable `.exe` to `release/`. After the packaged smoke test passes, it copies the portable app to your desktop as `Citadela Electron.exe`. If Windows has locked the previous desktop copy, the workflow saves the new build with its version and timestamp in the filename. Use `Ctrl+C` to stop the watcher. Ask AI connects to a local Ollama installation on Windows. The setup and verification commands are in [LOCAL_AI.md](LOCAL_AI.md). The Windows package currently needs an Access database runtime for `.accdb` import and export.
+
+## Apple Silicon build notes
+
+Mac packaging also bundles a free local language model and an arm64 Java runtime for Access database export/import. Install Ollama on the build Mac and run `ollama pull qwen3.5:4b-q4_K_M` first; see [LOCAL_AI.md](LOCAL_AI.md). People using the packaged app do not need to install Ollama, Java, or create an account. When running from source, run `npm run prepare:access-db` before using the library database buttons.
+
+The 0.22.0 release for this laptop is an Apple Silicon `.dmg` under `release/`. Open the disk image and drag **Citadela Electron** to Applications. The Mac build is unsigned. If macOS blocks it, attempt to open the app once, then use **System Settings → Privacy & Security → Open Anyway** if offered.
+
+Version 0.22.0 bundles Qwen3.5 4B Q4 for Apple Silicon.
+
+The smoke test launches Electron, checks copper electron readouts and both editors, opens a separate preview window, exercises native save/open, loads the examples, checks the Ask AI prompt UI, and writes screenshots under `qa/`. It also checks moving component interior markers in the starter resistor, winding examples, and capacitor plate leads. `npm run test:glow` checks visible motion around the Ask AI rim and a still reduced-motion version. `tools/packaged-smoke.mjs` verifies a packaged app; `tools/packaged-ai-smoke.mjs` verifies a unique circuit through the bundled model and Ask AI form. `tools/ai-unique-acceptance.mjs` tests additional held-out prompts with simulated switch behavior.
+
+## Edit a circuit
+
+1. Switch between **Schematic** and **3D view**. Both show the same circuit. **Pop out** keeps a separate 3D view alongside the editor.
+2. Search the component library and click a part, then click either view to place it. You can also drag a part from the library onto a view.
+3. Click a component to select it, or drag it to move it. Wires follow its terminals. Use **Rotate** or `R` to turn the selected part by 90°.
+4. Click one terminal dot and then another to connect them. Wiring starts from the pin you click; no mode switch is needed. Wires run in horizontal and vertical segments with right-angle bends. Drag a wire in either view to reposition its route while its ends stay attached.
+5. Click a component or wire to select it. A selected resistor shows a magnified spiral with larger moving particles; choose **Inspect inside** or double-click the resistor to bring it close. Choose **Inspect electrons** on a wire for its magnified copper sample. Edit values in **Properties**; extra settings, live values, and terminals expand when needed. Press `Delete` or `Backspace`, or use **Remove** in **Properties**, to remove the selection.
+6. Under **Display controls**, move the **Workspace size** width and height sliders to resize the field in both views. **Fit circuit** shrinks it around the placed parts and wire bends. Board size is saved in circuit JSON and participates in undo/redo. Use **Examples** to load a capacitor charge/release circuit, an inductor field circuit, an LED junction circuit, a motor and magnetic field circuit, or an Arduino board driving an LED and servo. Use `⌘Z` / `⌘⇧Z` on Mac or `Ctrl+Z` / `Ctrl+Y` on Windows to undo or redo. **New** starts a blank board; **Open** and **Save** use JSON circuit files.
+7. Choose **Ask AI** to build a new circuit or change the current one. A moving, multicolour edge light surrounds the prompt; reduced-motion mode keeps the colours still. The prompt has no project preset buttons. **Build/Make** requests use the bundled local model to design from the full request. For repeated direct loads, the model specifies groups, values, and controls and a generic compiler wires the new circuit; more complex requests use model-authored nets. A failed model design is not silently replaced with a saved template. **Add/Change** requests keep the open board and apply a checked edit. The model can infer parts, quantities, arrangement, control behavior, and targets on the existing board. The compiler wires the result and the simulator checks it before committing one Undo step. New AI circuits are spaced across an automatically sized board, with right-angle routes that avoid part bodies where possible. Parallel branches align their loads and share supply and return rails. AI edits preserve existing positions and put new parts in a separate section or near their target. Supported edits include adding powered loads, meters, switch-state indicators, a supply fuse, and parameter changes. Dense 68-part transistor logic still needs zooming to inspect individual stages. See [LOCAL_AI.md](LOCAL_AI.md) for scope and limits.
+
+### Pick a MOSFET
+
+Choose **N-channel MOSFET** or **P-channel MOSFET** from the component library to open the corresponding side picker. Search by model, maker, package, or catalog ID. Choose a part and place it on the canvas, or use **Use generic MOSFET** for the editable generic model. Dragging a MOSFET onto the canvas also opens the picker and keeps the drop position.
+
+The picker comes with the 107 parts in `mosfets_populares.xlsx`. A chosen part starts with the midpoint magnitude of its listed gate threshold range, or the available bound if only one is listed. Its maximum on-resistance is converted from milliohms to ohms. The remaining ratings and the source note appear under **MOSFET datasheet** in Properties. To refresh the bundled catalog from a workbook with the same columns, run `python tools/import_mosfets.py PATH_TO_WORKBOOK` with `openpyxl` available, then rebuild.
+
+**NPN transistor** and **PNP transistor** open a separate picker with 400 bipolar transistors from `transistores_bipolares_populares.xlsx`. Selection fills in the part number and hFE gain using the midpoint of the listed range or the minimum when it is the only bound. Properties shows the other ratings and marks rows flagged for review. Refresh the bipolar catalog with `python tools/import_bjts.py PATH_TO_WORKBOOK`.
+
+### Pick a diode, relay, servo, or inductor
+
+The side picker searches 1,100 parts from the component catalog workbook. Pick a model or use **Use generic part**. The chosen part retains its catalog identity in the saved circuit. Open **Part specifications** in Properties for ratings, operating notes, and the source. Standard and fast silicon rectifiers share the **Rectifier diode** picker.
+
+The simulator seeds supported parameters from the catalog, including forward drop and breakdown, relay coil and contact resistance, servo supply and current where published, and inductance and DC resistance. Contact arrangements, recovery time, saturation, and other listed ratings describe the physical part. Refresh the bundled catalog with `python tools/import_electrical_parts.py PATH_TO_WORKBOOK` and rebuild.
+
+### Connect named terminals
+
+Click the first terminal dot and then the destination terminal dot. The selected part's inspector lists the pin name, physical side, and connected neighbors; **Wire from** starts from that exact pin. A wire stays connected when either part moves or rotates. Drag a wire to move its bends; its endpoints remain on the terminals. Wire routes are stored in the circuit JSON file.
+
+Circuit JSON files saved by Electron Field still open in Citadela Electron; the saved circuit format remains compatible.
+
+## PCB placement and CAD export
+
+Choose **PCB** to transfer the schematic's parts and electrical connections into a board layout. Drag footprints to align them, rotate a selected footprint with **Rotate** or `R`, and use **Draw board** or the width and height fields to set a physical outline in millimetres. **Arrange** provides a starting placement. Dashed airwires show connections that still need copper routing.
+
+Click two pads on the same electrical net to draw a copper trace. The router finds a short 45° or 90° path around other pads, copper, holes, and board edges using the selected width and clearance. Click the board between pads to add manual bends. Select a trace to edit its width, display color, copper layer, and bend mode in **Properties**; drag its bend handles to reshape it. Overlapping copper on different nets and traces crossing unrelated pads are rejected. **Options** sets default trace width, bends, routing grid, clearance, copper layer, trace color, board thickness, and solder mask color. Traces follow their pads when footprints move; choose **Check board** to inspect clearances and remaining airwires after placement changes.
+
+Use the **Place** menu for a via, mounting hole, plated drill hole, silkscreen text, rectangular outline, or polygon outline. A polygon is finished with a double-click. Select or drag a placed item in 2D; its dimensions, side, and via net are editable in **Properties**. Assign a via to a schematic net, then connect a front-layer trace and a back-layer trace to that via to bridge the layers. Vias, holes, text, board outlines, trace routes, and options save with the circuit and participate in undo and redo. Switch between **2D** and **3D** to see board thickness, drilled openings, copper rings and tracks, silkscreen, and component models. Footprints can also be dragged in 3D.
+
+**Export CAD** saves a KiCad project ZIP containing the schematic, board, routed copper segments, vias, drill holes, silkscreen text, and supporting symbol and footprint libraries. EasyEDA can import KiCad project files through its format converter. Trace color is a display setting and is not embedded as a physical copper color in KiCad. The exported board is a design draft: the in-app clearance check does not replace manufacturing DRC. Inspect package dimensions and pad assignments, choose verified manufacturer footprints, and complete fabrication checks in a CAD editor. The 3D models are visual approximations, and simulation-only parts use provisional footprints where no exact physical package is known.
+
+| Part | Typical connection |
+| --- | --- |
+| Voltage source or battery | `+` (`p`) to a load; `−` (`n`) to the return path |
+| Resistor, capacitor, inductor, motor | `A` (`a`) and `B` (`b`) are the two ends |
+| Diode, LED | `A` (`a`) is the anode; `B` (`b`) is the cathode |
+| MOSFET | `G` controls the channel, `D` is drain, `S` is source |
+| Arduino Uno R3 | `D0`–`D13` digital I/O, `A0`–`A5` analog or digital I/O, `5V`, `VIN`, and `GND` power headers |
+| Arduino Nano style board | `5V` and `GND` power it, `A0` reads an analog node, and `D2`/`D3` drive outputs |
+| Servo | Connect `5V`, `GND`, and `SIG` (`signal`) to a control output |
+| RGB LED | `R`, `G`, and `B` are channel anodes; `K` is the common cathode |
+
+### Program an Arduino Uno
+
+Place **Arduino Uno R3**, select the board, and open **Arduino code** in Properties. Edit a sketch or open an `.ino` file, then choose **Upload**. On Windows the bundled Arduino toolchain compiles the code locally, and the simulated ATmega328P executes the result. You can also load a compiled Uno `.hex` file directly. Compiler output, Reset Uno, and a bidirectional Serial monitor are available in the code editor. Uploaded firmware and its source are saved with the circuit.
+
+The Uno matches the R3 board proportions and exposes the digital, analog, and power headers in the schematic and 3D views. New boards placed from the library start with virtual USB power. Turn that off in Properties when using an external supply on the 5V or VIN header. Uploaded code controls D0–D13 and A0–A5, including ADC, PWM, the D13 indicator, timers, interrupts, and simulated servo pulses. The included Arduino example and older circuits retain their manual I/O controls until you upload a sketch.
+
+Circuit voltages are sampled at solver steps. High-speed signals and electrical timing are approximate, and connected I²C or SPI devices need their own simulation models. The bundled core includes the Arduino AVR Boards libraries and Servo. [Arduino Uno R3](https://docs.arduino.cc/hardware/uno-rev3/) · [Arduino CLI](https://github.com/arduino/arduino-cli/releases/tag/v1.6.0) · [AVR8js](https://github.com/wokwi/avr8js)
+
+In 3D, drag empty space to orbit, scroll to zoom, and right drag to pan. In the schematic, scroll to zoom and right drag to pan. The reset button restores the active view. Space pauses or resumes simulation.
+
+## 3D appearance and model time
+
+The 3D canvas uses a pale white and Citadela blue board, grid, and frame that match the surrounding controls. Turn on **Component shells** in Display controls to see recognizable housings over the cutaway circuit models; turn it off to inspect the inner parts again. A selected resistor stays in cutaway so its magnified particle path remains visible. Resistor bodies show value dependent color bands when the entered resistance can be represented by standard bands. The 3D parts illustrate component families rather than reproducing a specific manufacturer's dimensions or construction.
+
+**Simulation speed** changes how fast modeled circuit time passes, from 0.01× to 16×. Click **Real time** to target one simulated second per elapsed second. The status bar shows the time actually solved. Transients, heat, motor angle, electron drift, and the detached 3D preview follow the same clock. The solver takes shorter steps after a circuit change and for faster AC or clock signals. Edits preserve stored charge, inductor current, and motor state. Capacitors, inductors, and motor windings use second-order transient integration when consecutive steps support it.
+
+**Signal pulses** is the default **Flow view**. In the schematic, pulses follow live wires. The 3D view traces current paths inside components and shows capacitor plates separately. The pulse display follows current direction and stretches estimated wire transit time by 600 million so the motion is visible. Its timing uses the wire permittivity and leaves the circuit solver's time scale intact. Choose **Electron drift (3D)** for physical copper drift based on solved current, wire area, carrier density, and model time. **Particle size** adjusts marker diameter.
+
+**Charging colors** tint grouped markers and their conductors using solved voltage relative to the circuit reference. Teal is neutral, amber is positive, and violet is negative. On wires touching a capacitor, a sky-blue tint distinguishes falling stored charge from rising charge; those wires can show a phase tint even at 0 V. The phase uses the magnitude of voltage **across the capacitor**, so a shared voltage shift does not masquerade as charging. The **Capacitor charge and release** example visibly changes color during its cycle. Turning this layer off restores the original teal markers. Electrons themselves always carry the same negative charge; the colors describe conductor potential and connected capacitor behavior, not electrons gaining or losing charge. [OpenStax on RC charging](https://openstax.org/books/university-physics-volume-2/pages/10-5-rc-circuits).
+
+Click **Inspect electrons** above the canvas. It uses the selected wire, or picks the wire carrying the most current when you haven't selected one. The 2 nm copper cube shows a statistical sample. A separate 50 µm filament shows the wire's physical mean drift. At 0.5 A through a 1 mm² wire, the mean drift crosses that window in about 1.36 modeled seconds. [OpenStax conduction model](https://openstax.org/books/university-physics-volume-2/pages/9-2-model-of-conduction-in-metals).
+
+Set **Copper area** under **Advanced wire settings** to match the conductor's cross section. The app uses that area and the routed length to calculate resistance, voltage drop, current division, electron inventory, and drift. The default is 1 mm², with 1 scene unit representing 1 cm. The resistance uses standard annealed copper at 20 °C. With 0.5 A through a 1 mm² wire, the estimated drift is 36.8 µm per modeled second and about 3.12 × 10¹⁸ electrons cross a section per second. Properties shows wire resistance and voltage drop. Measurements includes a one-millimeter ruler for net drift. [OpenStax on drift](https://openstax.org/books/university-physics-volume-2/pages/9-2-model-of-conduction-in-metals), [NIST copper wire tables](https://nvlpubs.nist.gov/nistpubs/Legacy/circ/nbscircular31e4.pdf#page=33).
+
+**Signal speed estimate** and **Longest wire delay estimate** use the rendered wire length and editable **Wire εeff**. The default 2.77 gives roughly 1.8 × 10⁸ m/s. Those measurements estimate field propagation. Circuit voltages and currents use a lumped resistance model. Simulating wavefronts and reflections requires a transmission-line or field model with known conductor and return-path geometry. [MIT OpenCourseWare on wire propagation](https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/pages/c20/c20s1/).
+
+## Component library
+
+The 72 built-in entries cover:
+
+- DC and AC voltage sources, current source, logic input, clock, and ground
+- Resistor, capacitor, inductor, and potentiometer
+- Silicon, Schottky, Zener, and photo diodes, plus LED
+- NPN and PNP transistors, N-channel and P-channel MOSFETs
+- AND, OR, NOT, NAND, NOR, XOR, and XNOR gates; comparator and op-amp
+- Switch, fuse, relay, lamp, buzzer, voltmeter, and ammeter
+- Battery, push button, NTC thermistor, photoresistor, and DC motor
+- Arduino Uno and Nano style boards, servo motor, and common-cathode RGB LED
+- Bench supply, function generator, microphone signal, PWM source, current shunt, heating element, supercapacitor, variable capacitor, ferrite bead, rectifier and TVS diodes, laser and infrared LEDs, reed switch, loudspeaker, piezo transducer, electromagnet, cooling fan, and Darlington NPN variants
+- PTC thermistor, RTD temperature sensor, strain gauge, varistor, solar cell, thermocouple, SPDT switch, bridge rectifier, and phototransistor
+
+Use **Add your part** above the library to make a named, searchable variant with an optional part number, based on a supported electrical model. Select and configure a placed part, then choose **Save to library** to reuse those exact parameter values. Use **Edit** on a saved library part to change its name, number, model, or parameter values. Your custom library is stored on this Mac; placed parts keep their name, part number, and values in saved circuit files. This supports real part numbers that fit an existing model. Parts with fundamentally different behavior require a new model; no finite built-in catalog can cover every manufacturer device or specification.
+
+### Export and import the library database
+
+Choose **Export database** below the component library to save the complete library as a Microsoft Access `.accdb` file. You can send this file to a teacher or open it in Access on a Windows computer. Choose **Import database** to merge the editable custom parts from a Citadela `.accdb` into this Mac's library. Imported parts with the same ID update existing entries; other local parts remain. Existing circuits are not changed. Export again after editing parts in Citadela to make an updated database file.
+
+The database has six related tables:
+
+| Table | Contents | Editable for import |
+| --- | --- | --- |
+| `ComponentTypes` | All built-in part types, names, categories, and model IDs | No |
+| `Pins` | Terminal IDs, labels, order, and schematic positions | No |
+| `DefaultParameters` | Built-in default values and value types | No |
+| `CustomParts` | Your part names, numbers, and selected built-in model | Yes |
+| `CustomParameters` | Typed values for each custom part's model parameters | Yes |
+| `BehaviorModules` | Electrical, visual, flow, thermal, PCB, and property-control bindings | No |
+
+In Access, edit `CustomParts` and `CustomParameters` while preserving their IDs and relationships. A custom part must use one of the exported `ComponentTypes.type` model IDs and provide all of that model's default parameter keys. Numeric values go in `numberValue`, text in `textValue`, and booleans in `booleanValue` (`1` or `0`), with the matching `valueType`. The other tables document built-in models and are checked against the app on import. `BehaviorModules` records which built-in code handles each part and control; it does not contain executable simulation code. The app rejects invalid or changed built-in rows instead of loading untrusted code from the database.
+
+Definitions and default values live in `src/componentCatalog.js`. Electrical behavior lives in `src/circuitModel.js`.
+
+## Simulation model
+
+The circuit engine connects terminals into nodes and solves component-level nodal equations on the CPU. Capacitors, inductors, and motor windings carry transient state. The motor uses winding resistance and inductance, back EMF, torque proportional to current, inertia, viscous friction, and opposing load torque; **Winding inductance** is editable. Diodes have piecewise forward-drop models; transistors are simplified switch models. Logic gates, the comparator, and op-amp use idealized implicit supplies. A voltage source's **current limit (A)** caps its output; the connected load determines the actual current below that limit. Battery charge, motor speed, Arduino board I/O/PWM, servo angle, and RGB LED channel currents have simplified live state. The buzzer is an electrical load without generated sound. This is an interactive component-level approximation, not full SPICE signoff or quantum transport.
+
+### Powered parts and magnetic field
+
+The LED and RGB LED emit visible 3D light only when their solved forward current is positive; the lamp brightens with dissipated power. These are normalized visual brightnesses, not calibrated lumens or a spectral model. The DC motor windings receive a teal current highlight, and its rotor turns at the solved RPM and pauses with the simulation. The highlight identifies energized coils; it does not represent physical incandescence. A larger winding inductance makes current build and decay more slowly. The **Motor and magnetic field** example shows a powered motor, inductor, and relay coil together.
+
+Enable **Magnetic field** under display controls to see current-driven arrows over the 3D board. Teal `⊙` points out of the board; amber `⊗` points into it. Every current-carrying conductor creates a field, and coils concentrate it. A charging capacitor contributes an equivalent displacement-current field estimate; no carriers cross its dielectric. The overlay sums finite conductor-segment contributions using the Biot–Savart law and the [2022 CODATA vacuum permeability](https://physics.nist.gov/cuu/pdf/JPCRD2022CODATA.pdf). It assumes **1 scene unit = 1 cm** and samples above simplified wire, coil, and plate geometry; **Peak field estimate** is the largest sampled magnitude, not a measured device specification. Field work is capped at 384 source segments; the count shows `+` when more are omitted. The field does not feed magnetic coupling, material permeability, hysteresis, or eddy currents back into the circuit solver. Accurate field strength for a real device needs its dimensions, winding turns, materials, and measured current distribution. At branched ideal-wire junctions, the solver's displayed wire current path is one representative allocation, so local magnetic arrows there are qualitative.
+
+Capacitor paths end on separate metal plates; no conduction electron crosses the dielectric. Inside a battery or source, the view stops at the metal terminals rather than drawing electrons through an electrolyte or an unspecified power stage. The inductor and motor views follow their windings while visible field rings respond to current. All 72 built-in entries have 3D representations; semitransparent cases reveal applicable device interiors, including board traces and an Arduino style central chip. Electrons are not consumed in a resistor; energy is transferred to heat. The density view represents the whole wire conductor, grouped markers show current direction and illustrative interior transport, and the microscope's static cube draws individual points only in its explicitly sized sample.
+
+### Temperature layer
+
+Switch on **Temperature layer** to see a false-color overlay on components and wires, a scale, the hottest part's temperature, and the selected part's value. Set ambient temperature in the display controls. Each part exposes editable thermal resistance (°C/W) and thermal capacity (J/°C). The lumped thermal model advances temperature from dissipated electrical power and cooling toward ambient. Source heating uses current squared times internal resistance; wire warmth uses an assumed small resistance. The layer estimates warmth and does not yet change electrical parameters as parts heat up.
+
+The app supports up to 500 parts and 1,000 wires in a saved document. WebGL 2 is required for the 3D view; the status bar reports a software renderer if one is detected.
+
+## References
+
+- [OpenStax, the Biot–Savart law](https://openstax.org/books/university-physics-volume-2/pages/12-1-the-biot-savart-law)
+- [OpenStax, motor back EMF](https://openstax.org/books/university-physics-volume-2/pages/13-6-electric-generators-and-back-emf)
+- [MIT OpenCourseWare, DC motor winding and torque model](https://ocw.mit.edu/courses/2-12-introduction-to-robotics-fall-2005/9158f91fc935aae58345446fc110f6e7_chapter2.pdf)
+- [US Department of Energy, LED light output and efficacy](https://www1.eere.energy.gov/buildings/publications/pdfs/ssl/led_energy_efficiency.pdf)
+- [OpenStax, Ohm's law and current direction](https://openstax.org/books/physics/pages/19-1-ohms-law)
+- [OpenStax, electric power and energy](https://openstax.org/books/college-physics-ap-courses/pages/20-4-electric-power-and-energy)
+- [MIT OpenCourseWare, signal propagation on wires and when a lumped model applies](https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/pages/c20/c20s1/)
+- [OpenStax, electric current and electron drift](https://openstax.org/books/college-physics/pages/20-1-current)
+- [NIST, speed of light in vacuum](https://physics.nist.gov/cuu/Constants/Value/c.html)
+- [Vishay, resistor color code](https://www.vishay.com/docs/49411/resistor_color_code_calculator.pdf)

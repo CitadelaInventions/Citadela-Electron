@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createComponent } from '../src/componentCatalog.js';
+import { createComponentFlowOverlay, RESISTOR_FOCUS_MARKERS,
+  RESISTOR_FOCUS_POINT_SIZE } from '../src/componentFlow.js';
+import { analyzeCircuit, createDefaultCircuit } from '../src/circuitModel.js';
+
+function overlayFor(component, branch, readout = {}) {
+  const scene = new THREE.Scene();
+  const overlay = createComponentFlowOverlay(scene);
+  overlay.setDocument({ components: [component], wires: [] });
+  overlay.setAnalysis({
+    componentPaths: { [component.id]: branch ? [branch] : [] },
+    componentReadouts: { [component.id]: readout },
+    pinCurrents: {},
+    nodeVoltages: {},
+    pinNodes: {},
+    state: { pinVoltages: {}, capacitorVoltages: {} },
+  });
+  overlay.flush();
+  return overlay;
+}
+
+// Use the real solver branch current. Positive resistor current is a→b,
+// so the overlay's physical electron drift is in the opposite direction.
+const document = createDefaultCircuit();
+const analysis = analyzeCircuit(document);
+assert.equal(analysis.componentPaths.R1[0].fromPin, 'a');
+assert.equal(analysis.componentPaths.R1[0].toPin, 'b');
+const scene = new THREE.Scene();
+const live = createComponentFlowOverlay(scene);
+live.setDocument(document);
+live.setAnalysis(analysis);
+const initial = live.summary();
+assert.ok(initial.visibleMarkers > 0);
+assert.ok(initial.activeMarkers > 0);
+assert.equal(initial.components.find((component) => component.componentId === 'R1')
+  .paths[0].currentA, analysis.componentPaths.R1[0].currentA);
+assert.equal(live.points.material.depthTest, false);
+assert.equal(live.setFocusResistor('R1'), true);
+live.flush();
+assert.equal(live.summary().focusedResistor.markerCount, RESISTOR_FOCUS_MARKERS);
+assert.equal(live.summary().components.find((component) =>
+  component.componentId === 'R1').paths[0].kind, 'resistive-spiral');
+assert.equal(live.focusPoints.material.size, RESISTOR_FOCUS_POINT_SIZE);
+assert.ok(live.focusPoints.material.size > live.points.material.size * 3);
+const normalInteriorSize = live.points.material.size;
+const originalCurrent = live.summary().components.find((component) =>
+  component.componentId === 'R1').paths[0].currentA;
+assert.equal(live.setParticleSizeScale(4), true);
+assert.equal(live.points.material.size, normalInteriorSize * 4);
+assert.equal(live.focusPoints.material.size, RESISTOR_FOCUS_POINT_SIZE * 4);
+assert.equal(live.summary().focusedResistor.markerSize, RESISTOR_FOCUS_POINT_SIZE * 4);
+assert.equal(live.summary().components.find((component) =>
+  component.componentId === 'R1').paths[0].currentA, originalCurrent);
+assert.equal(live.setParticleSizeScale(7), false);
+assert.equal(live.points.material.size, normalInteriorSize * 4);
+assert.equal(live.setParticleSizeScale(1), true);
+assert.equal(live.focusPoints.visible, true);
+assert.equal(live.focusGuide.visible, true);
+const focusXs = [], focusYs = [], focusZs = [];
+for (let index = 0; index < RESISTOR_FOCUS_MARKERS; index += 1) {
+  focusXs.push(live.focusPoints.geometry.attributes.position.getX(index));
+  focusYs.push(live.focusPoints.geometry.attributes.position.getY(index));
+  focusZs.push(live.focusPoints.geometry.attributes.position.getZ(index));
+}
+assert.ok(Math.max(...focusYs) - Math.min(...focusYs) > 0.16);
+assert.ok(Math.max(...focusZs) - Math.min(...focusZs) > 0.16);
+assert.ok(Math.max(...focusXs) - Math.min(...focusXs) > 0.7);
+const focusedBefore = live.focusPoints.geometry.attributes.position.array.slice();
+const resistorBefore = live.points.geometry.attributes.position.array.slice();
+live.advance(1);
+live.flush();
+assert.ok(live.summary().absoluteCarrierTravelMeters > 0);
+assert.ok(live.points.geometry.attributes.position.array.some((value, index) =>
+  Math.abs(value - resistorBefore[index]) > 1e-5),
+'Powered component markers should change 3D positions');
+assert.ok(live.focusPoints.geometry.attributes.position.array.some((value, index) =>
+  Math.abs(value - focusedBefore[index]) > 1e-5),
+  'Magnified resistor markers should move with solved current');
+live.setEnabled(false);
+assert.equal(live.focusPoints.visible, false);
+live.setEnabled(true);
+assert.equal(live.focusPoints.visible, true);
+live.dispose();
+assert.equal(scene.children.length, 0);
+
+// Charging capacitor plates never acquire markers in the dielectric gap.
+const capacitor = createComponent('capacitor', 0, 0, 'C');
+const cap = overlayFor(capacitor, { fromPin: 'a', toPin: 'b', currentA: 1 });
+assert.equal(cap.summary().capacitorPlatePaths, 2);
+const capAnalysis = (voltage) => ({
+  componentPaths: { C: [{ fromPin: 'a', toPin: 'b', currentA: 1 }] },
+  componentReadouts: { C: {} }, pinCurrents: {}, nodeVoltages: {}, pinNodes: {},
+  state: { pinVoltages: {}, capacitorVoltages: { C: voltage } },
+});
+cap.setAnalysis(capAnalysis(1));
+cap.advance(1);
+cap.setAnalysis(capAnalysis(2));
+cap.advance(1);
+cap.flush();
+const chargingTint = cap.points.geometry.attributes.color.array.slice(0, 3);
+cap.setAnalysis(capAnalysis(0.5));
+cap.advance(1);
+cap.flush();
+const dischargingTint = cap.points.geometry.attributes.color.array.slice(0, 3);
+assert.ok(dischargingTint.some((value, index) => Math.abs(value - chargingTint[index]) > 0.01),
+  'Capacitor interior markers should change color between charging and discharging');
+cap.setChargeColorEnabled(false);
+cap.flush();
+assert.ok(cap.points.geometry.attributes.color.array.some((value, index) =>
+  index < 3 && Math.abs(value - dischargingTint[index]) > 0.01),
+  'Turning off charge colors should restore teal component markers');
+for (let i = 0; i < cap.points.geometry.attributes.position.count; i += 1) {
+  const x = cap.points.geometry.attributes.position.getX(i);
+  assert.ok(Math.abs(x) > 0.20, `carrier at x=${x} entered capacitor dielectric`);
+}
+const beforeMove = cap.points.geometry.attributes.position.array.slice(0, 3);
+assert.equal(cap.updateComponent('C', { ...capacitor, x: 2, rotation: 90 }), true);
+cap.flush();
+const afterMove = cap.points.geometry.attributes.position.array.slice(0, 3);
+assert.ok(Math.hypot(...afterMove.map((value, index) => value - beforeMove[index])) > 1);
+cap.dispose();
+
+// Open contacts have two disconnected terminal stubs; closing creates one
+// conducting route that actually reaches the center of the component.
+const switchComponent = createComponent('switch', 0, 0, 'S');
+const switchFlow = overlayFor(switchComponent,
+  { fromPin: 'a', toPin: 'b', currentA: 0 }, { closed: false });
+assert.equal(switchFlow.summary().openContactPaths, 2);
+for (let i = 0; i < switchFlow.points.geometry.attributes.position.count; i += 1) {
+  assert.ok(Math.abs(switchFlow.points.geometry.attributes.position.getX(i)) > 0.20);
+}
+switchFlow.setAnalysis({
+  componentPaths: { S: [{ fromPin: 'a', toPin: 'b', currentA: 0.3 }] },
+  componentReadouts: { S: { closed: true } }, pinCurrents: {},
+  nodeVoltages: {}, pinNodes: {}, state: { pinVoltages: {} },
+});
+switchFlow.flush();
+assert.equal(switchFlow.summary().openContactPaths, 0);
+assert.ok(Array.from({ length: switchFlow.points.geometry.attributes.position.count },
+  (_, i) => switchFlow.points.geometry.attributes.position.getX(i))
+  .some((x) => Math.abs(x) < 0.03));
+switchFlow.dispose();
+
+// Source internals and insulated MOS gates do not form a fabricated metal
+// path between their terminals.
+const battery = createComponent('battery', 0, 0, 'B');
+const batteryFlow = overlayFor(battery, { fromPin: 'p', toPin: 'n', currentA: -1 });
+assert.deepEqual(batteryFlow.summary().components[0].paths.map((path) => path.kind),
+  ['terminal-stub', 'terminal-stub']);
+for (let i = 0; i < batteryFlow.points.geometry.attributes.position.count; i += 1) {
+  assert.ok(Math.abs(batteryFlow.points.geometry.attributes.position.getY(i)) > 0.20);
+}
+batteryFlow.dispose();
+const mos = overlayFor(createComponent('nmos', 0, 0, 'M'),
+  { fromPin: 'g', toPin: 's', currentA: 1e-8 });
+assert.deepEqual(mos.summary().components[0].paths.map((path) => path.kind),
+  ['insulated-gate', 'insulated-gate']);
+mos.dispose();
+
+// Reversed branch orientation must begin at its actual from pin.
+for (const type of ['lamp', 'fuse']) {
+  const flow = overlayFor(createComponent(type, 0, 0, type),
+    { fromPin: 'b', toPin: 'a', currentA: 0.2 }, { closed: true });
+  assert.ok(flow.points.geometry.attributes.position.getX(0) > 0.5,
+    `${type} path started at the wrong terminal`);
+  flow.dispose();
+}
+
+console.log('Component interior flow checks passed: resistor spiral magnification, signed motion, charging colors, plate gap, contacts, sources, gate, reverse paths, and drag.');

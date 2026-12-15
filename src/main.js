@@ -1,0 +1,2763 @@
+import { COMPONENT_LIST, createComponent, getComponentDefinition } from './componentCatalog.js';
+import { MAX_CUSTOM_PART_TEMPLATES, normalizeCustomPartTemplate,
+  normalizeCustomPartTemplates, createTemplateFromComponent,
+  createComponentFromTemplate } from './customParts.js';
+import { createLibraryDatabase, importLibraryDatabase } from './libraryDatabase.js';
+import { applyMosfetPreset, getMosfetModel, isMosfetType, mosfetBaseType,
+  mosfetRatings } from './mosfetCatalog.js';
+import { createCatalogPicker, createMosfetPicker } from './mosfetPicker.js';
+import { applyBjtPreset, bjtBadge, bjtBaseType, bjtModels, bjtRatings,
+  getBjtModel, isBjtType } from './bjtCatalog.js';
+import { applyElectricalPreset, electricalModels, electricalRatings, electricalInstructions,
+  getElectricalModel, hasElectricalCatalog } from './electricalPartsCatalog.js';
+import { normalizeUnoFirmware, UNO_PWM_PINS } from './arduinoUno.js';
+import { createUnoEditor } from './unoEditor.js';
+import { createUnoFleet } from './unoRuntime.js';
+import { analyzeCircuit, createDefaultCircuit } from './circuitModel.js';
+import { createEditorScene, getPinWorldPosition, getWireConductorLengthSceneUnits,
+  getWireWorldPolyline } from './editorScene.js';
+import { createSchematicView } from './schematicView.js';
+import { createPcbView } from './pcbView.js';
+import { createPcb3DView } from './pcb3DView.js';
+import { getPcbFootprints, getPcbNets, movePcbComponent,
+  rotatePcbComponent, assignPcbFootprint } from './pcbLayout.js';
+import { updatePcbFeature, removePcbFeature } from './pcbFeatures.js';
+import { normalizePcbRouting, updatePcbTrace, removePcbTrace,
+  getRemainingPcbAirwires } from './pcbRouting.js';
+import { exportKiCadProject } from './cadExport.js';
+import { createExampleCircuit } from './examples.js';
+import { buildPromptScheme, missingSchemeRequirements } from './aiSchemePipeline.js';
+import { isEditRequest } from './aiEditRouter.js';
+import { applyCircuitEdit } from './aiCircuitEditor.js';
+import { advanceThermal, createThermalState } from './thermalModel.js';
+import { copperResistanceOhms, electronDriftMetersPerSecond,
+  electronInventory, electronThroughputPerSecond, formatDriftDistance,
+  formatDriftSpeed, formatElectronCount } from './electronPhysics.js';
+import { DEFAULT_PARTICLE_SIZE_SCALE, MIN_PARTICLE_SIZE_SCALE,
+  MAX_PARTICLE_SIZE_SCALE, formatParticleSizeScale } from './particleSize.js';
+import { SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
+import { MIN_BOARD_SIZE, MAX_BOARD_SIZE, boardExtentForDocument, minimumBoardSizeForDocument,
+  normalizeBoardSize } from './editorBoardBounds.js';
+import {
+  DEFAULT_EFFECTIVE_PERMITTIVITY, createModelClock,
+  estimateSignalTransitSeconds, formatModelTime,
+  formatTimeScale, formatTransitTime, sliderFromTimeScale, timeScaleFromSlider,
+  LIVE_MAX_STEP_SECONDS, MIN_SOLVER_STEP_SECONDS, liveStepLimitSeconds, signalSpeedMetersPerSecond,
+} from './timePhysics.js';
+
+const $ = (id) => document.getElementById(id);
+const viewport = $('viewport');
+const openMosfetPicker = createMosfetPicker($('mosfetPicker'));
+const openBjtPicker = createCatalogPicker($('bjtPicker'), { models: bjtModels, getModel: getBjtModel,
+  baseType: bjtBaseType, ratings: bjtRatings, titleFor: (type) =>
+    type === 'npn' ? 'Choose an NPN transistor' : 'Choose a PNP transistor',
+  badgeFor: bjtBadge, searchExtra: (part) => `${part.complement} ${part.category}`,
+});
+const openElectricalPicker = createCatalogPicker($('electricalPartsPicker'), {
+  models: electricalModels, getModel: getElectricalModel, baseType: (part) => part.type,
+  keyFor: (part) => part.id, ratings: electricalRatings, badgeFor: (part) => part.subtype,
+  titleFor: (type) => `Choose a ${getComponentDefinition(type).label.toLowerCase()}`,
+  searchExtra: (part) => `${part.subtype} ${part.id}`,
+});
+const unoFleet = createUnoFleet();
+const unoEditor = createUnoEditor($('unoEditor'), {
+  getRuntime: (id) => unoFleet.get(id),
+  upload(id, program) {
+    const part = doc.components.find((component) => component.id === id && component.type === 'arduino_uno');
+    if (!part) throw new Error('This Uno is no longer in the circuit.');
+    const firmware = normalizeUnoFirmware(program);
+    if (!firmware) throw new Error('The compiler did not return valid Uno firmware.');
+    commit(() => { part.firmware = firmware; });
+    unoFleet.get(id)?.boot();
+  },
+});
+const previewOnly = new URLSearchParams(location.search).get('preview') === '1';
+const CUSTOM_PART_STORAGE_KEY = 'citadela-custom-parts-v1';
+function readCustomPartTemplates() {
+  try { return normalizeCustomPartTemplates(localStorage.getItem(CUSTOM_PART_STORAGE_KEY) || '[]'); }
+  catch { return []; }
+}
+let customPartTemplates = readCustomPartTemplates();
+function saveCustomPartTemplates(next) {
+  const valid = normalizeCustomPartTemplates(next);
+  if (valid.length !== next.length) {
+    status('The custom part library is full or contains invalid entries.', true);
+    return false;
+  }
+  try { localStorage.setItem(CUSTOM_PART_STORAGE_KEY, JSON.stringify(valid)); }
+  catch {
+    status('Could not save your part library on this Mac.', true);
+    return false;
+  }
+  customPartTemplates = valid;
+  palette();
+  return true;
+}
+const units = {
+  voltage: 'V', highVoltage: 'V', thresholdVoltage: 'V', forwardVoltage: 'V',
+  breakdownVoltage: 'V', current: 'A', lightCurrent: 'A', pullInCurrent: 'A',
+  rating: 'A', currentLimit: 'A', resistance: 'Ω', internalResistance: 'Ω',
+  onResistance: 'Ω', offResistance: 'Ω',
+  leakageResistance: 'Ω', baseResistance: 'Ω', saturationResistance: 'Ω',
+  inputResistance: 'Ω', shuntResistance: 'Ω', coilResistance: 'Ω',
+  contactResistance: 'Ω', outputResistance: 'Ω', capacitance: 'F', inductance: 'H',
+  frequency: 'Hz', pwmFrequency: 'Hz', gateLeakage: 'S', thermalResistance: '°C/W',
+  thermalCapacity: 'J/°C', ambientTemperature: '°C', capacityAh: 'Ah',
+  resistanceAt25: 'Ω', sensedTemperature: '°C', darkResistance: 'Ω',
+  lightResistance: 'Ω', windingResistance: 'Ω', backEmfConstant: 'V·s/rad',
+  windingInductance: 'H',
+  torqueConstant: 'N·m/A', inertia: 'kg·m²',
+  viscousFriction: 'N·m·s/rad', loadTorque: 'N·m',
+  idleCurrent: 'A', stallCurrent: 'A', responseTime: 's',
+  minimumSupplyVoltage: 'V', redForwardVoltage: 'V',
+  greenForwardVoltage: 'V', blueForwardVoltage: 'V',
+  resistanceAt0: 'Ω', temperatureCoefficient: '1/°C',
+  strain: '', gaugeFactor: '', clampVoltage: 'V',
+  hotTemperature: '°C', coldTemperature: '°C',
+  seebeckCoefficient: 'V/°C',
+};
+const paramLabels = {
+  currentLimit: 'Current limit', thermalResistance: 'Thermal resistance',
+  thermalCapacity: 'Thermal capacity', internalResistance: 'Internal resistance',
+  leakageResistance: 'Leakage resistance', gateLeakage: 'Gate leakage',
+  resistanceAt0: 'Resistance at 0 °C', resistanceAt25: 'Resistance at 25 °C',
+  temperatureCoefficient: 'Temperature coefficient', gaugeFactor: 'Gauge factor',
+  clampVoltage: 'Clamping voltage', hotTemperature: 'Hot junction',
+  coldTemperature: 'Cold junction', seebeckCoefficient: 'Seebeck coefficient',
+  toB: 'Connect common to B', photocurrent: 'Generated current',
+  usbPower: 'Virtual USB power',
+  rectifiedCurrent: 'Rectified current',
+};
+const paramHelp = {
+  voltage: 'Target voltage across the source terminals (+ to −).',
+  amplitude: 'Peak AC output voltage before the current limit is applied.',
+  currentLimit: 'Maximum source output current. The load determines the actual current below this limit.',
+  current: 'Current driven from terminal A toward terminal B.',
+  pwmFrequency: 'Arduino PWM cycles per second.',
+  pwmDutyCycle: 'Fraction of each PWM cycle spent high, from 0 to 1.',
+  d2High: 'Digital output level on Arduino D2.',
+  d3High: 'Digital output level on Arduino D3 when PWM is off.',
+  d3Pwm: 'Use PWM on Arduino D3 instead of a constant high or low level.',
+  usbPower: 'Supply the Uno from virtual USB. Turn this off when powering it through the 5V or VIN header.',
+  capacityAh: 'Nominal battery capacity at full charge.',
+  stateOfCharge: 'Initial fraction of battery capacity remaining, from 0 to 1.',
+  sensedTemperature: 'Temperature sensed by the thermistor; can differ from its estimated self-heating temperature.',
+  lightLevel: 'Light intensity fraction from 0 (dark) to 1 (bright).',
+  windingResistance: 'Electrical resistance of the motor winding.',
+  windingInductance: 'Coil inductance: larger values slow the rise and fall of motor current.',
+  backEmfConstant: 'Voltage generated per radian per second of motor speed.',
+  torqueConstant: 'Motor torque produced per ampere.',
+  inertia: 'Rotational inertia of the motor and load.',
+  viscousFriction: 'Speed-dependent mechanical drag.',
+  loadTorque: 'Torque applied by the mechanical load.',
+  idleCurrent: 'Supply current consumed while the board or device is idle.',
+  stallCurrent: 'Approximate peak current when the servo cannot move.',
+  minimumSupplyVoltage: 'The component needs at least this supply voltage to operate.',
+  resistance: 'Electrical resistance; a higher value reduces current at the same voltage.',
+  internalResistance: 'Effective resistance inside the source.',
+  capacitance: 'Stored charge per volt across the two plates.',
+  inductance: 'Opposes changes in current through the winding.',
+  frequency: 'Cycles per second.',
+  thermalResistance: 'Steady temperature rise per watt above ambient (°C/W).',
+  thermalCapacity: 'Heat required for a 1 °C temperature change (J/°C).',
+  resistanceAt0: 'RTD resistance at 0 °C.',
+  temperatureCoefficient: 'Fractional resistance rise per degree Celsius.',
+  gaugeFactor: 'Fractional resistance change per unit strain.',
+  strain: 'Relative length change in the gauge.',
+  clampVoltage: 'Approximate voltage where the varistor starts conducting.',
+  hotTemperature: 'Temperature at the sensing junction.',
+  coldTemperature: 'Temperature at the reference junction.',
+  seebeckCoefficient: 'Voltage generated per degree of junction temperature difference.',
+  toB: 'Connect the common terminal to B instead of A.',
+};
+const positiveParams = new Set([
+  'resistance', 'onResistance', 'offResistance', 'leakageResistance',
+  'baseResistance', 'saturationResistance', 'inputResistance',
+  'shuntResistance', 'coilResistance', 'contactResistance',
+  'outputResistance', 'capacitance', 'inductance', 'rating', 'beta', 'gain',
+  'currentLimit', 'thermalResistance', 'thermalCapacity',
+  'capacityAh', 'resistanceAt25', 'darkResistance', 'lightResistance',
+  'resistanceAt0', 'clampVoltage',
+  'windingResistance', 'windingInductance', 'backEmfConstant', 'torqueConstant', 'inertia',
+  'viscousFriction', 'responseTime',
+]);
+const nonnegativeParams = new Set([
+  'amplitude', 'frequency', 'pwmFrequency', 'forwardVoltage', 'breakdownVoltage',
+  'highVoltage', 'thresholdVoltage', 'pullInCurrent', 'lightCurrent',
+  'gateLeakage', 'loadTorque', 'idleCurrent', 'stallCurrent',
+  'minimumSupplyVoltage', 'redForwardVoltage', 'greenForwardVoltage',
+  'blueForwardVoltage',
+  'temperatureCoefficient',
+]);
+const copy = (value) => structuredClone(value);
+const numberText = (value) => {
+  const n = Number(value) || 0;
+  return Math.abs(n) >= 10000 || Math.abs(n) < 0.0001 && n !== 0
+    ? n.toExponential(2) : n.toFixed(Math.abs(n) < 0.1 ? 4 : 2);
+};
+const titleCase = (key) => key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+const clamp = (value, low, high, fallback) =>
+  Number.isFinite(Number(value)) ? Math.max(low, Math.min(high, Number(value))) : fallback;
+function readVisualSettings() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('electron-field-visual-settings') || '{}'); }
+  catch { /* Local storage is optional for a standalone file origin. */ }
+  return normalizeVisualSettings(saved);
+}
+function normalizeVisualSettings(input = {}) {
+  const values = input && typeof input === 'object' ? input : {};
+  return {
+    timeScale: clamp(values.timeScale, 0.01, 16, 1),
+    wirePermittivity: clamp(values.wirePermittivity, 1, 20,
+      DEFAULT_EFFECTIVE_PERMITTIVITY),
+    wireAreaMm2: clamp(values.wireAreaMm2, 0.05, 20, 1),
+    electronDensityLayer: values.electronDensityLayer !== false,
+    electronFlowLayer: values.electronFlowLayer !== false,
+    flowView: values.flowView === 'carrier' ? 'carrier' : 'signal',
+    electronChargeColorLayer: values.electronChargeColorLayer !== false,
+    particleSizeScale: clamp(values.particleSizeScale,
+      MIN_PARTICLE_SIZE_SCALE, MAX_PARTICLE_SIZE_SCALE, DEFAULT_PARTICLE_SIZE_SCALE),
+    componentExteriors: Boolean(values.componentExteriors),
+    magneticField: values.magneticField !== false,
+    temperatureLayer: Boolean(values.temperatureLayer),
+    ambientC: clamp(values.ambientC, -40, 100, 22),
+  };
+}
+
+let doc = createDefaultCircuit();
+doc.title = 'Starter circuit';
+let visualSettings = readVisualSettings();
+let thermalState = createThermalState(visualSettings.ambientC);
+let scene, schematic, pcbView, pcb3DView, analysis, engineState = null;
+let activeTab = 'preview';
+let pcbSelectedId = null;
+let pcbSelectedTraceId = null;
+let pcbSelectedFeature = null;
+let pcbViewMode = '2d';
+let unsubscribePreview = null;
+let unsubscribeSimulation = null, unsubscribeObserving = null;
+const remotePreview = previewOnly && Boolean(window.previewSync?.onSimulation);
+let previewObserving = false, previewRevision = 0, lastPreviewFrame = -Infinity;
+let placing = null, selection = null, wireStart = null, drag = null;
+let microscopeTargetWireId = null;
+let running = true, lastFrame = performance.now(), frameId = 0;
+const modelClock = createModelClock({ targetWallStepsPerSecond: 120,
+  maxStepSeconds: LIVE_MAX_STEP_SECONDS, maxStepsPerFrame: 64, maxWallDeltaSeconds: 0.25 });
+let solverStepLimit = LIVE_MAX_STEP_SECONDS;
+let lastCircuitChangeTime = 0;
+let wireResistance = new Map();
+let idCounter = 1;
+const undoStack = [], redoStack = [];
+const freshId = (prefix) => `${prefix}-${Date.now().toString(36)}-${idCounter++}`;
+
+function syncVisualControls() {
+  $('timeScale').value = String(Math.round(sliderFromTimeScale(visualSettings.timeScale)));
+  $('timeScaleValue').textContent = formatTimeScale(visualSettings.timeScale);
+  $('wirePermittivity').value = visualSettings.wirePermittivity.toFixed(2);
+  $('wireArea').value = String(visualSettings.wireAreaMm2);
+  $('electronDensityLayer').checked = visualSettings.electronDensityLayer;
+  $('electronFlowLayer').checked = visualSettings.electronFlowLayer;
+  $('flowView').value = visualSettings.flowView;
+  $('electronChargeColorLayer').checked = visualSettings.electronChargeColorLayer;
+  $('particleSizeScale').value = String(visualSettings.particleSizeScale);
+  $('particleSizeScaleValue').textContent = formatParticleSizeScale(visualSettings.particleSizeScale);
+  $('componentExteriors').checked = visualSettings.componentExteriors;
+  $('magneticField').checked = visualSettings.magneticField;
+  $('temperatureLayer').checked = visualSettings.temperatureLayer;
+  $('stageModeLabel').textContent = visualSettings.magneticField
+    ? visualSettings.temperatureLayer ? '3D FIELD + TEMPERATURE' : '3D MAGNETIC FIELD'
+    : visualSettings.temperatureLayer ? '3D TEMPERATURE PREVIEW' : '3D PHYSICS PREVIEW';
+  $('ambientTemp').value = String(visualSettings.ambientC);
+  document.querySelector('.thermal-legend span').textContent = `${visualSettings.ambientC} °C`;
+}
+
+const boardSizeText = (value) => `${Number(value.toFixed(1))} units`;
+function syncBoardControls() {
+  const minimum = minimumBoardSizeForDocument(doc);
+  const extent = boardExtentForDocument(doc);
+  for (const [dimension, actual, standardMax] of [
+    ['Width', extent.maxX - extent.minX, 80],
+    ['Height', extent.maxY - extent.minY, 50],
+  ]) {
+    const key = dimension.toLowerCase();
+    const input = $(`board${dimension}`);
+    input.min = String(Math.max(MIN_BOARD_SIZE[key], minimum[key]));
+    input.max = String(Math.max(standardMax, actual));
+    input.value = String(actual);
+    $(`board${dimension}Value`).textContent = boardSizeText(actual);
+  }
+}
+
+function commitBoardSize() {
+  const minimum = minimumBoardSizeForDocument(doc);
+  const requested = normalizeBoardSize({
+    width: Number($('boardWidth').value),
+    height: Number($('boardHeight').value),
+  });
+  const boardSize = {
+    width: Math.min(MAX_BOARD_SIZE.width, Math.max(minimum.width, requested.width)),
+    height: Math.min(MAX_BOARD_SIZE.height, Math.max(minimum.height, requested.height)),
+  };
+  commit(() => { doc.boardSize = boardSize; }, { resetState: false });
+  syncBoardControls();
+  status(`Workspace ${boardSize.width} × ${boardSize.height} units`);
+}
+
+function publishPreview() {
+  if (previewOnly) return;
+  window.previewSync?.publish({ ...copy(doc), previewSettings: { ...visualSettings },
+    previewRevision: ++previewRevision });
+  publishSimulationFrame(true);
+}
+
+function publishSimulationFrame(force = false) {
+  const now = performance.now();
+  if (!previewObserving || !analysis || (!force && now - lastPreviewFrame < 33)) return;
+  lastPreviewFrame = now;
+  const { state, ...measurements } = analysis;
+  window.previewSync?.publishSimulation({
+    revision: previewRevision,
+    analysis: { ...measurements, state: { time: state.time, capacitorVoltages: state.capacitorVoltages } },
+    motion: scene.getMotionSnapshot(),
+    thermal: thermalState,
+  });
+}
+
+function updateTemperatureReadouts() {
+  const temperatures = Object.values(thermalState?.components || {})
+    .map((value) => Number(value.temperatureC)).filter(Number.isFinite);
+  const hottest = Math.max(visualSettings.ambientC, ...temperatures);
+  $('hottestValue').textContent = `${hottest.toFixed(1)} °C`;
+  const selected = selectedPart();
+  const selectedValue = $('selectedTemperature');
+  if (selectedValue) {
+    const temperature = thermalState?.components?.[selected?.id]?.temperatureC;
+    selectedValue.textContent = `${(Number.isFinite(temperature)
+      ? temperature : visualSettings.ambientC).toFixed(1)} °C`;
+  }
+}
+
+function magneticFieldText(tesla) {
+  if (!Number.isFinite(tesla)) return '—';
+  const value = Math.abs(tesla);
+  if (value < 1e-12) return '0 µT';
+  if (value >= 1) return `${value.toFixed(2)} T`;
+  if (value >= 1e-3) return `${(value * 1e3).toFixed(2)} mT`;
+  if (value >= 1e-6) return `${(value * 1e6).toFixed(2)} µT`;
+  return `${(value * 1e9).toFixed(2)} nT`;
+}
+
+function updateMagneticReadouts() {
+  const summary = scene?.getMagneticFieldSummary?.();
+  const sourceCount = summary?.activeSources ?? 0;
+  const omitted = summary?.truncatedSources ?? 0;
+  $('magneticSourcesValue').textContent = `${sourceCount}${omitted ? '+' : ''}`;
+  $('magneticSourcesValue').title = omitted
+    ? `${omitted} additional conductor segments omitted from the field estimate` : '';
+  $('magneticStrengthValue').textContent = visualSettings.magneticField
+    ? magneticFieldText(summary?.peakTesla) : 'OFF';
+}
+
+function applyVisualSettings(next, { publish = true } = {}) {
+  const previous = visualSettings;
+  visualSettings = normalizeVisualSettings({ ...previous, ...next });
+  if (previous.ambientC !== visualSettings.ambientC) {
+    thermalState = { ...thermalState, ambientC: visualSettings.ambientC };
+  }
+  if (scene) {
+    scene.setWireCrossSectionMm2?.(visualSettings.wireAreaMm2);
+    scene.setElectronDensityEnabled?.(visualSettings.electronDensityLayer);
+    scene.setElectronFlowEnabled?.(visualSettings.electronFlowLayer);
+    scene.setFlowView(visualSettings.flowView, visualSettings.wirePermittivity);
+    scene.setElectronChargeColorEnabled?.(visualSettings.electronChargeColorLayer);
+    scene.setParticleSizeScale?.(visualSettings.particleSizeScale);
+    scene.setThermal?.(thermalState, visualSettings.temperatureLayer);
+    scene.setRealisticComponentsEnabled?.(visualSettings.componentExteriors);
+    scene.setMagneticFieldEnabled?.(visualSettings.magneticField);
+  }
+  syncVisualControls();
+  if (previous.wireAreaMm2 !== visualSettings.wireAreaMm2 && scene) {
+    updateWireResistance();
+    analyzeSnapshot();
+  }
+  updateElectronFlowReadout();
+  if (previous.wirePermittivity !== visualSettings.wirePermittivity ||
+    previous.wireAreaMm2 !== visualSettings.wireAreaMm2) {
+    updateSignalDelayReadout();
+    updateElectronReadouts();
+    if (selection?.kind === 'wire') inspector();
+  }
+  updateMagneticReadouts();
+  updateTemperatureReadouts();
+  try { localStorage.setItem('electron-field-visual-settings', JSON.stringify(visualSettings)); }
+  catch { /* Session settings still work without storage. */ }
+  if (publish) publishPreview();
+}
+
+function status(message, error = false) {
+  $('statusText').textContent = message;
+  document.querySelector('.statusbar').classList.toggle('is-error', error);
+}
+
+function hint(message) { $('hintText').textContent = message; }
+
+function activeEditor() { return activeTab === 'schematic' && schematic ? schematic : scene; }
+function forEachView(callback) {
+  if (scene) callback(scene);
+  if (schematic) callback(schematic);
+}
+function sharedSelection(value) { forEachView((view) => view.setSelection(value)); }
+function sharedWirePreview(from, to) { forEachView((view) => view.setWirePreview(from, to)); }
+
+function selectPcb(value, fromView = false) {
+  pcbSelectedId = value?.kind === 'component' ? value.componentId : null;
+  pcbSelectedTraceId = value?.kind === 'trace' ? value.traceId : null;
+  pcbSelectedFeature = value?.kind === 'feature' ? {
+    featureKind: value.featureKind, featureId: value.featureId } : null;
+  if (!fromView) pcbView?.setSelection?.(value);
+  inspector();
+  updateButtons();
+}
+
+function setPcbViewMode(mode) {
+  pcbViewMode = mode === '3d' ? '3d' : '2d';
+  document.querySelector('.stage').dataset.pcbView = pcbViewMode;
+  for (const [id, value] of [['pcbView2d', '2d'], ['pcbView3d', '3d']]) {
+    $(id)?.classList.toggle('is-active', pcbViewMode === value);
+    $(id)?.setAttribute('aria-pressed', String(pcbViewMode === value));
+  }
+  if (pcbViewMode === '3d') {
+    pcb3DView?.resize();
+    pcb3DView?.render();
+  } else pcbView?.update();
+}
+
+function switchView(next) {
+  if (previewOnly || !['preview', 'schematic', 'pcb'].includes(next)) return;
+  if (next === 'pcb') cancelPendingAction();
+  activeTab = next;
+  $('inspectElectrons').setAttribute('aria-expanded', String(next === 'preview' &&
+    !$('electronMicroscopePanel').hidden));
+  document.querySelector('.stage').dataset.view = next;
+  for (const [id, name] of [['previewTab', 'preview'], ['schematicTab', 'schematic'], ['pcbTab', 'pcb']]) {
+    const active = next === name;
+    $(id).classList.toggle('is-active', active);
+    $(id).setAttribute('aria-selected', String(active));
+  }
+  $('pcbToolbar').hidden = next !== 'pcb';
+  if (next !== 'pcb') pcbView?.showSidebar?.('properties');
+  document.querySelector('.toolbar-hint').textContent = next === 'pcb'
+    ? 'Drag footprints · draw or resize the board'
+    : 'Drag to move · click pins to wire';
+  $('resetView').setAttribute('aria-label', next === 'pcb' ? 'Fit PCB board'
+    : next === 'schematic' ? 'Reset schematic view' : 'Reset 3D camera');
+  $('resetView').title = $('resetView').getAttribute('aria-label');
+  if (next === 'preview') scene.resize();
+  if (next === 'pcb') {
+    pcbView?.update();
+    if (pcbViewMode === '3d') pcb3DView?.resize();
+  }
+  inspector();
+  updateButtons();
+  status(next === 'preview' ? '3D physics preview' : next === 'schematic'
+    ? 'Schematic editor' : 'PCB placement');
+}
+
+function rendererStatus() {
+  const gl = scene.renderer.getContext();
+  const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) || '') : '';
+  $('densityStatus').textContent = /swiftshader|llvmpipe|software|microsoft basic render/i.test(name)
+    ? 'SOFTWARE WEBGL RENDERER'
+    : 'COPPER ELECTRON DENSITY MODEL';
+}
+
+function updateInteractionState() {
+  document.querySelectorAll('.palette-item').forEach((button) => {
+    const active = palettePartIsActive(button.dataset.type);
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  for (const surface of [viewport, $('schematicViewport')]) {
+    surface.classList.toggle('is-placing', Boolean(placing));
+    surface.classList.toggle('is-wiring', Boolean(wireStart));
+    surface.classList.remove('is-moving', 'is-dragging');
+  }
+  if (placing) hint(`Click canvas to place ${placementLabel(placing)} · Esc to cancel`);
+  else if (wireStart) hint('Click the destination pin · Esc to cancel');
+  else hint('Drag to move · click pins to connect');
+}
+
+function cancelPendingAction() {
+  placing = null;
+  wireStart = null;
+  sharedWirePreview(null, null);
+  sharedSelection(selection);
+  updateInteractionState();
+}
+
+function templateForPlacement(key) {
+  if (typeof key !== 'string' || !key.startsWith('template:')) return null;
+  return customPartTemplates.find((item) => item.id === key.slice(9)) ?? null;
+}
+
+function placementLabel(key) {
+  return placementPreset(key)?.part.model || templateForPlacement(key)?.name ||
+    getComponentDefinition(key)?.label || key;
+}
+
+function placementPreset(key) {
+  const mosfet = key?.startsWith('mosfet:') && getMosfetModel(key.slice(7));
+  if (mosfet) return { part: mosfet, type: mosfetBaseType(mosfet), apply: applyMosfetPreset };
+  const bjt = key?.startsWith('bjt:') && getBjtModel(key.slice(4));
+  if (bjt) return { part: bjt, type: bjtBaseType(bjt), apply: applyBjtPreset };
+  const electrical = key?.startsWith('catalog:') && getElectricalModel(key.slice(8));
+  return electrical ? { part: electrical, type: electrical.type, apply: applyElectricalPreset } : null;
+}
+
+function palettePartIsActive(type) {
+  return placing === type || placementPreset(placing)?.type === type;
+}
+
+function pickCatalogPart(type, callback) {
+  if (isMosfetType(type)) openMosfetPicker(type, (part) => callback(part ? `mosfet:${part.model}` : type));
+  else if (isBjtType(type)) openBjtPicker(type, (part) => callback(part ? `bjt:${part.model}` : type));
+  else if (hasElectricalCatalog(type)) {
+    openElectricalPicker(type, (part) => callback(part ? `catalog:${part.id}` : type));
+  }
+  else return false;
+  return true;
+}
+
+function preparePart(type) {
+  cancelPendingAction();
+  placing = type;
+  updateInteractionState();
+}
+
+function choosePart(type) {
+  if (activeTab === 'pcb') switchView('schematic');
+  if (palettePartIsActive(type)) {
+    cancelPendingAction();
+  } else if (!pickCatalogPart(type, preparePart)) preparePart(type);
+}
+
+function updateCursor(view, hit) {
+  const surface = view === scene ? viewport : $('schematicViewport');
+  surface.classList.toggle('is-placing', Boolean(placing && !hit));
+  surface.classList.toggle('is-wiring', Boolean(wireStart || hit?.kind === 'pin'));
+  surface.classList.toggle('is-moving', hit?.kind === 'component' || hit?.kind === 'wire');
+}
+
+function palette() {
+  const query = $('paletteSearch').value.trim().toLowerCase();
+  const groups = new Map();
+  const customMatches = customPartTemplates.filter((item) => {
+    const base = getComponentDefinition(item.baseType);
+    return !query || `${item.name} ${item.partNumber} ${base?.label || ''} ${item.baseType}`
+      .toLowerCase().includes(query);
+  });
+  for (const item of COMPONENT_LIST) {
+    if (query && !`${item.label} ${item.type} ${item.category}`.toLowerCase().includes(query)) continue;
+    if (!groups.has(item.category)) groups.set(item.category, []);
+    groups.get(item.category).push(item);
+  }
+  $('componentLibraryCount').textContent = `${COMPONENT_LIST.length} built-in · ${customPartTemplates.length} yours`;
+  $('paletteList').replaceChildren();
+  if (!groups.size && !customMatches.length) {
+    const empty = document.createElement('p');
+    empty.className = 'palette-loading';
+    empty.textContent = 'No matching components.';
+    $('paletteList').append(empty);
+  }
+  if (customMatches.length) {
+    const group = document.createElement('div');
+    group.className = 'palette-group custom-palette-group';
+    const heading = document.createElement('div');
+    heading.className = 'palette-group-title';
+    heading.textContent = 'MY PARTS';
+    const count = document.createElement('small');
+    count.textContent = `${customMatches.length}`;
+    heading.append(count);
+    group.append(heading);
+    for (const item of customMatches.slice(0, 150)) {
+      const base = getComponentDefinition(item.baseType);
+      if (!base) continue;
+      const key = `template:${item.id}`;
+      const row = document.createElement('div');
+      row.className = 'custom-palette-row';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'palette-item custom-palette-item';
+      button.dataset.type = key;
+      button.draggable = true;
+      button.setAttribute('aria-pressed', String(placing === key));
+      if (placing === key) button.classList.add('is-active');
+      const icon = document.createElement('span');
+      icon.className = 'palette-item-icon';
+      icon.textContent = base.symbol;
+      const copy = document.createElement('span');
+      copy.className = 'palette-item-copy';
+      const name = document.createElement('span');
+      name.className = 'palette-item-name';
+      name.textContent = item.name;
+      const detail = document.createElement('span');
+      detail.className = 'palette-item-desc';
+      detail.textContent = item.partNumber || base.label;
+      copy.append(name, detail);
+      button.append(icon, copy);
+      button.addEventListener('click', () => choosePart(key));
+      button.addEventListener('dragstart', (event) => {
+        event.dataTransfer.setData('text/x-electron-field-type', key);
+        event.dataTransfer.effectAllowed = 'copy';
+      });
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'custom-part-edit';
+      edit.setAttribute('aria-label', `Edit ${item.name} in your library`);
+      edit.title = 'Edit this library part';
+      edit.textContent = '✎';
+      edit.addEventListener('click', () => openCustomPartEditor(item));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'custom-part-remove';
+      remove.setAttribute('aria-label', `Remove ${item.name} from your library`);
+      remove.title = 'Remove from your library';
+      remove.textContent = '×';
+      remove.addEventListener('click', () => {
+        if (placing === key) cancelPendingAction();
+        if (saveCustomPartTemplates(customPartTemplates.filter((entry) => entry.id !== item.id))) {
+          status(`${item.name} removed from your library`);
+        }
+      });
+      row.append(button, edit, remove);
+      group.append(row);
+    }
+    if (customMatches.length > 150) {
+      const note = document.createElement('p');
+      note.className = 'palette-loading';
+      note.textContent = `Showing 150 of ${customMatches.length}. Search to find the rest.`;
+      group.append(note);
+    }
+    $('paletteList').append(group);
+  }
+  for (const [category, items] of groups) {
+    const group = document.createElement('div');
+    group.className = 'palette-group';
+    const heading = document.createElement('div');
+    heading.className = 'palette-group-title';
+    heading.textContent = category.toUpperCase();
+    group.append(heading);
+    for (const item of items) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'palette-item';
+      button.dataset.type = item.type;
+      button.draggable = true;
+      button.setAttribute('aria-pressed', String(palettePartIsActive(item.type)));
+      if (palettePartIsActive(item.type)) button.classList.add('is-active');
+      if (isMosfetType(item.type) || isBjtType(item.type)) button.setAttribute('aria-haspopup', 'dialog');
+      const icon = document.createElement('span');
+      icon.className = 'palette-item-icon';
+      icon.textContent = item.symbol;
+      const text = document.createElement('span');
+      text.className = 'palette-item-copy';
+      const name = document.createElement('span');
+      name.className = 'palette-item-name';
+      name.textContent = item.label;
+      const pins = document.createElement('span');
+      pins.className = 'palette-item-desc';
+      pins.textContent = item.pins.map((pin) => pin.label).join(' · ');
+      text.append(name, pins);
+      button.append(icon, text);
+      button.addEventListener('click', () => choosePart(item.type));
+      button.addEventListener('dragstart', (event) => {
+        event.dataTransfer.setData('text/x-electron-field-type', item.type);
+        event.dataTransfer.effectAllowed = 'copy';
+      });
+      group.append(button);
+    }
+    $('paletteList').append(group);
+  }
+}
+
+function updateButtons() {
+  $('undoButton').disabled = !undoStack.length;
+  $('redoButton').disabled = !redoStack.length;
+  $('rotateButton').disabled = activeTab === 'pcb'
+    ? !pcbSelectedId : selection?.kind !== 'component';
+}
+
+function selectedPart() {
+  return selection?.kind === 'component'
+    ? doc.components.find((part) => part.id === selection.componentId) : null;
+}
+
+function updateElectronMicroscopePanel() {
+  const summary = scene?.getElectronMicroscopeSummary?.();
+  const visible = Boolean(microscopeTargetWireId && summary?.wireId === microscopeTargetWireId);
+  $('electronMicroscopePanel').hidden = !visible;
+  $('inspectElectrons').setAttribute('aria-expanded', String(visible && activeTab === 'preview'));
+  document.querySelector('.stage').classList.toggle('has-electron-microscope', visible);
+  if (visible) {
+    $('electronMicroscopeCount').textContent = `${summary.sideNm} nm copper cube · ${summary.renderedElectrons.toLocaleString()} visible of about ${Math.round(summary.expectedMobileElectrons).toLocaleString()} expected mobile electrons`;
+  }
+  updateElectronFlowReadout();
+}
+
+function updateElectronFlowReadout() {
+  const readout = $('electronFlowReadout');
+  const summary = scene?.getElectronFlowSummary?.();
+  const count = Number(summary?.visibleMarkers) || 0;
+  const weight = Number(summary?.representedElectronsPerMarker) || 0;
+  const activeWires = (summary?.wireMotion ?? [])
+    .filter(({ currentA }) => Math.abs(currentA) > SIGNAL_VISIBLE_CURRENT_A).length;
+  readout.dataset.glyphCount = String(count);
+  readout.dataset.electronsPerGlyph = String(weight);
+  readout.dataset.markerSize = String(Number(summary?.markerSize) || 0);
+  readout.dataset.absolutePhysicalTravelMeters =
+    String(Number(summary?.absoluteCarrierTravelMeters) || 0);
+  readout.dataset.signalPaths = String(
+    visualSettings.electronFlowLayer && visualSettings.flowView === 'signal' ? activeWires : 0);
+  if (!visualSettings.electronFlowLayer) {
+    readout.textContent = 'Wire flow off';
+  } else if (visualSettings.flowView === 'signal') {
+    const message = activeWires ? `Signal pulses · ${activeWires} active ${activeWires === 1 ? 'wire' : 'wires'}`
+      : 'Signal pulses · no active wires';
+    readout.title = 'Pulses follow solved current paths. Estimated signal transit is expanded so motion is visible.';
+    if (readout.textContent !== message) readout.textContent = message;
+  } else if (count > 0 && weight > 0) {
+    const message = `${count.toLocaleString()} wire groups · physical drift`;
+    readout.title = `About ${formatElectronCount(weight)} mobile electrons per group. Displacement follows the solved current and model time.`;
+    if (readout.textContent !== message) readout.textContent = message;
+  } else {
+    readout.textContent = 'Waiting for copper wires';
+  }
+  const lens = summary?.lens?.wireId === microscopeTargetWireId
+    ? summary.lens : null;
+  readout.dataset.lensPhase = String(Number(lens?.phase) || 0);
+  readout.dataset.lensAbsoluteTravelMeters = String(Number(lens?.absoluteTravelMeters) || 0);
+  readout.dataset.lensDriftMetersPerModelSecond =
+    String(Number(lens?.driftMetersPerModelSecond) || 0);
+  readout.dataset.lensGlyphs = String(Number(lens?.visibleGlyphs) || 0);
+  readout.dataset.lensElectronsPerGlyph =
+    String(Number(lens?.representedElectronsPerGlyph) || 0);
+  $('electronFlowLensCount').hidden = !lens;
+  $('electronFlowLensDetail').hidden = !lens;
+  if (lens) {
+    $('electronFlowLensCount').textContent = `${lens.lengthMicrometers} µm × ${lens.filamentAreaNm2} nm² flow filament · ${lens.visibleGlyphs.toLocaleString()} grouped markers`;
+    $('electronFlowLensDetail').textContent = `Mean drift ${formatDriftSpeed(Math.abs(lens.driftMetersPerModelSecond))}. The filament is enlarged in space. Each marker represents about ${formatElectronCount(lens.representedElectronsPerGlyph)} mobile electrons.`;
+  }
+  updateComponentFlowReadout(summary?.componentFlow);
+  updateElectronChargeReadout(summary?.chargeColor);
+}
+
+function updateComponentFlowReadout(componentFlow) {
+  const readout = $('componentFlowReadout');
+  const components = Array.isArray(componentFlow?.components) ? componentFlow.components : [];
+  const selected = selection?.kind === 'component'
+    ? components.find((component) => component.componentId === selection.componentId) : null;
+  const enabled = Boolean(visualSettings.electronFlowLayer && componentFlow?.enabled);
+  const count = enabled ? Number(componentFlow?.visibleMarkers) || 0 : 0;
+  readout.dataset.enabled = String(enabled);
+  readout.dataset.glyphCount = String(count);
+  readout.dataset.markerSize = String(Number(componentFlow?.markerSize) || 0);
+  readout.dataset.activeGlyphCount = String(enabled ? Number(componentFlow?.activeMarkers) || 0 : 0);
+  readout.dataset.activePaths = String(enabled ? Number(componentFlow?.activePaths) || 0 : 0);
+  readout.dataset.capacitorPlatePaths = String(Number(componentFlow?.capacitorPlatePaths) || 0);
+  readout.dataset.openContactPaths = String(Number(componentFlow?.openContactPaths) || 0);
+  readout.dataset.selectedComponentId = String(selected?.componentId || '');
+  readout.dataset.selectedComponentMarkers = String(enabled ? Number(selected?.markerCount) || 0 : 0);
+  readout.dataset.selectedComponentActiveMarkers = String(enabled ? Number(selected?.activeMarkerCount) || 0 : 0);
+  readout.dataset.selectedComponentActivePaths = String(enabled ? Number(selected?.activePaths) || 0 : 0);
+  const resistorFocus = componentFlow?.focusedResistor;
+  document.querySelector('.stage').classList.toggle('has-resistor-focus',
+    Boolean(enabled && resistorFocus?.componentId));
+  readout.dataset.focusedResistorId = String(enabled ? resistorFocus?.componentId || '' : '');
+  readout.dataset.focusedMarkerCount = String(enabled ? Number(resistorFocus?.markerCount) || 0 : 0);
+  readout.dataset.focusedMarkerSize = String(enabled ? Number(resistorFocus?.markerSize) || 0 : 0);
+  readout.dataset.absolutePhysicalTravelMeters =
+    String(Number(componentFlow?.absoluteCarrierTravelMeters) || 0);
+  const message = !enabled ? 'Component interior flow off'
+    : visualSettings.flowView === 'signal'
+      ? `${Number(componentFlow?.activePaths) || 0} active component paths`
+    : resistorFocus?.componentId && enabled
+      ? `${resistorFocus.componentId} · ${resistorFocus.markerCount} enlarged groups on spiral`
+    : selected && count > 0
+      ? `${selected.componentId} · ${selected.markerCount.toLocaleString()} inside · ${selected.activePaths} moving ${selected.activePaths === 1 ? 'path' : 'paths'}`
+      : count > 0
+        ? `${count.toLocaleString()} inside parts`
+        : 'Waiting for component paths';
+  readout.title = `Grouped markers follow ${Number(componentFlow?.activePaths) || 0} active modeled paths inside components.`;
+  if (readout.textContent !== message) readout.textContent = message;
+}
+
+function updateElectronChargeReadout(chargeColor) {
+  const readout = $('electronChargeReadout');
+  const states = Array.isArray(chargeColor?.wires) ? chargeColor.wires : [];
+  const capacitorId = selection?.kind === 'component' && selectedPart()?.type === 'capacitor'
+    ? selection.componentId : null;
+  const adjacent = capacitorId ? new Set(doc.wires.filter((wire) =>
+    wire.from?.componentId === capacitorId || wire.to?.componentId === capacitorId)
+    .map((wire) => wire.id)) : null;
+  let focus = selection?.kind === 'wire'
+    ? states.find((wire) => wire.wireId === selection.wireId) : null;
+  if (!focus) {
+    const candidates = states.filter((wire) => adjacent
+      ? adjacent.has(wire.wireId) : wire.capacitorAdjacent);
+    for (const wire of candidates) {
+      if (!focus || Math.abs(Number(wire.voltageV) || 0) >
+        Math.abs(Number(focus.voltageV) || 0)) focus = wire;
+    }
+  }
+  if (!focus) focus = states.find((wire) => Math.abs(Number(wire.voltageV) || 0) > 0) || states[0];
+  const enabled = Boolean(visualSettings.electronChargeColorLayer && chargeColor?.enabled);
+  readout.dataset.enabled = String(enabled);
+  readout.dataset.coloredMarkers = String(Number(chargeColor?.coloredMarkers) || 0);
+  readout.dataset.activeState = String(chargeColor?.activeState || 'neutral');
+  readout.dataset.selectedWireId = String(focus?.wireId || '');
+  readout.dataset.selectedWireVoltageV = String(Number(focus?.voltageV) || 0);
+  readout.dataset.selectedWireColor = String(focus?.colorHex || '');
+  readout.dataset.selectedWireChargingState = String(focus?.chargingState || 'steady');
+  const microscopeState = $('electronMicroscopeChargeState');
+  const showMicroscopeState = Boolean(enabled && focus?.wireId === microscopeTargetWireId);
+  microscopeState.hidden = !showMicroscopeState;
+  if (showMicroscopeState) {
+    const voltage = Number(focus.voltageV) || 0;
+    microscopeState.textContent = `${voltage > 0 ? '+' : ''}${voltage.toFixed(2)} V conductor${focus.chargingState && focus.chargingState !== 'steady' ? ` · capacitor ${focus.chargingState}` : ''}`;
+    microscopeState.style.borderLeftColor = focus.colorHex || '';
+  }
+  if (!visualSettings.electronChargeColorLayer) {
+    readout.textContent = 'Charging colors off';
+  } else if (focus) {
+    const voltage = Number(focus.voltageV) || 0;
+    const value = `${voltage > 0 ? '+' : ''}${voltage.toFixed(2)} V`;
+    const state = focus.chargingState && focus.chargingState !== 'steady'
+      ? ` · ${focus.chargingState}` : '';
+    const message = `${focus.wireId} · ${value}${state}`;
+    readout.title = focus.capacitorAdjacent
+      ? 'Color reflects conductor potential and the adjacent capacitor phase.'
+      : 'Color reflects conductor potential relative to the circuit reference.';
+    if (readout.textContent !== message) readout.textContent = message;
+  } else {
+    readout.textContent = 'Waiting for conductor voltage…';
+  }
+}
+
+function closeElectronMicroscope() {
+  microscopeTargetWireId = null;
+  scene?.setElectronMicroscopeTarget?.(null);
+  scene?.setElectronFlowTarget?.(null);
+  updateElectronMicroscopePanel();
+}
+
+function openElectronMicroscope(wireId) {
+  if (!doc.wires.some((wire) => wire.id === wireId)) return;
+  microscopeTargetWireId = wireId;
+  scene?.setElectronMicroscopeEnabled?.(true);
+  scene?.setElectronMicroscopeTarget?.(wireId);
+  scene?.setElectronFlowTarget?.(wireId);
+  switchView('preview');
+  scene?.focusWire?.(wireId);
+  updateElectronMicroscopePanel();
+  status('Inspecting electron drift in the selected wire');
+}
+
+function inspectElectrons() {
+  const selected = selection?.kind === 'wire' && doc.wires.find((wire) => wire.id === selection.wireId);
+  const strongest = doc.wires.reduce((best, wire) => {
+    const current = Math.abs(analysis?.wireCurrents?.[wire.id] || 0);
+    return !best || current > Math.abs(analysis?.wireCurrents?.[best.id] || 0) ? wire : best;
+  }, null);
+  const wire = selected || strongest;
+  if (!wire) {
+    switchView('schematic');
+    status('Connect two pins to create a wire to inspect');
+    return;
+  }
+  cancelPendingAction();
+  select({ kind: 'wire', wireId: wire.id });
+  openElectronMicroscope(wire.id);
+}
+
+function select(hit) {
+  selection = hit?.kind === 'pin' ? { kind: 'component', componentId: hit.componentId } : hit;
+  sharedSelection(wireStart ? { kind: 'pin', componentId: wireStart.componentId, pin: wireStart.pin } : selection);
+  inspector();
+  updateButtons();
+}
+
+let propertyFieldCounter = 0;
+function property(labelText, value, changed, type = 'number', unit = '', help = '') {
+  const field = document.createElement('div');
+  field.className = 'property-field';
+  const label = document.createElement('label');
+  label.textContent = `${labelText}${unit ? ` (${unit})` : ''}`;
+  const input = document.createElement('input');
+  input.id = `property-${++propertyFieldCounter}`;
+  label.htmlFor = input.id;
+  input.type = type;
+  if (type === 'checkbox') input.checked = Boolean(value);
+  else input.value = String(value);
+  if (type === 'number') input.step = 'any';
+  input.addEventListener('change', () => changed(type === 'checkbox' ? input.checked : input.value));
+  field.append(label, input);
+  if (help) {
+    input.title = help;
+    const disclosure = document.createElement('details');
+    disclosure.className = 'field-help';
+    const toggle = document.createElement('summary');
+    toggle.textContent = '?';
+    toggle.setAttribute('aria-label', `About ${labelText}`);
+    const description = document.createElement('p');
+    description.className = 'property-help';
+    description.textContent = help;
+    disclosure.append(toggle, description);
+    field.append(disclosure);
+  }
+  return field;
+}
+
+function sectionHeading(title) {
+  const heading = document.createElement('h3');
+  heading.className = 'property-section-title';
+  heading.textContent = title;
+  return heading;
+}
+
+function inspectorDisclosure(title, open = false) {
+  const details = document.createElement('details');
+  details.className = 'inspector-disclosure';
+  details.open = open;
+  const summary = document.createElement('summary');
+  summary.textContent = title;
+  details.append(summary);
+  return details;
+}
+
+function partDatasheet(title, part, values, instruction, badge = '') {
+  const specs = inspectorDisclosure(title, true);
+  const note = (text) => {
+    const element = document.createElement('p');
+    element.className = 'property-help';
+    element.textContent = text;
+    return element;
+  };
+  const ratings = document.createElement('dl');
+  ratings.className = 'mosfet-specs';
+  for (const [label, value] of values) {
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const description = document.createElement('dd');
+    description.textContent = value;
+    const item = document.createElement('div');
+    item.append(term, description);
+    ratings.append(item);
+  }
+  const identity = [part.model, part.manufacturer, part.package, badge].filter(Boolean).join(' · ');
+  specs.append(note(identity), ratings, note(instruction));
+  if (part.applications) specs.append(note(part.applications));
+  if (part.source?.startsWith('https://')) {
+    const link = document.createElement('a');
+    link.href = part.source;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'Open part specifications';
+    const source = note('');
+    source.append(link);
+    specs.append(source);
+  } else if (part.source) specs.append(note(part.source));
+  return specs;
+}
+
+function terminalRole(part, pin) {
+  const id = pin.id.toLowerCase();
+  if (part.type === 'arduino_uno') {
+    if (/^a[0-5]$/.test(id)) return 'Analog input or digital I/O';
+    if (/^d\d+$/.test(id)) return UNO_PWM_PINS.has(id) ? 'Digital I/O or PWM' : 'Digital I/O';
+    return ({ vcc: '5 V rail', gnd: 'Ground', gnd2: 'Ground', gnd3: 'Ground',
+      vin: 'Regulator input', v3v3: '3.3 V output', ioref: 'I/O reference',
+      reset: 'Active-low reset', aref: 'ADC reference', sda: 'A4 / SDA', scl: 'A5 / SCL',
+      nc: 'Unconnected' })[id] || pin.label;
+  }
+  const modelType = getComponentDefinition(part.type)?.electricalModel ?? part.type;
+  const roles = {
+    p: 'Positive supply', n: 'Negative return', vcc: 'Positive power input',
+    gnd: 'Ground reference', g: 'Gate control', d: 'Drain', s: 'Source',
+    b: 'Terminal B', a: 'Terminal A', c: 'Collector', e: 'Emitter',
+    w: 'Adjustable wiper', out: 'Signal output', in: 'Signal input',
+    in1: 'First signal input', in2: 'Second signal input',
+    a0: 'Analog input', d2: 'Digital output D2', d3: 'Digital or PWM output D3',
+    signal: 'Control signal', k: 'Common cathode',
+    coila: 'Relay coil start', coilb: 'Relay coil return',
+    contacta: 'Relay contact', contactb: 'Relay contact',
+    plus: 'Noninverting input', minus: 'Inverting input',
+    com: 'Switch common', ac1: 'First AC input', ac2: 'Second AC input',
+  };
+  if (modelType === 'npn' || modelType === 'pnp') {
+    if (id === 'b') return 'Base control';
+  }
+  if (part.type === 'rgb_led') {
+    if (id === 'r') return 'Red LED anode';
+    if (id === 'g') return 'Green LED anode';
+    if (id === 'b') return 'Blue LED anode';
+  }
+  if (modelType === 'capacitor') return id === 'a' ? 'First capacitor plate' : 'Second capacitor plate';
+  if (['led', 'diode', 'zener', 'schottky', 'photodiode'].includes(modelType)) {
+    return id === 'a' ? 'Anode' : 'Cathode';
+  }
+  return roles[id] || pin.label || id.toUpperCase();
+}
+
+function connectedTerminals(part, pin) {
+  const matches = doc.wires.filter((wire) =>
+    wire.from.componentId === part.id && wire.from.pin === pin.id ||
+    wire.to.componentId === part.id && wire.to.pin === pin.id);
+  return matches.map((wire) => {
+    const other = wire.from.componentId === part.id && wire.from.pin === pin.id
+      ? wire.to : wire.from;
+    const component = doc.components.find((item) => item.id === other.componentId);
+    const terminal = getComponentDefinition(component?.type)?.pins.find((item) => item.id === other.pin);
+    return `${component?.name || component?.id || other.componentId}:${terminal?.label || other.pin}`;
+  });
+}
+
+const liveUnits = {
+  voltage: 'V', current: 'A', power: 'W', storedEnergy: 'J',
+  resistance: 'Ω', setpoint: 'V', photocurrent: 'A', rectifiedCurrent: 'A',
+  baseCurrent: 'A', coilCurrent: 'A', gateDrive: 'V',
+  wiperVoltage: 'V', targetVoltage: 'V', backEmf: 'V', coilVoltage: 'V',
+  rpm: 'rpm', torque: 'N·m', angleDegrees: '°', targetAngle: '°',
+  signalVoltage: 'V',
+};
+function renderSelectedLiveState() {
+  const container = $('selectedLiveState');
+  const part = selectedPart();
+  if (!container || !part) return;
+  const wasExpanded = Boolean(container.querySelector('.live-details')?.open);
+  container.replaceChildren();
+  const readout = analysis?.componentReadouts?.[part.id] || {};
+  const modelType = getComponentDefinition(part.type)?.electricalModel ?? part.type;
+  const featured = {
+    led: 'brightness', rgb_led: 'redBrightness', lamp: 'brightness',
+    dc_motor: 'rpm', servo: 'angleDegrees', capacitor: 'storedEnergy',
+    inductor: 'storedEnergy', relay: 'closed', solar_cell: 'photocurrent',
+    thermocouple: 'setpoint', bridge_rectifier: 'rectifiedCurrent',
+    phototransistor: 'lightLevel', spdt_switch: 'toB',
+    ptc_thermistor: 'resistance', rtd_sensor: 'resistance',
+    strain_gauge: 'resistance', varistor: 'mode',
+  }[modelType];
+  const primaryKeys = new Set(['voltage', 'current', 'power', featured]);
+  const secondaryRows = [];
+  for (const [key, value] of Object.entries(readout)) {
+    if (modelType === 'arduino_uno' && readout.firmware && /^(?:d\d+|a[0-5])(?:High|Current)$/.test(key)
+      && key !== 'd13High') continue;
+    if (value === null || typeof value === 'object' ||
+      typeof value === 'number' && !Number.isFinite(value)) continue;
+    const row = document.createElement('div');
+    row.className = 'live-state-row';
+    const label = document.createElement('span');
+    label.textContent = paramLabels[key] || titleCase(key);
+    const number = document.createElement('strong');
+    number.textContent = typeof value === 'number'
+      ? `${numberText(value)}${liveUnits[key] ? ` ${liveUnits[key]}` : ''}`
+      : typeof value === 'boolean' ? value ? 'ON' : 'OFF' : String(value);
+    row.append(label, number);
+    if (primaryKeys.has(key)) container.append(row);
+    else secondaryRows.push(row);
+  }
+  const magnetic = scene?.getMagneticFieldSummary?.();
+  const active = magnetic?.activeComponentIds?.includes(part.id);
+  const coil = magnetic?.coilComponentIds?.includes(part.id);
+  const role = modelType === 'capacitor' && active
+    ? 'Displacement current estimate'
+    : coil ? 'Energized coil field'
+      : active ? 'Current-driven field' : 'No active field source';
+  const fieldRow = document.createElement('div');
+  fieldRow.className = 'live-state-row';
+  const fieldLabel = document.createElement('span');
+  fieldLabel.textContent = 'Magnetic response';
+  const fieldValue = document.createElement('strong');
+  fieldValue.textContent = role;
+  fieldRow.append(fieldLabel, fieldValue);
+  secondaryRows.push(fieldRow);
+  const paths = analysis?.componentPaths?.[part.id] ?? [];
+  const activePaths = paths.filter((path) => Math.abs(Number(path.currentA) || 0) > 1e-10);
+  const carrierRow = document.createElement('div');
+  carrierRow.className = 'live-state-row';
+  const carrierLabel = document.createElement('span');
+  carrierLabel.textContent = 'Interior carrier view';
+  const carrierValue = document.createElement('strong');
+  carrierValue.textContent = modelType === 'capacitor'
+    ? activePaths.length ? 'Into separate plates' : 'Plates at rest'
+    : ['vsource', 'acsource', 'isource', 'battery', 'thermocouple', 'solar_cell'].includes(modelType)
+      ? activePaths.length ? 'Metal terminals' : 'Terminals at rest'
+      : activePaths.length ? `${activePaths.length} active ${activePaths.length === 1 ? 'path' : 'paths'}`
+        : 'No current';
+  carrierRow.append(carrierLabel, carrierValue);
+  container.append(carrierRow);
+  if (secondaryRows.length) {
+    const details = inspectorDisclosure('More live values', wasExpanded);
+    details.classList.add('live-details');
+    details.append(...secondaryRows);
+    container.append(details);
+  }
+}
+
+function action(label, callback, danger = false) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  if (danger) button.className = 'danger';
+  button.addEventListener('click', callback);
+  return button;
+}
+
+function pcbInspector(holder) {
+  if (pcbSelectedFeature) {
+    const { featureKind, featureId } = pcbSelectedFeature;
+    const list = featureKind === 'via' ? 'vias' : featureKind === 'hole' ? 'holes' : 'texts';
+    const feature = doc.pcb?.[list]?.find((item) => item.id === featureId);
+    if (feature) {
+      const heading = document.createElement('div');
+      heading.className = 'inspector-heading';
+      const symbol = document.createElement('span');
+      symbol.className = 'inspector-heading-icon';
+      symbol.textContent = featureKind === 'via' ? '◎' : featureKind === 'hole' ? '◯' : 'T';
+      const label = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = featureKind === 'via' ? `Via ${feature.id}` :
+        featureKind === 'hole' ? `${feature.plated ? 'Plated' : 'Mounting'} hole ${feature.id}` :
+          `Silkscreen text ${feature.id}`;
+      const sub = document.createElement('small');
+      sub.textContent = `${feature.x} × ${feature.y} mm`;
+      label.append(name, sub);
+      heading.append(symbol, label);
+      holder.append(heading);
+      const change = (changes) => {
+        try {
+          commit(() => { doc.pcb = normalizePcbRouting(doc,
+            updatePcbFeature(doc, doc.pcb, featureKind, feature.id, changes)); },
+          { resetState: false });
+          status(`${name.textContent} updated`);
+        } catch (error) { status(error.message, true); inspector(); }
+      };
+      const actions = document.createElement('div');
+      actions.className = 'inspector-actions';
+      actions.append(action('Remove item', deleteSelected, true));
+      holder.append(actions, sectionHeading('Board position'));
+      for (const [axis, labelText] of [['x', 'X'], ['y', 'Y']]) {
+        holder.append(property(labelText, feature[axis], (raw) => {
+          const value = Number(raw);
+          if (!Number.isFinite(value)) { status('Enter a valid board coordinate', true); return; }
+          change({ [axis]: value });
+        }, 'number', 'mm'));
+      }
+      if (featureKind === 'via') {
+        holder.append(sectionHeading('Copper via'));
+        for (const [key, labelText] of [['diameter', 'Diameter'], ['drill', 'Drill']]) {
+          holder.append(property(labelText, feature[key], (raw) =>
+            change({ [key]: Number(raw) }), 'number', 'mm'));
+        }
+        const row = document.createElement('div');
+        row.className = 'property-field';
+        const netLabel = document.createElement('label');
+        netLabel.textContent = 'Electrical net';
+        const select = document.createElement('select');
+        select.id = `pcb-via-net-${++propertyFieldCounter}`;
+        netLabel.htmlFor = select.id;
+        select.add(new Option('Unassigned', ''));
+        for (const net of getPcbNets(doc, doc.pcb)) select.add(new Option(net.name, net.id));
+        select.value = feature.netId ?? '';
+        select.addEventListener('change', () => change({ netId: select.value || null }));
+        row.append(netLabel, select);
+        holder.append(row);
+        const note = document.createElement('p');
+        note.className = 'property-help';
+        note.textContent = 'A via connects front and back copper only where copper of its assigned net reaches the ring on each side.';
+        holder.append(note);
+      } else if (featureKind === 'hole') {
+        holder.append(sectionHeading('Drill hole'));
+        holder.append(property('Diameter', feature.diameter, (raw) =>
+          change({ diameter: Number(raw) }), 'number', 'mm'));
+        holder.append(property('Plated', feature.plated, (value) =>
+          change({ plated: value }), 'checkbox'));
+      } else {
+        holder.append(sectionHeading('Silkscreen'));
+        holder.append(property('Text', feature.text, (value) => change({ text: value }), 'text'));
+        holder.append(property('Size', feature.size, (raw) =>
+          change({ size: Number(raw) }), 'number', 'mm'));
+        holder.append(property('Rotation', feature.rotation, (raw) =>
+          change({ rotation: Number(raw) }), 'number', '°'));
+        const row = document.createElement('div');
+        row.className = 'property-field';
+        const sideLabel = document.createElement('label');
+        sideLabel.textContent = 'Board side';
+        const select = document.createElement('select');
+        select.id = `pcb-text-layer-${++propertyFieldCounter}`;
+        sideLabel.htmlFor = select.id;
+        select.add(new Option('Front silkscreen', 'F.SilkS'));
+        select.add(new Option('Back silkscreen', 'B.SilkS'));
+        select.value = feature.layer;
+        select.addEventListener('change', () => change({ layer: select.value }));
+        row.append(sideLabel, select);
+        holder.append(row);
+      }
+      return;
+    }
+  }
+  const trace = doc.pcb?.traces?.find((item) => item.id === pcbSelectedTraceId);
+  if (trace) {
+    const header = document.createElement('div');
+    header.className = 'inspector-heading';
+    const icon = document.createElement('span');
+    icon.className = 'inspector-heading-icon';
+    icon.textContent = '⌁';
+    const label = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = `Trace ${trace.id}`;
+    const sub = document.createElement('small');
+    sub.textContent = `${trace.layer} · ${trace.netId}`;
+    label.append(name, sub);
+    header.append(icon, label);
+    holder.append(header);
+    const length = trace.points.slice(1).reduce((sum, point, index) =>
+      sum + Math.hypot(point.x - trace.points[index].x,
+        point.y - trace.points[index].y), 0);
+    const changeTrace = (changes, description) => {
+      try {
+        commit(() => { doc.pcb = updatePcbTrace(doc, doc.pcb, trace.id, changes); },
+          { resetState: false });
+        status(description);
+      } catch (error) { status(error.message, true); inspector(); }
+    };
+    const actions = document.createElement('div');
+    actions.className = 'inspector-actions';
+    const remove = action('Remove trace', deleteSelected, true);
+    actions.append(remove);
+    holder.append(actions, sectionHeading('Copper trace'));
+    holder.append(property('Width', trace.width, (raw) => {
+      const width = Number(raw);
+      if (!Number.isFinite(width)) { status('Enter a valid trace width', true); inspector(); return; }
+      changeTrace({ width }, 'Trace width updated');
+    }, 'number', 'mm'));
+    holder.append(property('Display color', trace.color, (value) =>
+      changeTrace({ color: value }, 'Trace color updated'), 'color'));
+    for (const [labelText, values, current, onChange] of [
+      ['Copper layer', [['F.Cu', 'Front copper'], ['B.Cu', 'Back copper']],
+        trace.layer, (value) => changeTrace({ layer: value }, 'Trace layer updated')],
+      ['Bend mode', [['45', '45°'], ['90', '90°']], String(trace.bendAngle),
+        (value) => changeTrace({ bendAngle: Number(value) }, 'Trace bends updated')],
+    ]) {
+      const row = document.createElement('div');
+      row.className = 'property-field';
+      const labelElement = document.createElement('label');
+      labelElement.textContent = labelText;
+      const input = document.createElement('select');
+      input.id = `pcb-trace-${++propertyFieldCounter}`;
+      labelElement.htmlFor = input.id;
+      for (const [value, text] of values) input.add(new Option(text, value));
+      input.value = current;
+      input.addEventListener('change', () => onChange(input.value));
+      row.append(labelElement, input);
+      holder.append(row);
+    }
+    const detail = document.createElement('p');
+    detail.className = 'property-help';
+    const refLabel = (ref) => ref.viaId || `${ref.componentId}:${ref.pinId}`;
+    detail.textContent = `${length.toFixed(1)} mm · ${trace.points.length - 1} segment${trace.points.length === 2 ? '' : 's'} · connected to ${refLabel(trace.from)} and ${refLabel(trace.to)}. Drag bend handles on the PCB to reshape it.`;
+    holder.append(detail);
+    return;
+  }
+  const part = doc.components.find((item) => item.id === pcbSelectedId);
+  const placement = doc.pcb?.placements?.find((item) => item.componentId === pcbSelectedId);
+  if (!part || !placement) {
+    const empty = document.createElement('div');
+    empty.className = 'inspector-empty';
+    empty.innerHTML = '<span class="empty-icon" aria-hidden="true">▣</span><strong>Choose a PCB object</strong><p>Click a pad to start a trace, or choose a footprint or trace to edit its properties.</p>';
+    holder.append(empty);
+    const summary = document.createElement('p');
+    summary.className = 'property-help';
+    summary.textContent = `${doc.pcb?.traces?.length || 0} traces · ${getRemainingPcbAirwires(doc, doc.pcb).length} connections to route`;
+    holder.append(summary);
+    return;
+  }
+  const definition = getComponentDefinition(part.type);
+  const footprint = getPcbFootprints(doc, doc.pcb)
+    .find((item) => item.componentId === part.id);
+  const header = document.createElement('div');
+  header.className = 'inspector-heading';
+  const icon = document.createElement('span');
+  icon.className = 'inspector-heading-icon';
+  icon.textContent = definition?.symbol || '▣';
+  const label = document.createElement('div');
+  const name = document.createElement('strong');
+  name.textContent = part.name || definition?.label || part.id;
+  const sub = document.createElement('small');
+  sub.textContent = `${part.id} · ${definition?.pins.length || 0} pads`;
+  label.append(name, sub);
+  header.append(icon, label);
+  holder.append(header);
+  const rotate = action('Rotate 90°', rotateSelected);
+  rotate.classList.add('action-primary');
+  const actions = document.createElement('div');
+  actions.className = 'inspector-actions';
+  actions.append(rotate, action('Open schematic', () => {
+    select({ kind: 'component', componentId: part.id });
+    switchView('schematic');
+  }));
+  holder.append(actions, sectionHeading('Placement'));
+  for (const [axis, labelText] of [['x', 'X'], ['y', 'Y']]) {
+    holder.append(property(labelText, placement[axis], (raw) => {
+      const value = Number(raw);
+      if (!Number.isFinite(value)) { status('Enter a valid PCB position', true); inspector(); return; }
+      commit(() => {
+        doc.pcb = normalizePcbRouting(doc, { ...doc.pcb,
+          ...movePcbComponent(doc, doc.pcb, part.id,
+            axis === 'x' ? value : placement.x, axis === 'y' ? value : placement.y) });
+      }, { resetState: false });
+      status('Footprint moved');
+    }, 'number', 'mm'));
+  }
+  const rotation = document.createElement('p');
+  rotation.className = 'property-help';
+  rotation.textContent = `Orientation: ${placement.rotation}°`;
+  holder.append(rotation, sectionHeading('CAD footprint'));
+  holder.append(property('KiCad footprint ID', placement.footprintId || '', (raw) => {
+    const id = String(raw).trim();
+    if (id && !/^[A-Za-z0-9_+.-]+:[A-Za-z0-9_+.-]+$/.test(id)) {
+      status('Use a KiCad Library:Footprint ID', true);
+      inspector();
+      return;
+    }
+    commit(() => {
+      doc.pcb = normalizePcbRouting(doc, { ...doc.pcb,
+        ...assignPcbFootprint(doc, doc.pcb, part.id, id || null) });
+    }, { resetState: false });
+    status(id ? 'Footprint reference set; verify its pads in CAD' : 'Footprint ID cleared');
+  }, 'text'));
+  const note = document.createElement('p');
+  note.className = 'property-help';
+  note.textContent = !placement.footprintId
+    ? 'Provisional pad layout. Choose and verify a physical package in CAD before fabrication.'
+    : 'The library ID is recorded, but exported pad geometry still needs verification in CAD.';
+  holder.append(note);
+  if (footprint) {
+    const dimensions = document.createElement('p');
+    dimensions.className = 'property-help';
+    dimensions.textContent = `Draft outline: ${footprint.width} × ${footprint.height} mm · ${footprint.pads.length} pads`;
+    holder.append(dimensions);
+  }
+}
+
+function inspector() {
+  const holder = $('inspector');
+  const openSections = new Set([...holder.querySelectorAll('.inspector-disclosure[open] > summary')]
+    .map((summary) => summary.textContent));
+  holder.replaceChildren();
+  if (activeTab === 'pcb') {
+    pcbInspector(holder);
+    return;
+  }
+  const part = selectedPart();
+  if (!part && selection?.kind !== 'wire') {
+    const empty = document.createElement('div');
+    empty.className = 'inspector-empty';
+    empty.innerHTML = '<span class="empty-icon" aria-hidden="true">◇</span><strong>No component selected</strong><p>Click a part on the board to edit its values, orientation, or name.</p>';
+    holder.append(empty);
+    return;
+  }
+  const definition = part && getComponentDefinition(part.type);
+  const header = document.createElement('div');
+  header.className = 'inspector-heading';
+  const icon = document.createElement('span');
+  icon.className = 'inspector-heading-icon';
+  icon.textContent = definition?.symbol || '⌁';
+  const description = document.createElement('div');
+  const name = document.createElement('strong');
+  name.textContent = part ? part.name || definition.label : 'Selected wire';
+  const sub = document.createElement('small');
+  sub.textContent = part ? `${definition.label} · ${definition.pins.length} terminals` : 'Connected conductor';
+  description.append(name, sub);
+  header.append(icon, description);
+  holder.append(header);
+  if (part) {
+    if (part.type === 'arduino_uno') {
+      const code = document.createElement('button');
+      code.type = 'button';
+      code.className = 'uno-inspector-button';
+      code.textContent = 'Arduino code';
+      code.addEventListener('click', () => unoEditor.open(part));
+      holder.append(code);
+    }
+    const terminalList = document.createElement('div');
+    terminalList.className = 'terminal-list';
+    for (const pin of definition.pins) {
+      const world = getPinWorldPosition(part, pin.id);
+      const dx = world.x - part.x;
+      const dy = world.y - part.y;
+      const direction = Math.abs(dx) > Math.abs(dy)
+        ? dx < 0 ? 'left' : 'right' : dy < 0 ? 'bottom' : 'top';
+      const row = document.createElement('div');
+      row.className = 'terminal-row';
+      const top = document.createElement('div');
+      top.className = 'terminal-row-top';
+      const badge = document.createElement('span');
+      badge.className = 'terminal-badge';
+      badge.textContent = pin.label;
+      const role = document.createElement('span');
+      role.className = 'terminal-role';
+      role.textContent = `${terminalRole(part, pin)} · ${direction}`;
+      const startWire = document.createElement('button');
+      startWire.type = 'button';
+      startWire.textContent = 'Wire from';
+      startWire.setAttribute('aria-label', `Start wire from ${part.id} ${pin.label}`);
+      startWire.addEventListener('click', () => {
+        cancelPendingAction();
+        connectPin({ kind: 'pin', componentId: part.id, pin: pin.id });
+        status(`Wiring from ${part.id}:${pin.label}. Click another terminal to finish.`);
+      });
+      top.append(badge, role, startWire);
+      const connection = document.createElement('small');
+      const linked = connectedTerminals(part, pin);
+      connection.textContent = `${pin.id} · ${linked.length
+        ? `connected to ${linked.join(', ')}` : 'not connected'}`;
+      row.append(top, connection);
+      terminalList.append(row);
+    }
+    holder.append(sectionHeading('Identity'));
+    holder.append(property('Name', part.name || '', (value) => {
+      commit(() => { part.name = String(value).trim().slice(0, 60); },
+        { resetState: false });
+    }, 'text'));
+    holder.append(property('Part number', part.partNumber || '', (value) => {
+      commit(() => { part.partNumber = String(value).trim().slice(0, 40); },
+        { resetState: false });
+    }, 'text'));
+    const parameters = Object.entries(definition.defaults).filter(([key]) =>
+      !part.firmware || !['d2High', 'd3High', 'd3Pwm', 'pwmFrequency', 'pwmDutyCycle'].includes(key));
+    const appendParameter = ([key, defaultValue], target = holder) => {
+      const value = part.params?.[key] ?? defaultValue;
+      const kind = typeof defaultValue === 'boolean' ? 'checkbox' : key === 'color' ? 'color' : 'number';
+      target.append(property(paramLabels[key] || titleCase(key), value, (raw) => {
+        const next = kind === 'number' ? Number(raw) : raw;
+        const invalid = kind === 'number' && (!Number.isFinite(next) ||
+          positiveParams.has(key) && next <= 0 ||
+          nonnegativeParams.has(key) && next < 0 ||
+          ['position', 'dutyCycle', 'pwmDutyCycle', 'stateOfCharge', 'lightLevel']
+            .includes(key) && (next < 0 || next > 1));
+        if (invalid) {
+          status(`Invalid ${titleCase(key)}`, true);
+          inspector();
+          return;
+        }
+        commit(() => { part.params[key] = next; },
+          { resetState: false });
+        status(`${definition.label} updated`);
+      }, kind, units[key] || '', paramHelp[key] || ''));
+    };
+    holder.append(sectionHeading('Electrical behavior'));
+    const electricalParameters = parameters.filter(([key]) =>
+      !['thermalResistance', 'thermalCapacity'].includes(key));
+    electricalParameters.slice(0, 3).forEach((parameter) => appendParameter(parameter));
+    if (electricalParameters.length > 3) {
+      const advanced = inspectorDisclosure('More electrical settings',
+        openSections.has('More electrical settings'));
+      electricalParameters.slice(3).forEach((parameter) => appendParameter(parameter, advanced));
+      holder.append(advanced);
+    }
+    const mosfet = getMosfetModel(part.mosfetModel);
+    if (mosfet && mosfetBaseType(mosfet) === part.type) {
+      const direction = part.type === 'nmos' ? 'above' : 'below';
+      const instruction = `Drive gate (G) ${direction} source (S) by the gate threshold to begin conduction. ` +
+        'Use the listed gate test voltage when comparing on-resistance. Ratings are for reference.';
+      holder.append(partDatasheet('MOSFET datasheet', mosfet, mosfetRatings(mosfet), instruction,
+        mosfet.status === 'Parcial' ? 'Partial specs' : ''));
+    }
+    const bjt = getBjtModel(part.bjtModel);
+    if (bjt && bjtBaseType(bjt) === part.type) {
+      const direction = part.type === 'npn' ? 'above' : 'below';
+      holder.append(partDatasheet('Transistor datasheet', bjt, bjtRatings(bjt),
+        `Drive base (B) ${direction} emitter (E) to turn on. The hFE range applies at the listed collector test current.`,
+        bjtBadge(bjt)));
+    }
+    const electrical = getElectricalModel(part.catalogPartId);
+    if (electrical?.type === part.type) {
+      holder.append(partDatasheet('Part specifications', electrical, electricalRatings(electrical),
+        electricalInstructions(electrical), electrical.subtype));
+    }
+    const thermalParameters = parameters.filter(([key]) =>
+      ['thermalResistance', 'thermalCapacity'].includes(key));
+    if (thermalParameters.length) {
+      const thermalDetails = inspectorDisclosure('Thermal settings',
+        openSections.has('Thermal settings'));
+      thermalParameters.forEach((parameter) => appendParameter(parameter, thermalDetails));
+      holder.append(thermalDetails);
+    }
+    holder.append(sectionHeading('Live state'));
+    const liveState = document.createElement('div');
+    liveState.id = 'selectedLiveState';
+    liveState.className = 'live-state';
+    holder.append(liveState);
+    renderSelectedLiveState();
+    const temperature = document.createElement('p');
+    temperature.className = 'property-help';
+    temperature.append('Estimated temperature: ');
+    const selectedTemperature = document.createElement('strong');
+    selectedTemperature.id = 'selectedTemperature';
+    temperature.append(selectedTemperature);
+    holder.append(temperature);
+    updateTemperatureReadouts();
+    const terminalTitle = `Terminals & connections · ${definition.pins.length}`;
+    const terminalDetails = inspectorDisclosure(terminalTitle, openSections.has(terminalTitle));
+    terminalDetails.append(terminalList);
+    holder.append(terminalDetails);
+  } else {
+    const wire = doc.wires.find((item) => item.id === selection.wireId);
+    const note = document.createElement('p');
+    note.className = 'property-help';
+    note.textContent = wire ? `${wire.from.componentId}:${wire.from.pin} → ${wire.to.componentId}:${wire.to.pin}` : '';
+    holder.append(note);
+    if (wire) {
+      const route = wireSceneLength(wire);
+      const inventory = electronInventory(route, { areaMm2: visualSettings.wireAreaMm2 });
+      const transit = document.createElement('p');
+      transit.className = 'property-help';
+      transit.textContent = `Rendered copper length: ${route.toFixed(1)} cm · estimated one-way signal delay: ${formatTransitTime(estimateSignalTransitSeconds(route, { effectivePermittivity: visualSettings.wirePermittivity }))}`;
+      transit.title = `Assumes 1 scene unit = 1 cm and effective permittivity ${visualSettings.wirePermittivity.toFixed(2)}. Signal delay is a transmission-line estimate.`;
+      holder.append(transit);
+      const electrons = document.createElement('p');
+      electrons.className = 'property-help';
+      electrons.textContent = `Copper inventory: ${formatElectronCount(inventory?.mobileElectrons)} mobile conduction electrons; ${formatElectronCount(inventory?.totalElectrons)} electrons total.`;
+      holder.append(electrons);
+      const motion = document.createElement('p');
+      motion.id = 'selectedWireMotion';
+      motion.className = 'property-help';
+      holder.append(motion);
+      updateSelectedWireMotionReadout();
+    }
+  }
+  const buttons = document.createElement('div');
+  buttons.className = 'inspector-actions';
+  if (part) {
+    const inspect = action((getComponentDefinition(part.type)?.visualModel ?? part.type) === 'resistor'
+      ? 'Inspect inside' : 'Inspect in 3D', () => {
+      cancelPendingAction();
+      switchView('preview');
+      scene.focusComponent?.(part.id);
+    });
+    inspect.classList.add('action-primary');
+    buttons.append(inspect);
+    buttons.append(action('Rotate 90°', rotateSelected));
+    buttons.append(action('Save to library', () => {
+      if (customPartTemplates.length >= MAX_CUSTOM_PART_TEMPLATES) {
+        status('Your part library is full.', true);
+        return;
+      }
+      try {
+        const template = createTemplateFromComponent(part, {
+          id: freshId('custom-part'), name: part.name || definition.label,
+          partNumber: part.partNumber || '',
+        });
+        if (saveCustomPartTemplates([...customPartTemplates, template])) {
+          status(`${template.name} saved to your library`);
+        }
+      } catch (error) { status(error.message, true); }
+    }));
+  } else if (selection?.kind === 'wire') {
+    buttons.append(action('Inspect electrons', () => openElectronMicroscope(selection.wireId)));
+  }
+  buttons.append(action(part ? 'Remove part' : 'Remove wire', deleteSelected, true));
+  holder.insertBefore(buttons, header.nextSibling);
+}
+
+function readouts() {
+  $('componentCount').textContent = String(doc.components.length);
+  $('wireCount').textContent = String(doc.wires.length);
+  const current = doc.components.filter((part) => [
+    'vsource', 'acsource', 'isource', 'logic_input', 'clock',
+    'battery', 'arduino_uno', 'arduino_nano', 'thermocouple', 'solar_cell',
+  ].includes(getComponentDefinition(part.type)?.electricalModel ?? part.type))
+    .reduce((sum, part) => sum + Math.abs(Number(analysis?.componentReadouts?.[part.id]?.current) || 0), 0);
+  const power = doc.components
+    .reduce((sum, part) => sum + Math.max(0, Number(analysis?.componentReadouts?.[part.id]?.power) || 0), 0);
+  $('currentValue').innerHTML = `${numberText(current)} <small>A</small>`;
+  $('powerValue').innerHTML = `${numberText(power)} <small>W</small>`;
+  $('analysisWarnings').textContent = (analysis?.warnings || []).slice(0, 3).join(' · ');
+  document.querySelector('.project-heading strong').textContent = doc.title || 'Untitled circuit';
+  updateElectronReadouts();
+  updateSelectedWireMotionReadout();
+  renderSelectedLiveState();
+}
+
+function wireSceneLength(wire) {
+  return getWireConductorLengthSceneUnits(wire, doc.components);
+}
+
+function updateElectronReadouts() {
+  if (!doc.wires.length) {
+    for (const id of ['mobileElectronCount', 'allElectronCount', 'electronDriftValue',
+      'electronDriftTotal', 'electronFluxValue']) $(id).textContent = '—';
+    $('driftRulerFill').style.width = '0%';
+    return;
+  }
+  const length = doc.wires.reduce((sum, wire) => sum + wireSceneLength(wire), 0);
+  const inventory = electronInventory(length, { areaMm2: visualSettings.wireAreaMm2 });
+  const peakCurrent = Math.max(0, ...doc.wires.map((wire) =>
+    Math.abs(Number(analysis?.wireCurrents?.[wire.id]) || 0)));
+  const drift = electronDriftMetersPerSecond(peakCurrent,
+    { areaMm2: visualSettings.wireAreaMm2 });
+  const maxNetDrift = Math.max(0, ...doc.wires.map((wire) =>
+    Math.abs(scene?.getWireDisplacementMeters?.(wire.id) ?? 0)));
+  $('mobileElectronCount').textContent = formatElectronCount(inventory?.mobileElectrons);
+  $('allElectronCount').textContent = formatElectronCount(inventory?.totalElectrons);
+  $('electronDriftValue').textContent = formatDriftDistance(Math.abs(drift));
+  $('electronDriftTotal').textContent = formatDriftDistance(maxNetDrift);
+  $('driftRulerFill').style.width = `${Math.min(100, maxNetDrift / 0.001 * 100)}%`;
+  $('electronFluxValue').textContent = `${formatElectronCount(electronThroughputPerSecond(peakCurrent))}/s`;
+}
+
+function updateSelectedWireMotionReadout() {
+  const motion = $('selectedWireMotion');
+  if (!motion || selection?.kind !== 'wire') return;
+  const wire = doc.wires.find((item) => item.id === selection.wireId);
+  if (!wire) return;
+  const current = Number(analysis?.wireCurrents?.[wire.id]) || 0;
+  const drift = electronDriftMetersPerSecond(current,
+    { areaMm2: visualSettings.wireAreaMm2 });
+  const distance = scene?.getWireDisplacementMeters?.(wire.id) ?? 0;
+  const copper = analysis?.wireReadouts?.[wire.id];
+  motion.textContent = `Electron drift ${formatDriftSpeed(Math.abs(drift))} opposite current · ${formatDriftDistance(Math.abs(distance))} net this run. At this current, ${formatElectronCount(electronThroughputPerSecond(current))} electrons cross a section each model second.` +
+    (copper ? ` Copper resistance ${numberText(copper.resistance * 1e3)} mΩ · drop ${numberText(Math.abs(copper.voltage) * 1e3)} mV.` : '');
+}
+
+function updateSignalDelayReadout() {
+  const longest = doc.wires.reduce((max, wire) => Math.max(max, wireSceneLength(wire)), 0);
+  $('signalDelayValue').textContent = doc.wires.length
+    ? formatTransitTime(estimateSignalTransitSeconds(longest,
+      { effectivePermittivity: visualSettings.wirePermittivity })) : '—';
+  const speed = signalSpeedMetersPerSecond(visualSettings.wirePermittivity);
+  $('signalSpeedValue').textContent = `${Number((speed / 1e6).toPrecision(3))} Mm/s`;
+}
+
+function updateWireResistance() {
+  wireResistance = new Map(doc.wires.map((wire) => [wire.id,
+    copperResistanceOhms(wireSceneLength(wire), visualSettings.wireAreaMm2)]));
+}
+
+function solveStep(dt) {
+  const outputs = unoFleet.advance(dt, analysis?.componentReadouts);
+  analysis = analyzeCircuit(doc, dt, engineState, outputs, { wireResistance, integrate: true });
+  engineState = analysis.state;
+  scene?.advanceElectronFlow?.(dt, analysis);
+  thermalState = advanceThermal(thermalState, doc, analysis, dt);
+}
+
+function presentAnalysis() {
+  forEachView((view) => view.setAnalysis(analysis));
+  scene?.setThermal?.(thermalState, visualSettings.temperatureLayer);
+  updateMagneticReadouts();
+  readouts();
+  updateTemperatureReadouts();
+  unoEditor.update();
+}
+
+function analyzeSnapshot(reset = false) {
+  try {
+    if (reset) {
+      engineState = null;
+      thermalState = createThermalState(visualSettings.ambientC);
+      scene?.resetElectronFlow?.();
+      modelClock.reset();
+    } else if (engineState) {
+      // Discontinuities (switches, topology or parameter edits) restart BDF2.
+      delete engineState.integration;
+    }
+    lastCircuitChangeTime = modelClock.simulatedSeconds;
+    const outputs = unoFleet.advance(0, reset ? null : analysis?.componentReadouts);
+    analysis = analyzeCircuit(doc, 0, engineState, outputs, { wireResistance, sampleOnly: true });
+    engineState = analysis.state;
+    presentAnalysis();
+    return true;
+  } catch (error) {
+    console.error(error);
+    status(`Analysis failed: ${error.message}`, true);
+    return false;
+  }
+}
+
+function refresh({ resetState = true } = {}) {
+  unoFleet.sync(doc.components);
+  doc.pcb = normalizePcbRouting(doc, doc.pcb);
+  forEachView((view) => view.setDocument(doc));
+  if (pcbSelectedId && !doc.components.some((part) => part.id === pcbSelectedId)) pcbSelectedId = null;
+  if (pcbSelectedTraceId && !doc.pcb.traces.some((trace) => trace.id === pcbSelectedTraceId)) {
+    pcbSelectedTraceId = null;
+  }
+  if (pcbSelectedFeature && !doc.pcb[pcbSelectedFeature.featureKind === 'via' ? 'vias' :
+    pcbSelectedFeature.featureKind === 'hole' ? 'holes' : 'texts']?.some((item) =>
+      item.id === pcbSelectedFeature.featureId)) pcbSelectedFeature = null;
+  pcbView?.update();
+  pcb3DView?.update();
+  syncBoardControls();
+  if (microscopeTargetWireId && !doc.wires.some((wire) => wire.id === microscopeTargetWireId)) {
+    closeElectronMicroscope();
+  } else {
+    updateElectronMicroscopePanel();
+  }
+  if (selection?.kind === 'component' && !doc.components.some((part) => part.id === selection.componentId)) selection = null;
+  if (selection?.kind === 'wire' && !doc.wires.some((wire) => wire.id === selection.wireId)) selection = null;
+  sharedSelection(selection);
+  solverStepLimit = liveStepLimitSeconds(doc.components);
+  updateWireResistance();
+  analyzeSnapshot(resetState);
+  $('simulationTime').textContent = formatModelTime(modelClock.simulatedSeconds);
+  updateSignalDelayReadout();
+  rendererStatus();
+  inspector();
+  updateButtons();
+  publishPreview();
+}
+
+function commit(change, options) {
+  const before = copy(doc);
+  change();
+  if (JSON.stringify(doc) === JSON.stringify(before)) return;
+  undoStack.push(before);
+  if (undoStack.length > 60) undoStack.shift();
+  redoStack.length = 0;
+  refresh({ resetState: false, ...options });
+}
+
+function restore(snapshot) {
+  doc = copy(snapshot);
+  selection = null;
+  pcbSelectedId = null;
+  pcbSelectedTraceId = null;
+  pcbSelectedFeature = null;
+  pcbView?.setSelection?.(null);
+  wireStart = null;
+  sharedWirePreview(null, null);
+  refresh();
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(copy(doc));
+  restore(undoStack.pop());
+  status('Undo');
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(copy(doc));
+  restore(redoStack.pop());
+  status('Redo');
+}
+
+function rotateSelected() {
+  if (activeTab === 'pcb') {
+    if (!pcbSelectedId) return;
+    const placement = doc.pcb.placements.find((item) => item.componentId === pcbSelectedId);
+    if (!placement) return;
+    commit(() => { doc.pcb = normalizePcbRouting(doc, { ...doc.pcb,
+      ...rotatePcbComponent(doc, doc.pcb, pcbSelectedId,
+        (placement.rotation + 90) % 360) }); },
+      { resetState: false });
+    status('PCB footprint rotated');
+    return;
+  }
+  const part = selectedPart();
+  if (!part) return;
+  commit(() => { part.rotation = ((Number(part.rotation) || 0) + 90) % 360; },
+    { resetState: false });
+  status('Component rotated');
+}
+
+function deleteSelected() {
+  if (activeTab === 'pcb') {
+    if (pcbSelectedTraceId) {
+      const traceId = pcbSelectedTraceId;
+      commit(() => { doc.pcb = removePcbTrace(doc, doc.pcb, traceId); },
+        { resetState: false });
+      selectPcb(null);
+      status('Trace removed');
+    } else if (pcbSelectedFeature) {
+      const { featureKind, featureId } = pcbSelectedFeature;
+      commit(() => { doc.pcb = normalizePcbRouting(doc,
+        removePcbFeature(doc, doc.pcb, featureKind, featureId)); },
+      { resetState: false });
+      selectPcb(null);
+      status('PCB item removed');
+    } else status('Remove parts in the schematic editor');
+    return;
+  }
+  if (!selection) return;
+  cancelPendingAction();
+  const target = { ...selection };
+  commit(() => {
+    if (target.kind === 'component') {
+      doc.components = doc.components.filter((part) => part.id !== target.componentId);
+      doc.wires = doc.wires.filter((wire) =>
+        wire.from.componentId !== target.componentId && wire.to.componentId !== target.componentId);
+    } else if (target.kind === 'wire') doc.wires = doc.wires.filter((wire) => wire.id !== target.wireId);
+  });
+  select(null);
+  status('Removed selected item');
+}
+
+function place(type, clientX, clientY, view = activeEditor()) {
+  const point = view.getWorldPoint(clientX, clientY);
+  if (!point) return;
+  const b = view.boardBounds;
+  const x = Math.max(b.minX, Math.min(b.maxX, Math.round(point.x * 4) / 4));
+  const y = Math.max(b.minY, Math.min(b.maxY, Math.round(point.y * 4) / 4));
+  const template = templateForPlacement(type);
+  const preset = placementPreset(type);
+  const baseType = preset?.type || template?.baseType || type;
+  const part = template
+    ? createComponentFromTemplate(template, x, y, freshId(baseType))
+    : createComponent(baseType, x, y, freshId(baseType));
+  if (preset) preset.apply(part, preset.part);
+  if (baseType === 'arduino_uno' && !template) part.params.usbPower = true;
+  commit(() => doc.components.push(part));
+  select({ kind: 'component', componentId: part.id });
+  status(`${placementLabel(type)} added`);
+}
+
+const samePin = (a, b) => a.componentId === b.componentId && a.pin === b.pin;
+function connectPin(hit) {
+  const next = { componentId: hit.componentId, pin: hit.pin };
+  if (!wireStart) {
+    placing = null;
+    wireStart = next;
+    sharedSelection(hit);
+    updateInteractionState();
+    status('Choose a second terminal');
+    return;
+  }
+  if (!samePin(wireStart, next)) {
+    const duplicate = doc.wires.some((wire) =>
+      samePin(wire.from, wireStart) && samePin(wire.to, next) ||
+      samePin(wire.from, next) && samePin(wire.to, wireStart));
+    if (!duplicate) {
+      const from = wireStart;
+      commit(() => doc.wires.push({ id: freshId('wire'), from, to: next, points: [] }));
+      status('Wire connected');
+    } else status('Those terminals are already connected');
+  } else status('Wire canceled');
+  wireStart = null;
+  sharedWirePreview(null, null);
+  sharedSelection(selection);
+  updateInteractionState();
+}
+
+function wireDragAnchors(wire) {
+  const saved = wire.points ?? wire.waypoints ?? [];
+  if (saved.length) return saved.map((point) => ({ x: point.x, y: point.y }));
+  const route = getWireWorldPolyline(wire, doc.components);
+  if (route.length > 2) return route.slice(1, -1).map((point) => ({ ...point }));
+  const [start, end] = route;
+  if (!start || !end) return [];
+  return [
+    { x: start.x + (end.x - start.x) / 3, y: start.y + (end.y - start.y) / 3 },
+    { x: start.x + (end.x - start.x) * 2 / 3, y: start.y + (end.y - start.y) * 2 / 3 },
+  ];
+}
+
+function pointerDown(event, view) {
+  if (event.button !== 0) return;
+  const hit = view.hitTest(event.clientX, event.clientY);
+  if (hit?.kind === 'pin') {
+    event.preventDefault(); event.stopImmediatePropagation();
+    connectPin(hit);
+    return;
+  }
+  if (placing && !hit) {
+    event.preventDefault(); event.stopImmediatePropagation();
+    const type = placing;
+    cancelPendingAction();
+    place(type, event.clientX, event.clientY, view);
+    return;
+  }
+  if (placing || wireStart) cancelPendingAction();
+  if (hit?.kind === 'component') {
+    event.preventDefault(); event.stopImmediatePropagation();
+    select(hit);
+    const part = selectedPart();
+    const point = view.getWorldPoint(event.clientX, event.clientY);
+    if (!part || !point) return;
+    drag = { kind: 'component', id: part.id, before: copy(doc), offsetX: part.x - point.x,
+      offsetY: part.y - point.y, moved: false, view };
+    if (view.controls) view.controls.enabled = false;
+    view.canvas.setPointerCapture(event.pointerId);
+    const surface = view === scene ? viewport : $('schematicViewport');
+    surface.classList.add('is-dragging');
+    return;
+  }
+  if (hit?.kind === 'wire') {
+    event.preventDefault(); event.stopImmediatePropagation();
+    select(hit);
+    const wire = doc.wires.find((item) => item.id === hit.wireId);
+    const point = view.getWorldPoint(event.clientX, event.clientY);
+    if (!wire || !point) return;
+    drag = { kind: 'wire', id: wire.id, before: copy(doc),
+      startX: point.x, startY: point.y, anchors: wireDragAnchors(wire),
+      moved: false, view };
+    if (view.controls) view.controls.enabled = false;
+    view.canvas.setPointerCapture(event.pointerId);
+    (view === scene ? viewport : $('schematicViewport')).classList.add('is-dragging');
+  } else select(null);
+}
+
+function pointerMove(event, view) {
+  if (drag) {
+    if (drag.kind === 'wire') {
+      const wire = doc.wires.find((item) => item.id === drag.id);
+      const point = drag.view.getWorldPoint(event.clientX, event.clientY);
+      if (!wire || !point || !drag.anchors.length) return;
+      const b = drag.view.boardBounds;
+      const dx = Math.round((point.x - drag.startX) * 4) / 4;
+      const dy = Math.round((point.y - drag.startY) * 4) / 4;
+      if (!drag.moved && dx === 0 && dy === 0) return;
+      const next = drag.anchors.map((anchor) => ({
+        x: Math.max(b.minX, Math.min(b.maxX, anchor.x + dx)),
+        y: Math.max(b.minY, Math.min(b.maxY, anchor.y + dy)),
+      }));
+      if (JSON.stringify(next) !== JSON.stringify(wire.points ?? wire.waypoints ?? [])) {
+        wire.points = next;
+        delete wire.waypoints;
+        drag.moved = true;
+        forEachView((item) => item.updateWire?.(wire.id, doc));
+      }
+      return;
+    }
+    const part = doc.components.find((item) => item.id === drag.id);
+    const point = drag.view.getWorldPoint(event.clientX, event.clientY);
+    if (!part || !point) return;
+    const b = drag.view.boardBounds;
+    const x = Math.max(b.minX, Math.min(b.maxX, Math.round((point.x + drag.offsetX) * 4) / 4));
+    const y = Math.max(b.minY, Math.min(b.maxY, Math.round((point.y + drag.offsetY) * 4) / 4));
+    if (x !== part.x || y !== part.y) {
+      part.x = x; part.y = y; drag.moved = true;
+      forEachView((item) => item.moveComponent(part.id, x, y, doc));
+    }
+    return;
+  }
+  const hit = view.hitTest(event.clientX, event.clientY);
+  view.setHover(hit);
+  updateCursor(view, hit);
+  if (wireStart) {
+    const source = doc.components.find((part) => part.id === wireStart.componentId);
+    const from = getPinWorldPosition(source, wireStart.pin);
+    const to = hit?.kind === 'pin'
+      ? getPinWorldPosition(doc.components.find((part) => part.id === hit.componentId), hit.pin)
+      : view.getWorldPoint(event.clientX, event.clientY);
+    sharedWirePreview(from, to);
+  }
+}
+
+function pointerUp(event) {
+  if (!drag) return;
+  const view = drag.view;
+  if (view.canvas.hasPointerCapture(event.pointerId)) view.canvas.releasePointerCapture(event.pointerId);
+  if (view.controls) view.controls.enabled = true;
+  if (drag.moved) {
+    undoStack.push(drag.before);
+    if (undoStack.length > 60) undoStack.shift();
+    redoStack.length = 0;
+    refresh({ resetState: false });
+    status(drag.kind === 'wire' ? 'Wire route moved' : 'Component moved');
+  }
+  drag = null;
+  const hit = view.hitTest(event.clientX, event.clientY);
+  updateCursor(view, hit);
+  (view === scene ? viewport : $('schematicViewport')).classList.remove('is-dragging');
+  updateButtons();
+}
+
+function validate(input) {
+  if (!input || !Array.isArray(input.components) || !Array.isArray(input.wires) ||
+    input.components.length > 500 || input.wires.length > 1000) {
+    throw new Error('Invalid or oversized circuit file.');
+  }
+  const ids = new Set();
+  const components = input.components.map((raw) => {
+    const def = getComponentDefinition(raw.type);
+    if (!def || typeof raw.id !== 'string' || ids.has(raw.id) ||
+      !Number.isFinite(raw.x) || !Number.isFinite(raw.y)) {
+      throw new Error('Invalid component in circuit file.');
+    }
+    ids.add(raw.id);
+    const params = { ...def.defaults };
+    for (const [key, fallback] of Object.entries(def.defaults)) {
+      const value = raw.params?.[key];
+      if (typeof value === typeof fallback && (typeof value !== 'number' || Number.isFinite(value))) {
+        params[key] = value;
+      }
+    }
+    const firmware = raw.type === 'arduino_uno' && raw.firmware ? normalizeUnoFirmware(raw.firmware) : null;
+    if (raw.type === 'arduino_uno' && raw.firmware && !firmware) {
+      throw new Error('The saved circuit contains invalid Uno firmware.');
+    }
+    return { id: raw.id, type: raw.type, x: raw.x, y: raw.y,
+      rotation: [0, 90, 180, 270].includes(raw.rotation) ? raw.rotation : 0,
+      name: typeof raw.name === 'string' ? raw.name.slice(0, 60) : '',
+      partNumber: typeof raw.partNumber === 'string' ? raw.partNumber.slice(0, 40) : '',
+      ...(isMosfetType(raw.type) && typeof raw.mosfetModel === 'string'
+        ? { mosfetModel: raw.mosfetModel.slice(0, 40) } : {}),
+      ...(isBjtType(raw.type) && typeof raw.bjtModel === 'string'
+        ? { bjtModel: raw.bjtModel.slice(0, 40) } : {}),
+      ...(hasElectricalCatalog(raw.type) && typeof raw.catalogPartId === 'string'
+        ? { catalogPartId: raw.catalogPartId.slice(0, 160) } : {}),
+      ...(firmware ? { firmware } : {}),
+      params };
+  });
+  const byId = new Map(components.map((part) => [part.id, part]));
+  const wireIds = new Set();
+  const wires = input.wires.map((raw) => {
+    if (typeof raw.id !== 'string' || wireIds.has(raw.id)) throw new Error('Duplicate wire ID.');
+    wireIds.add(raw.id);
+    for (const ref of [raw.from, raw.to]) {
+      const part = byId.get(ref?.componentId);
+      if (!part || !getComponentDefinition(part.type).pins.some((pin) => pin.id === ref.pin)) {
+        throw new Error('A wire references a missing terminal.');
+      }
+    }
+    const points = raw.points || raw.waypoints || [];
+    if (!Array.isArray(points) || points.length > 20 || points.some((p) =>
+      !Number.isFinite(p.x) || !Number.isFinite(p.y))) throw new Error('Invalid wire waypoints.');
+    return { id: raw.id, from: { ...raw.from }, to: { ...raw.to },
+      points: points.map((p) => ({ x: p.x, y: p.y })) };
+  });
+  const rawBoardSize = input.boardSize;
+  if (rawBoardSize !== undefined && (!rawBoardSize ||
+    !Number.isFinite(rawBoardSize.width) || !Number.isFinite(rawBoardSize.height) ||
+    rawBoardSize.width < MIN_BOARD_SIZE.width ||
+    rawBoardSize.width > MAX_BOARD_SIZE.width ||
+    rawBoardSize.height < MIN_BOARD_SIZE.height ||
+    rawBoardSize.height > MAX_BOARD_SIZE.height)) {
+    throw new Error('Invalid workspace size in circuit file.');
+  }
+  const result = { title: typeof input.title === 'string' ? input.title.slice(0, 80) : '',
+    ...(rawBoardSize && { boardSize: normalizeBoardSize(rawBoardSize) }),
+    components, wires };
+  result.pcb = normalizePcbRouting(result, input.pcb);
+  return result;
+}
+
+function openContents(contents, filename) {
+  const incoming = validate(JSON.parse(contents));
+  incoming.title ||= filename.replace(/\.json$/i, '');
+  undoStack.push(copy(doc));
+  redoStack.length = 0;
+  unoFleet.clear();
+  restore(incoming);
+  cancelPendingAction();
+  status(`Opened ${incoming.title}`);
+}
+
+async function save() {
+  const contents = JSON.stringify({ format: 'electron-field-circuit', version: 3, ...doc }, null, 2);
+  try {
+    if (window.circuitFiles?.save) {
+      const result = await window.circuitFiles.save(contents);
+      if (!result.canceled) status(`Saved ${result.path}`);
+    } else {
+      const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = 'citadela-electron-circuit.json'; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status('Circuit downloaded');
+    }
+  } catch (error) { status(`Could not save: ${error.message}`, true); }
+}
+
+async function exportCad() {
+  try {
+    const project = exportKiCadProject(doc, doc.pcb);
+    if (window.circuitFiles?.saveCad) {
+      const result = await window.circuitFiles.saveCad(project.filename,
+        Array.from(project.bytes));
+      if (result.canceled) return;
+      status(`CAD project saved to ${result.path}${project.warnings.length
+        ? ` · ${project.warnings.length} footprint notes in ZIP` : ''}`);
+    } else {
+      const url = URL.createObjectURL(new Blob([project.bytes], { type: 'application/zip' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = project.filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status(`CAD project downloaded${project.warnings.length
+        ? ` · ${project.warnings.length} footprint notes in ZIP` : ''}`);
+    }
+  } catch (error) { status(`Could not export CAD: ${error.message}`, true); }
+}
+
+async function open() {
+  try {
+    if (window.circuitFiles?.open) {
+      const result = await window.circuitFiles.open();
+      if (!result.canceled) openContents(result.contents, result.path.split(/[\\/]/).pop());
+    } else $('loadFile').click();
+  } catch (error) { status(`Could not open: ${error.message}`, true); }
+}
+
+function frame(now) {
+  const dt = Math.max(0, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (!remotePreview && running && !drag) {
+    try {
+      const frameStarted = performance.now();
+      const report = modelClock.advance(dt, visualSettings.timeScale, (step) => {
+        if (performance.now() - frameStarted > 14) return false;
+        solveStep(step);
+      }, (modelTime) => Math.min(solverStepLimit, MIN_SOLVER_STEP_SECONDS +
+        Math.max(0, modelTime - lastCircuitChangeTime)));
+      if (report.steps) {
+        presentAnalysis();
+        publishSimulationFrame();
+      }
+      const feedback = $('timeScaleFeedback');
+      feedback.hidden = !report.limited;
+      if (report.limited) {
+        feedback.textContent = `Solver delivered ${Number(report.effectiveRate.toPrecision(2))}× this frame. Circuit and particles slowed together.`;
+      }
+    } catch (error) {
+      console.error(error);
+      running = false;
+      $('toggleSimulation').classList.add('is-paused');
+      $('toggleSimulation').setAttribute('aria-label', 'Resume simulation');
+      document.querySelector('.run-label').textContent = 'Resume';
+      status(`Analysis paused: ${error.message}`, true);
+    }
+    $('simulationTime').textContent = formatModelTime(modelClock.simulatedSeconds);
+  }
+  if (activeTab === 'preview' || previewOnly) scene.render();
+  else if (activeTab === 'schematic') schematic?.render(scene.getSignalWires());
+  else if (pcbViewMode === '3d') pcb3DView?.render();
+  updateElectronFlowReadout();
+  frameId = requestAnimationFrame(frame);
+}
+
+function bindEditor(view, container) {
+  view.canvas.addEventListener('pointerdown', (event) => pointerDown(event, view), true);
+  view.canvas.addEventListener('pointermove', (event) => pointerMove(event, view), true);
+  view.canvas.addEventListener('pointerup', pointerUp, true);
+  view.canvas.addEventListener('pointercancel', pointerUp, true);
+  view.canvas.addEventListener('dblclick', (event) => {
+    const hit = view.hitTest(event.clientX, event.clientY);
+    const part = hit?.kind === 'component'
+      ? doc.components.find((item) => item.id === hit.componentId) : null;
+    if ((getComponentDefinition(part?.type)?.visualModel ?? part?.type) !== 'resistor') return;
+    event.preventDefault();
+    select({ kind: 'component', componentId: part.id });
+    switchView('preview');
+    scene?.focusComponent?.(part.id);
+    status(`Inspecting ${part.name || 'resistor'} inside`);
+  });
+  container.addEventListener('dragover', (event) => event.preventDefault());
+  container.addEventListener('drop', (event) => {
+    event.preventDefault();
+    const type = event.dataTransfer.getData('text/x-electron-field-type');
+    const { clientX, clientY } = event;
+    const drop = (key) => {
+      cancelPendingAction();
+      place(key, clientX, clientY, view);
+    };
+    if (!pickCatalogPart(type, drop) && (getComponentDefinition(type) || templateForPlacement(type))) drop(type);
+  });
+}
+
+function start() {
+  try {
+    syncVisualControls();
+    if (previewOnly) document.body.classList.add('popout-preview');
+    else {
+      palette();
+      updateButtons();
+    }
+    scene = createEditorScene(viewport);
+    scene.setWireCrossSectionMm2?.(visualSettings.wireAreaMm2);
+    scene.setElectronDensityEnabled?.(visualSettings.electronDensityLayer);
+    scene.setElectronFlowEnabled?.(visualSettings.electronFlowLayer);
+    scene.setFlowView(visualSettings.flowView, visualSettings.wirePermittivity);
+    scene.setElectronChargeColorEnabled?.(visualSettings.electronChargeColorLayer);
+    scene.setParticleSizeScale?.(visualSettings.particleSizeScale);
+    scene.setRealisticComponentsEnabled?.(visualSettings.componentExteriors);
+    scene.setMagneticFieldEnabled?.(visualSettings.magneticField);
+    if (!previewOnly) {
+      schematic = createSchematicView($('schematicViewport'));
+      pcbView = createPcbView({
+        container: $('pcbViewport'),
+        getDocument: () => doc,
+        onChange: (nextPcb) => commit(() => {
+          doc.pcb = normalizePcbRouting(doc, { ...doc.pcb, ...nextPcb });
+        }, { resetState: false }),
+        onSelect: (value) => selectPcb(value, true),
+      });
+      pcb3DView = createPcb3DView($('pcb3dViewport'), {
+        getDocument: () => doc,
+        onSelect: (value) => selectPcb(value),
+        onChange: (nextPcb) => commit(() => {
+          doc.pcb = normalizePcbRouting(doc, { ...doc.pcb, ...nextPcb });
+        }, { resetState: false }),
+      });
+      bindEditor(scene, viewport);
+      bindEditor(schematic, $('schematicViewport'));
+    }
+    refresh();
+    if (!previewOnly) {
+      updateInteractionState();
+      unsubscribeObserving = window.previewSync?.onObserving?.((observing) => {
+        previewObserving = observing;
+        if (observing) publishPreview();
+      });
+    }
+    else {
+      const applySnapshot = (snapshot) => {
+        if (!snapshot) return;
+        if (snapshot.previewRevision < previewRevision) return;
+        try {
+          const nextDocument = validate(snapshot);
+          if (snapshot.previewSettings) applyVisualSettings(snapshot.previewSettings,
+            { publish: false });
+          if (JSON.stringify(nextDocument) !== JSON.stringify(doc)) {
+            doc = nextDocument;
+            refresh();
+          }
+          previewRevision = snapshot.previewRevision ?? 0;
+        }
+        catch (error) { status(`Preview sync failed: ${error.message}`, true); }
+      };
+      unsubscribePreview = window.previewSync?.onDocument(applySnapshot) || null;
+      unsubscribeSimulation = window.previewSync?.onSimulation?.((snapshot) => {
+        if (snapshot.revision !== previewRevision) return;
+        analysis = snapshot.analysis;
+        thermalState = snapshot.thermal;
+        modelClock.reset(analysis.state.time);
+        $('simulationTime').textContent = formatModelTime(modelClock.simulatedSeconds);
+        presentAnalysis();
+        scene.applyMotionSnapshot(snapshot.motion);
+      });
+      if (window.previewSync?.latest) {
+        window.previewSync.latest().then(applySnapshot).catch(console.error);
+      }
+    }
+    frameId = requestAnimationFrame(frame);
+  } catch (error) {
+    console.error(error);
+    status(error.message, true);
+    $('densityStatus').textContent = 'VIEWER UNAVAILABLE';
+  }
+}
+
+$('paletteSearch').addEventListener('input', palette);
+$('exportLibraryDatabase').addEventListener('click', async () => {
+  if (!window.libraryDatabase?.export) {
+    status('Access database export needs the desktop app.', true);
+    return;
+  }
+  try {
+    const result = await window.libraryDatabase.export(createLibraryDatabase(customPartTemplates));
+    if (!result?.canceled) status(`Component library exported to ${result.path}`);
+  } catch (error) { status(`Could not export library: ${error.message}`, true); }
+});
+$('importLibraryDatabase').addEventListener('click', async () => {
+  if (!window.libraryDatabase?.import) {
+    status('Access database import needs the desktop app.', true);
+    return;
+  }
+  try {
+    const result = await window.libraryDatabase.import();
+    if (result?.canceled) return;
+    const imported = importLibraryDatabase(result.library, customPartTemplates,
+      { mode: 'merge' });
+    if (saveCustomPartTemplates(imported.templates)) {
+      status(`Library imported: ${imported.added} added, ${imported.updated} updated.`);
+    }
+  } catch (error) { status(`Could not import library: ${error.message}`, true); }
+});
+const customPartDialog = $('customPartDialog');
+const customPartModelSelect = $('customPartBaseType');
+let editingCustomPartId = null;
+const customPartGroups = new Map();
+for (const part of COMPONENT_LIST) {
+  if (!customPartGroups.has(part.category)) {
+    const group = document.createElement('optgroup');
+    group.label = part.category;
+    customPartGroups.set(part.category, group);
+    customPartModelSelect.append(group);
+  }
+  customPartGroups.get(part.category).append(new Option(part.label, part.type));
+}
+customPartModelSelect.value = 'resistor';
+function renderCustomPartParams(saved = null) {
+  const holder = $('customPartParams');
+  holder.replaceChildren();
+  const definition = getComponentDefinition(customPartModelSelect.value);
+  if (!definition) return;
+  for (const [key, fallback] of Object.entries(definition.defaults)) {
+    const field = document.createElement('div');
+    field.className = `custom-part-param${typeof fallback === 'boolean' ? ' is-boolean' : ''}`;
+    const label = document.createElement('label');
+    label.textContent = `${paramLabels[key] || titleCase(key)}${units[key] ? ` (${units[key]})` : ''}`;
+    const input = document.createElement('input');
+    input.id = `customPartParam-${key}`;
+    input.dataset.paramKey = key;
+    label.htmlFor = input.id;
+    const value = saved && typeof saved[key] === typeof fallback ? saved[key] : fallback;
+    if (typeof fallback === 'boolean') {
+      input.type = 'checkbox';
+      input.checked = value;
+      field.append(input, label);
+    } else {
+      input.type = key === 'color' ? 'color' : typeof fallback === 'number' ? 'number' : 'text';
+      if (input.type === 'number') { input.step = 'any'; input.required = true; }
+      input.value = String(value);
+      field.append(label, input);
+    }
+    holder.append(field);
+  }
+}
+function readCustomPartParams() {
+  const definition = getComponentDefinition(customPartModelSelect.value);
+  if (!definition) throw new Error('Choose a supported electrical model.');
+  const params = {};
+  for (const [key, fallback] of Object.entries(definition.defaults)) {
+    const input = Array.from($('customPartParams').querySelectorAll('[data-param-key]'))
+      .find((element) => element.dataset.paramKey === key);
+    if (!input) throw new Error(`Missing value for ${titleCase(key)}.`);
+    if (typeof fallback === 'boolean') params[key] = input.checked;
+    else if (typeof fallback === 'number') {
+      if (!input.value.trim() || !Number.isFinite(Number(input.value))) {
+        throw new Error(`Enter a valid number for ${paramLabels[key] || titleCase(key)}.`);
+      }
+      params[key] = Number(input.value);
+    } else params[key] = input.value;
+  }
+  return params;
+}
+function openCustomPartEditor(template = null) {
+  editingCustomPartId = template?.id ?? null;
+  $('customPartForm').reset();
+  $('customPartTitle').textContent = template ? 'Edit your part' : 'Add your part';
+  $('saveCustomPart').textContent = template ? 'Save changes' : 'Add to library';
+  $('customPartName').value = template?.name ?? '';
+  $('customPartNumber').value = template?.partNumber ?? '';
+  customPartModelSelect.value = template?.baseType ?? 'resistor';
+  renderCustomPartParams(template?.params);
+  $('customPartParamDetails').open = true;
+  $('customPartError').hidden = true;
+  customPartDialog.showModal();
+  $('customPartName').focus();
+}
+$('openCustomPartDialog').addEventListener('click', () => openCustomPartEditor());
+customPartModelSelect.addEventListener('change', () => renderCustomPartParams());
+$('closeCustomPartDialog').addEventListener('click', () => customPartDialog.close());
+$('cancelCustomPart').addEventListener('click', () => customPartDialog.close());
+$('customPartForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const error = $('customPartError');
+  const baseType = customPartModelSelect.value;
+  let template;
+  try {
+    template = normalizeCustomPartTemplate({
+      id: editingCustomPartId ?? freshId('custom-part'),
+      name: $('customPartName').value,
+      partNumber: $('customPartNumber').value,
+      baseType,
+      params: readCustomPartParams(),
+    });
+    if (!template) throw new Error('Check the name, part number, model, and values.');
+    if (!editingCustomPartId && customPartTemplates.length >= MAX_CUSTOM_PART_TEMPLATES) {
+      throw new Error('Your part library is full.');
+    }
+  } catch (reason) {
+    error.textContent = reason.message;
+    error.hidden = false;
+    return;
+  }
+  const next = editingCustomPartId
+    ? customPartTemplates.map((entry) => entry.id === editingCustomPartId ? template : entry)
+    : [...customPartTemplates, template];
+  if (!saveCustomPartTemplates(next)) {
+    error.textContent = 'Could not save your part library on this Mac.';
+    error.hidden = false;
+    return;
+  }
+  customPartDialog.close();
+  status(`${template.name} ${editingCustomPartId ? 'updated in' : 'added to'} your library`);
+  editingCustomPartId = null;
+});
+$('timeScale').addEventListener('input', (event) => {
+  applyVisualSettings({ timeScale: timeScaleFromSlider(event.target.value) }, { publish: false });
+});
+$('timeScale').addEventListener('change', () => {
+  publishPreview();
+  status(`Circuit time set to ${formatTimeScale(visualSettings.timeScale)}`);
+});
+$('realTimeSpeed').addEventListener('click', () => {
+  applyVisualSettings({ timeScale: 1 });
+  status('Simulation speed set to real time');
+});
+$('wirePermittivity').addEventListener('change', (event) => {
+  const value = Number(event.target.value);
+  if (event.target.value === '' || !Number.isFinite(value) || value < 1 || value > 20) {
+    syncVisualControls();
+    status('Effective permittivity must be between 1 and 20', true);
+    return;
+  }
+  applyVisualSettings({ wirePermittivity: value });
+  status(`Wire delay estimate uses εeff ${visualSettings.wirePermittivity.toFixed(2)}`);
+});
+$('wireArea').addEventListener('change', (event) => {
+  const value = Number(event.target.value);
+  if (event.target.value === '' || !Number.isFinite(value) || value < 0.05 || value > 20) {
+    syncVisualControls();
+    status('Copper wire area must be between 0.05 and 20 mm²', true);
+    return;
+  }
+  applyVisualSettings({ wireAreaMm2: value });
+  status(`Copper wire cross section set to ${visualSettings.wireAreaMm2} mm²`);
+});
+$('electronDensityLayer').addEventListener('change', (event) => {
+  applyVisualSettings({ electronDensityLayer: event.target.checked });
+  status(event.target.checked ? 'Conduction electron density on' : 'Conduction electron density off');
+});
+$('electronFlowLayer').addEventListener('change', (event) => {
+  applyVisualSettings({ electronFlowLayer: event.target.checked });
+  updateElectronFlowReadout();
+  status(event.target.checked ? 'Flow overlay on' : 'Flow overlay off');
+});
+$('flowView').addEventListener('change', (event) => {
+  const mode = event.target.value;
+  applyVisualSettings({ flowView: mode });
+  if (mode === 'carrier') switchView('preview');
+  status(mode === 'signal' ? 'Signal pulses with expanded transit time' : 'Physical electron drift in the 3D view');
+});
+$('inspectElectrons').addEventListener('click', inspectElectrons);
+$('electronChargeColorLayer').addEventListener('change', (event) => {
+  applyVisualSettings({ electronChargeColorLayer: event.target.checked });
+  updateElectronFlowReadout();
+  status(event.target.checked ? 'Charging colors on' : 'Charging colors off');
+});
+$('particleSizeScale').addEventListener('input', (event) => {
+  applyVisualSettings({ particleSizeScale: Number(event.target.value) }, { publish: false });
+});
+$('particleSizeScale').addEventListener('change', () => {
+  publishPreview();
+  status(`Particle size ${formatParticleSizeScale(visualSettings.particleSizeScale)}`);
+});
+for (const dimension of ['Width', 'Height']) {
+  const input = $(`board${dimension}`);
+  input.addEventListener('input', () => {
+    $(`board${dimension}Value`).textContent = boardSizeText(Number(input.value));
+  });
+  input.addEventListener('change', commitBoardSize);
+}
+$('fitBoardToCircuit').addEventListener('click', () => {
+  const boardSize = normalizeBoardSize(minimumBoardSizeForDocument(doc));
+  commit(() => { doc.boardSize = boardSize; }, { resetState: false });
+  syncBoardControls();
+  status(`Workspace fitted to ${boardSize.width} × ${boardSize.height} units`);
+});
+$('temperatureLayer').addEventListener('change', (event) => {
+  applyVisualSettings({ temperatureLayer: event.target.checked });
+  status(event.target.checked ? 'Temperature layer on' : 'Temperature layer off');
+});
+$('magneticField').addEventListener('change', (event) => {
+  applyVisualSettings({ magneticField: event.target.checked });
+  status(event.target.checked ? 'Magnetic field on' : 'Magnetic field off');
+});
+$('componentExteriors').addEventListener('change', (event) => {
+  applyVisualSettings({ componentExteriors: event.target.checked });
+  status(event.target.checked ? 'Component exteriors on' : 'Component exteriors off');
+});
+$('ambientTemp').addEventListener('change', (event) => {
+  if (event.target.value === '') { syncVisualControls(); return; }
+  applyVisualSettings({ ambientC: Number(event.target.value) });
+  status(`Ambient temperature set to ${visualSettings.ambientC} °C`);
+});
+$('undoButton').addEventListener('click', undo);
+$('redoButton').addEventListener('click', redo);
+$('rotateButton').addEventListener('click', rotateSelected);
+$('resetView').addEventListener('click', () => activeTab === 'pcb'
+  ? pcbViewMode === '3d' ? pcb3DView?.resetView() : pcbView?.resetView()
+  : activeEditor()?.resetView());
+$('showDisplaySettings').addEventListener('click', () => {
+  document.querySelector('.visual-settings').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('closeElectronMicroscope').addEventListener('click', closeElectronMicroscope);
+$('previewTab').addEventListener('click', () => switchView('preview'));
+$('schematicTab').addEventListener('click', () => switchView('schematic'));
+$('pcbTab').addEventListener('click', () => switchView('pcb'));
+$('pcbView2d').addEventListener('click', () => setPcbViewMode('2d'));
+$('pcbView3d').addEventListener('click', () => setPcbViewMode('3d'));
+$('popoutPreview').addEventListener('click', async () => {
+  if (!window.previewSync?.open) {
+    status('Separate preview requires the desktop app', true);
+    return;
+  }
+  try { await window.previewSync.open(); status('3D preview window opened'); }
+  catch (error) { status(`Could not open preview: ${error.message}`, true); }
+});
+$('saveCircuit').addEventListener('click', save);
+$('exportCad').addEventListener('click', exportCad);
+$('loadCircuit').addEventListener('click', open);
+const schemeAssistantDialog = $('schemeAssistantDialog');
+const schemeAssistantStatus = $('schemeAssistantStatus');
+const schemeModel = $('schemeModel');
+const SCHEME_MODEL_STORAGE_KEY = 'citadela-local-ai-model';
+const assistantCatalog = COMPONENT_LIST.map((part) => ({
+  type: part.type,
+  label: part.label,
+  pins: part.pins.map((pin) => pin.id),
+  defaults: part.defaults,
+}));
+let schemeGeneration = 0;
+let schemeTypingTimer = null;
+schemeAssistantDialog.addEventListener('close', () => {
+  schemeGeneration += 1;
+  clearTimeout(schemeTypingTimer);
+  schemeAssistantDialog.classList.remove('is-typing');
+  $('generateScheme').disabled = true;
+  schemeModel.disabled = true;
+  $('schemeAssistantForm').removeAttribute('aria-busy');
+});
+function setSchemeAssistantStatus(message, isError = false) {
+  schemeAssistantStatus.textContent = message;
+  schemeAssistantStatus.hidden = !message;
+  schemeAssistantStatus.classList.toggle('is-error', isError);
+}
+function updateSchemeAssistantAction() {
+  const button = $('generateScheme');
+  button.textContent = isEditRequest($('schemePrompt').value, doc)
+    ? 'Apply change ' : 'Build circuit ';
+  const arrow = document.createElement('span');
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '→';
+  button.appendChild(arrow);
+}
+
+async function refreshSchemeModels() {
+  const generation = schemeGeneration;
+  const button = $('generateScheme');
+  schemeModel.disabled = true;
+  button.disabled = true;
+  schemeModel.replaceChildren(new Option('Loading models…', ''));
+  try {
+    const available = await window.localAI?.models?.();
+    if (!schemeAssistantDialog.open || generation !== schemeGeneration) return;
+    if (!available?.models?.length) {
+      throw new Error(available?.reason || 'No local models are available.');
+    }
+    let saved = null;
+    try { saved = localStorage.getItem(SCHEME_MODEL_STORAGE_KEY); } catch { /* Optional preference. */ }
+    schemeModel.replaceChildren(...available.models.map((name) => new Option(name, name)));
+    schemeModel.value = available.models.includes(saved) ? saved : available.defaultModel;
+    schemeModel.disabled = false;
+    button.disabled = false;
+  } catch (error) {
+    if (!schemeAssistantDialog.open || generation !== schemeGeneration) return;
+    schemeModel.replaceChildren(new Option('No models available', ''));
+    setSchemeAssistantStatus(error.message, true);
+  }
+}
+
+$('openSchemeAssistant').addEventListener('click', () => {
+  setSchemeAssistantStatus('');
+  updateSchemeAssistantAction();
+  schemeAssistantDialog.showModal();
+  $('schemePrompt').focus();
+  void refreshSchemeModels();
+});
+$('closeSchemeAssistant').addEventListener('click', () => schemeAssistantDialog.close());
+schemeModel.addEventListener('change', () => {
+  try { localStorage.setItem(SCHEME_MODEL_STORAGE_KEY, schemeModel.value); } catch { /* Optional preference. */ }
+});
+$('schemePrompt').addEventListener('input', () => {
+  updateSchemeAssistantAction();
+  schemeAssistantDialog.classList.add('is-typing');
+  clearTimeout(schemeTypingTimer);
+  schemeTypingTimer = setTimeout(() => schemeAssistantDialog.classList.remove('is-typing'), 550);
+});
+$('schemeAssistantForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const prompt = $('schemePrompt').value.trim();
+  const selectedModel = schemeModel.value;
+  if (!selectedModel || schemeModel.disabled) return;
+  if (!prompt) {
+    setSchemeAssistantStatus('Describe the circuit you want to build.', true);
+    $('schemePrompt').focus();
+    return;
+  }
+  const button = $('generateScheme');
+  const generationId = ++schemeGeneration;
+  button.disabled = true;
+  schemeModel.disabled = true;
+  $('schemeAssistantForm').setAttribute('aria-busy', 'true');
+  setSchemeAssistantStatus('Building your circuit locally…');
+  let progressTimer = null;
+  let progressStarted = 0;
+  let progressPhase = '';
+  const showModelProgress = (phase) => {
+    progressPhase = phase;
+    if (!progressTimer) {
+      progressStarted = Date.now();
+      progressTimer = setInterval(() => {
+        if (generationId === schemeGeneration) {
+          setSchemeAssistantStatus(`${progressPhase} · ${Math.floor((Date.now() - progressStarted) / 1000)} s`);
+        }
+      }, 1000);
+    }
+    setSchemeAssistantStatus(`${progressPhase} · ${Math.floor((Date.now() - progressStarted) / 1000)} s`);
+  };
+  try {
+    const editing = isEditRequest(prompt, doc);
+    let result;
+    if (editing) {
+      const base = copy(doc);
+      showModelProgress('Understanding how to edit this circuit…');
+      const answer = await window.localAI?.planEdit?.(prompt, {
+        document: base,
+        selectedId: selection?.kind === 'component' ? selection.componentId : null,
+      }, assistantCatalog, selectedModel);
+      if (generationId !== schemeGeneration) return;
+      if (!answer?.available) {
+        throw new Error(answer?.reason || 'The local edit model is unavailable.');
+      }
+      if (answer.plan?.intent === 'unsupported') {
+        throw new Error(answer.plan.reason || 'This edit cannot be represented with the available components.');
+      }
+      showModelProgress('Connecting and checking the edit…');
+      result = applyCircuitEdit(base, answer.plan, prompt);
+      if (!result) {
+        throw new Error('I could not connect that change safely to the current circuit. Name the part it should follow or measure.');
+      }
+    } else {
+      result = await buildPromptScheme(prompt, {
+        planCompact: (request) => window.localAI?.planCompact?.(request, selectedModel),
+        planGroups: (request, feedback) =>
+          window.localAI?.planGroups?.(request, feedback, selectedModel),
+        generate: (request, catalog, repair) =>
+          window.localAI?.generate?.(request, catalog, repair, selectedModel),
+        catalog: assistantCatalog,
+        isCurrent: () => generationId === schemeGeneration,
+        onProgress: showModelProgress,
+      });
+    }
+    if (!result) return;
+    const missing = missingSchemeRequirements(prompt, result.document);
+    if (missing.length) {
+      throw new Error(`The generated circuit is missing ${missing.join(', ')}. Try a more specific request.`);
+    }
+    const generated = validate(result.document);
+    cancelPendingAction();
+    commit(() => { doc = generated; });
+    select(result.focusId && generated.components.some((part) => part.id === result.focusId)
+      ? { kind: 'component', componentId: result.focusId } : null);
+    switchView('schematic');
+    schematic?.resetView?.();
+    schemeAssistantDialog.close();
+    status(`${editing ? 'Updated' : 'Built'} ${generated.title} locally. ${result.summary}`);
+  } catch (error) {
+    if (generationId === schemeGeneration) {
+      setSchemeAssistantStatus(error?.message || 'Could not build this circuit.', true);
+    }
+  } finally {
+    if (progressTimer) clearInterval(progressTimer);
+    if (generationId === schemeGeneration) {
+      button.disabled = false;
+      schemeModel.disabled = false;
+      $('schemeAssistantForm').removeAttribute('aria-busy');
+    }
+  }
+});
+$('newCircuit').addEventListener('click', () => {
+  cancelPendingAction();
+  commit(() => { doc = { title: 'Untitled circuit', components: [], wires: [] }; });
+  select(null); status('New blank circuit');
+});
+window.appMenu?.onAction((action) => {
+  if (action === 'new') $('newCircuit').click();
+  else if (action === 'open') open();
+  else if (action === 'save') save();
+  else if (action === 'export-cad') exportCad();
+  else if (action === 'undo' || action === 'redo') {
+    const focused = document.activeElement;
+    const typing = focused instanceof HTMLInputElement ||
+      focused instanceof HTMLTextAreaElement || focused?.isContentEditable;
+    if (typing) document.execCommand(action);
+    else if (action === 'undo') undo();
+    else redo();
+  }
+});
+$('exampleCircuit').addEventListener('change', (event) => {
+  const kind = event.target.value;
+  event.target.value = '';
+  if (!kind) return;
+  const example = createExampleCircuit(kind);
+  cancelPendingAction();
+  commit(() => { doc = example.document; });
+  select({ kind: 'component', componentId: example.focusId });
+  switchView('preview');
+  scene.focusComponent(example.focusId);
+  status(`Loaded ${example.title}`);
+});
+$('loadFile').addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try { openContents(await file.text(), file.name); }
+  catch (error) { status(`Could not open: ${error.message}`, true); }
+  event.target.value = '';
+});
+$('toggleSimulation').addEventListener('click', () => {
+  if (remotePreview) return;
+  running = !running;
+  $('toggleSimulation').classList.toggle('is-paused', !running);
+  $('toggleSimulation').setAttribute('aria-label', running ? 'Pause simulation' : 'Resume simulation');
+  document.querySelector('.run-label').textContent = running ? 'Pause' : 'Resume';
+  status(running ? 'Simulation running' : 'Simulation paused');
+  publishSimulationFrame(true);
+});
+window.addEventListener('keydown', (event) => {
+  if ($('mosfetPicker').open || $('bjtPicker').open || $('electricalPartsPicker').open || $('unoEditor').open) return;
+  const typing = event.target instanceof HTMLInputElement ||
+    event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement;
+  if (typing && (event.ctrlKey || event.metaKey)) return;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    event.preventDefault(); event.shiftKey ? redo() : undo();
+  } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+    event.preventDefault(); redo();
+  } else if (!typing && event.key === 'Escape') {
+    if (placing || wireStart) cancelPendingAction();
+    else if (microscopeTargetWireId) closeElectronMicroscope();
+    else if (activeTab === 'pcb') {
+      pcbSelectedId = null;
+      pcbSelectedTraceId = null;
+      pcbSelectedFeature = null;
+      pcbView?.setSelection?.(null);
+      inspector();
+      updateButtons();
+    } else select(null);
+  }
+  else if (!typing && event.key.toLowerCase() === 'r') rotateSelected();
+  else if (!typing && ['Delete', 'Backspace'].includes(event.key)) deleteSelected();
+  else if (!typing && event.code === 'Space') {
+    event.preventDefault(); $('toggleSimulation').click();
+  }
+});
+window.addEventListener('beforeunload', () => {
+  cancelAnimationFrame(frameId);
+  scene?.dispose();
+  schematic?.dispose();
+  pcbView?.destroy();
+  pcb3DView?.dispose();
+  unsubscribePreview?.();
+  unsubscribeSimulation?.();
+  unsubscribeObserving?.();
+});
+
+start();

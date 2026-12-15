@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { _electron as electron } from 'playwright-core';
+
+const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
+if (!executable) throw new Error('Pass the packaged Electron executable path');
+const root = path.resolve(import.meta.dirname, '..');
+const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-packaged-smoke-'));
+let app;
+
+try {
+  app = await electron.launch({
+    executablePath: path.resolve(root, executable),
+    args: [`--user-data-dir=${profile}`],
+    cwd: root,
+  });
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+
+  assert.equal(await app.evaluate(({ app: electronApp }) => electronApp.getVersion()), version);
+  assert.equal(await page.title(), 'Citadela Electron · Circuit Workspace');
+  await page.waitForFunction(() => {
+    const wires = document.querySelector('#electronFlowReadout')?.dataset;
+    const parts = document.querySelector('#componentFlowReadout')?.dataset;
+    return Number(wires?.glyphCount) > 1000 && Number(parts?.glyphCount) > 100 &&
+      Number(parts?.activePaths) > 0;
+  }, null, { timeout: 15000 });
+  const interior = page.locator('#componentFlowReadout');
+  const initial = Number(await interior.getAttribute('data-absolute-physical-travel-meters'));
+  await page.waitForFunction((before) =>
+    Number(document.querySelector('#componentFlowReadout')?.dataset.absolutePhysicalTravelMeters) > before,
+  initial, { timeout: 8000 });
+  await page.locator('#realTimeSpeed').click();
+  assert.equal(await page.locator('#timeScaleValue').textContent(), '1×');
+  await page.locator('#schematicTab').click();
+  const activePulses = page.locator('.schematic-signal-pulse.is-active');
+  await page.waitForFunction(() => document.querySelectorAll('.schematic-signal-pulse.is-active').length === 3);
+  const firstOffset = await activePulses.first().getAttribute('stroke-dashoffset');
+  await page.waitForFunction((before) =>
+    document.querySelector('.schematic-signal-pulse.is-active')?.getAttribute('stroke-dashoffset') !== before, firstOffset);
+  const inspectElectrons = page.locator('#inspectElectrons');
+  assert.equal(await inspectElectrons.isVisible(), true);
+  await inspectElectrons.click();
+  assert.equal(await page.locator('.stage').getAttribute('data-view'), 'preview');
+  await page.locator('#electronMicroscopePanel').waitFor();
+  assert.match(await page.locator('#electronFlowLensDetail').textContent(), /Mean drift/);
+  const lensValue = await page.locator('#electronFlowReadout').getAttribute('data-lens-absolute-travel-meters');
+  await page.waitForFunction((before) => Number(document.querySelector('#electronFlowReadout')?.dataset.lensAbsoluteTravelMeters) > Number(before),
+    lensValue);
+  await page.locator('#closeElectronMicroscope').click();
+  await page.locator('#toggleSimulation').click();
+  const sample = async () => ({
+    time: await page.locator('#simulationTime').textContent(),
+    wireDrift: await page.locator('#electronFlowReadout').getAttribute('data-absolute-physical-travel-meters'),
+    interiorDrift: await interior.getAttribute('data-absolute-physical-travel-meters'),
+  });
+  const paused = await sample();
+  await page.waitForTimeout(180);
+  assert.deepEqual(await sample(), paused);
+  const openedPreview = app.waitForEvent('window');
+  await page.locator('#popoutPreview').click();
+  const previewWindow = await openedPreview;
+  await previewWindow.waitForFunction(({ time, wireDrift, interiorDrift }) =>
+    document.querySelector('#simulationTime')?.textContent === time &&
+    document.querySelector('#electronFlowReadout')?.dataset.absolutePhysicalTravelMeters === wireDrift &&
+    document.querySelector('#componentFlowReadout')?.dataset.absolutePhysicalTravelMeters === interiorDrift,
+  paused);
+  await previewWindow.close();
+  await page.locator('#toggleSimulation').click();
+  await page.locator('#electronFlowLayer').uncheck();
+  await page.waitForFunction(() =>
+    Number(document.querySelector('#componentFlowReadout')?.dataset.glyphCount) === 0);
+  await page.locator('#electronFlowLayer').check();
+  await page.waitForFunction(() =>
+    Number(document.querySelector('#componentFlowReadout')?.dataset.glyphCount) > 100);
+  await page.locator('#exampleCircuit').selectOption('capacitor');
+  await page.waitForFunction(() =>
+    Number(document.querySelector('#componentFlowReadout')?.dataset.capacitorPlatePaths) === 2);
+
+  await page.locator('#schematicTab').click();
+  const picker = page.locator('#mosfetPicker');
+  const pickNmos = page.locator('.palette-item[data-type="nmos"]');
+  const pickPmos = page.locator('.palette-item[data-type="pmos"]');
+  const search = page.locator('#mosfetSearch');
+  const canvas = page.locator('#schematicViewport');
+  const itemCount = await page.locator('#componentCount').textContent();
+  await pickNmos.click();
+  assert.equal(await picker.locator('.mosfet-option').count(), 75);
+  await search.fill('IRF9540');
+  assert.equal(await picker.locator('.mosfet-option').count(), 0);
+  await search.press('Escape');
+  await picker.waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#componentCount').textContent(), itemCount);
+
+  await pickNmos.click();
+  await search.fill('C7429904');
+  assert.equal(await picker.locator('.mosfet-option').count(), 1);
+  await picker.locator('[data-model="IRFZ44N"]').click();
+  await canvas.click({ position: { x: 85, y: 120 } });
+  assert.match(await page.locator('#inspector').textContent(), /IRFZ44N.*17\.5 mΩ at VGS = 10 V/s);
+
+  const box = await canvas.boundingBox();
+  await canvas.evaluate((surface, point) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/x-electron-field-type', 'pmos');
+    surface.dispatchEvent(new DragEvent('drop', {
+      bubbles: true, clientX: point.x, clientY: point.y, dataTransfer,
+    }));
+  }, { x: box.x + 180, y: box.y + 120 });
+  assert.equal(await picker.locator('.mosfet-option').count(), 32);
+  assert.equal(await page.locator('#componentCount').textContent(), String(Number(itemCount) + 1));
+  await search.fill('IRF9540');
+  await picker.locator('[data-model="IRF9540"]').click();
+  assert.match(await page.locator('#inspector').textContent(), /IRF9540.*200 mΩ at VGS = -10 V/s);
+
+  const savePath = path.join(profile, 'mosfet-test.json');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+  }, savePath);
+  await page.locator('#saveCircuit').click();
+  await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.includes('mosfet-test.json'));
+  const saved = JSON.parse(readFileSync(savePath, 'utf8'));
+  const mosfets = saved.components.filter((part) => part.mosfetModel);
+  assert.deepEqual(mosfets.map((part) => [part.type, part.partNumber, part.mosfetModel,
+    part.params.thresholdVoltage, part.params.onResistance]), [
+    ['nmos', 'IRFZ44N', 'IRFZ44N', 3, 0.0175], ['pmos', 'IRF9540', 'IRF9540', 3, 0.2],
+  ]);
+  await page.locator('#exampleCircuit').selectOption('motor');
+  await page.locator('#loadCircuit').click();
+  await page.waitForFunction(async () => (await window.previewSync.latest()).components
+    .some((part) => part.mosfetModel === 'IRF9540'));
+
+  await page.locator('#schematicTab').click();
+  await pickPmos.click();
+  await picker.locator('#useGenericMosfet').click();
+  await canvas.click({ position: { x: 275, y: 120 } });
+  const generic = await page.evaluate(async () => (await window.previewSync.latest()).components.at(-1));
+  assert.equal(generic.type, 'pmos');
+  assert.equal(generic.mosfetModel, undefined);
+  assert.equal(generic.params.onResistance, 0.25);
+
+  const bjt = page.locator('#bjtPicker');
+  const bjtSearch = bjt.locator('#bjtSearch');
+  await page.locator('.palette-item[data-type="npn"]').click();
+  assert.equal(await bjt.locator('.mosfet-option').count(), 208);
+  await bjtSearch.fill('2N3904');
+  await bjt.locator('[data-model="2N3904"]').click();
+  await canvas.click({ position: { x: 85, y: 235 } });
+  assert.match(await page.locator('#inspector').textContent(), /2N3904.*100 to 300 at IC = 10 mA/s);
+  const bjtBox = await canvas.boundingBox();
+  await canvas.evaluate((surface, point) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/x-electron-field-type', 'pnp');
+    surface.dispatchEvent(new DragEvent('drop', {
+      bubbles: true, clientX: point.x, clientY: point.y, dataTransfer,
+    }));
+  }, { x: bjtBox.x + 185, y: bjtBox.y + 235 });
+  assert.equal(await bjt.locator('.mosfet-option').count(), 192);
+  await bjtSearch.fill('2N3906');
+  await bjt.locator('[data-model="2N3906"]').click();
+  assert.match(await page.locator('#inspector').textContent(), /2N3906.*-40 V.*100 to 300 at IC = -10 mA/s);
+  await page.locator('#saveCircuit').click();
+  await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.startsWith('Saved'));
+  const savedBjts = JSON.parse(readFileSync(savePath, 'utf8')).components.filter((part) => part.bjtModel);
+  assert.deepEqual(savedBjts.map((part) => [part.type, part.partNumber, part.bjtModel, part.params.beta]), [
+    ['npn', '2N3904', '2N3904', 200], ['pnp', '2N3906', '2N3906', 200],
+  ]);
+  await page.locator('#exampleCircuit').selectOption('motor');
+  await page.locator('#loadCircuit').click();
+  await page.waitForFunction(async () => (await window.previewSync.latest()).components
+    .some((part) => part.bjtModel === '2N3906' && part.params.beta === 200));
+
+  const electrical = page.locator('#electricalPartsPicker');
+  const electricalSearch = electrical.locator('#electricalPartsSearch');
+  await page.locator('#schematicTab').click();
+  await page.locator('.palette-item[data-type="schottky"]').click();
+  assert.equal(await electrical.locator('.mosfet-option').count(), 100);
+  await electricalSearch.fill('SS14');
+  await electrical.locator('[data-model="SS14"]').click();
+  await canvas.click({ position: { x: 295, y: 235 } });
+  assert.equal(await page.locator('#inspector a').getAttribute('href'),
+    'https://www.lcsc.com/product-detail/C2480.html');
+  assert.match(await page.locator('#inspector').textContent(), /SS14.*Forward voltage.*0.55 V/s);
+  const newPartChecks = [
+    ['diode', '1N4148', { forwardVoltage: 1 }],
+    ['rectifier_diode', 'UF4007', {}],
+    ['zener', '1N4733A', { breakdownVoltage: 5.1 }],
+    ['tvs_diode', 'SMAJ12CA', { breakdownVoltage: 14.7, bidirectional: true }],
+    ['bridge_rectifier', 'MB6S', { forwardVoltage: 1.1 }],
+    ['photodiode', 'BPW34', {}],
+    ['relay', 'SRD-05VDC-SL-C', { coilResistance: 70, pullInCurrent: 3.75 / 70, contactResistance: 0.1 }],
+    ['servo', 'MG996R', { minimumSupplyVoltage: 4.8, idleCurrent: 0.01, stallCurrent: 1.4 }],
+    ['inductor', 'SRN4018-4R7M', { inductance: 4.7 / 1e6, resistance: 0.084 }],
+  ];
+  for (const [type, model] of newPartChecks) {
+    await canvas.evaluate((surface, kind) => {
+      const box = surface.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('text/x-electron-field-type', kind);
+      surface.dispatchEvent(new DragEvent('drop', {
+        bubbles: true, clientX: box.left + 300, clientY: box.top + 180, dataTransfer,
+      }));
+    }, type);
+    assert.equal(await electrical.locator('.mosfet-option').count(), type === 'rectifier_diode' ? 200 : 100);
+    await electricalSearch.fill(model);
+    await electrical.locator(`[data-model="${model}"]`).click();
+  }
+  await page.locator('#saveCircuit').click();
+  await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.startsWith('Saved'));
+  const catalogParts = JSON.parse(readFileSync(savePath, 'utf8')).components.filter((part) => part.catalogPartId);
+  assert.equal(catalogParts.length, 10);
+  for (const [type, model, parameters] of newPartChecks) {
+    const part = catalogParts.find((item) => item.type === type);
+    assert.equal(part.partNumber, model);
+    assert.deepEqual(Object.fromEntries(Object.keys(parameters).map((key) => [key, part.params[key]])), parameters);
+  }
+  await page.locator('#exampleCircuit').selectOption('capacitor');
+  await page.locator('#loadCircuit').click();
+  await page.waitForFunction(async () => (await window.previewSync.latest()).components
+    .some((part) => part.partNumber === 'MG996R' && part.catalogPartId && part.params.minimumSupplyVoltage === 4.8));
+
+  await page.locator('#pcbTab').click();
+  assert.ok(Number(await page.locator('#pcbComponentCount').textContent()) >= 2);
+  assert.equal(await page.locator('#pcbToolbar').isVisible(), true);
+
+  if (process.platform === 'win32') {
+    await page.locator('#schematicTab').click();
+    await page.locator('#exampleCircuit').selectOption('arduino');
+    await page.locator('.uno-inspector-button').click();
+    const sketch = [
+      'void setup() { pinMode(2, OUTPUT); Serial.begin(9600); }',
+      'void loop() { digitalWrite(2, HIGH); Serial.println("UNO ready"); delay(450);',
+      'digitalWrite(2, LOW); delay(450); }',
+    ].join('\n');
+    const editor = page.getByRole('textbox', { name: 'Arduino sketch' });
+    await editor.press('Control+a');
+    await page.keyboard.insertText(sketch);
+    await page.locator('#unoUpload').click();
+    await page.waitForFunction(() => /Uploaded|failed/.test(document.querySelector('#unoCodeStatus').textContent),
+      null, { timeout: 125000 });
+    assert.match(await page.locator('#unoCodeStatus').textContent(), /Uploaded/,
+      await page.locator('#unoDiagnostics').textContent());
+    await page.waitForFunction(() => document.querySelector('#unoSerialLog').textContent.includes('UNO ready'),
+      null, { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelector('.schematic-led-on'), null, { timeout: 12000 });
+    await page.waitForFunction(() => !document.querySelector('.schematic-led-on'), null, { timeout: 12000 });
+    await page.locator('#closeUnoEditor').click();
+    await page.locator('#saveCircuit').click();
+    await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.includes('mosfet-test.json'));
+    const program = JSON.parse(readFileSync(savePath, 'utf8')).components.find((part) => part.type === 'arduino_uno').firmware;
+    assert.equal(program.source, sketch);
+    assert.match(program.hex, /^:/);
+    await page.locator('#exampleCircuit').selectOption('capacitor');
+    await page.locator('#loadCircuit').click();
+    await page.waitForFunction(async () => (await window.previewSync.latest()).components
+      .some((part) => part.type === 'arduino_uno' && part.firmware?.hex));
+  }
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ version, packaged: true, pcb: true, mosfetPicker: true, bjtPicker: true,
+    electricalPartsPicker: true,
+    compiledUno: process.platform === 'win32',
+    interiorMarkers: Number(await interior.getAttribute('data-glyph-count')),
+    capacitorPlatePaths: Number(await interior.getAttribute('data-capacitor-plate-paths')),
+    moving: true, flowToggle: true }));
+} finally {
+  try {
+    await app?.close();
+  } finally {
+    await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+  }
+}

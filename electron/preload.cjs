@@ -1,0 +1,57 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('arduino', {
+  compile: (source) => ipcRenderer.invoke('arduino:compile', source),
+});
+
+contextBridge.exposeInMainWorld('circuitFiles', {
+  save: (contents) => ipcRenderer.invoke('circuit:save', contents),
+  saveCad: (filename, bytes) => ipcRenderer.invoke('cad:save', filename, bytes),
+  open: () => ipcRenderer.invoke('circuit:open'),
+});
+
+contextBridge.exposeInMainWorld('libraryDatabase', {
+  export: (library) => ipcRenderer.invoke('library:export', library),
+  import: () => ipcRenderer.invoke('library:import'),
+});
+
+contextBridge.exposeInMainWorld('localAI', {
+  models: () => ipcRenderer.invoke('ai:models'),
+  plan: (prompt, model) => ipcRenderer.invoke('ai:plan', prompt, model),
+  planCompact: (prompt, model) => ipcRenderer.invoke('ai:compact-plan', prompt, model),
+  planGroups: (prompt, feedback, model) => ipcRenderer.invoke('ai:group-plan', prompt, feedback, model),
+  planEdit: (prompt, context, catalog, model) =>
+    ipcRenderer.invoke('ai:edit-plan', prompt, context, catalog, model),
+  generate: (prompt, catalog, repair, model) =>
+    ipcRenderer.invoke('ai:generate', prompt, catalog, repair, model),
+});
+
+contextBridge.exposeInMainWorld('previewSync', {
+  open: () => ipcRenderer.invoke('preview:open'),
+  latest: () => ipcRenderer.invoke('preview:latest'),
+  publish: (circuit) => ipcRenderer.send('preview:publish', circuit),
+  publishSimulation: (snapshot) => ipcRenderer.send('preview:simulation', snapshot),
+  onSimulation: (callback) => {
+    const listener = (_event, snapshot) => callback(snapshot);
+    ipcRenderer.on('preview:simulation', listener);
+    return () => ipcRenderer.removeListener('preview:simulation', listener);
+  },
+  onObserving: (callback) => {
+    const listener = (_event, observing) => callback(observing);
+    ipcRenderer.on('preview:observing', listener);
+    return () => ipcRenderer.removeListener('preview:observing', listener);
+  },
+  onDocument: (callback) => {
+    const listener = (_event, circuit) => callback(circuit);
+    ipcRenderer.on('preview:document', listener);
+    return () => ipcRenderer.removeListener('preview:document', listener);
+  },
+});
+
+contextBridge.exposeInMainWorld('appMenu', {
+  onAction: (callback) => {
+    const listener = (_event, action) => callback(action);
+    ipcRenderer.on('menu:action', listener);
+    return () => ipcRenderer.removeListener('menu:action', listener);
+  },
+});

@@ -1,0 +1,110 @@
+{
+  "name": "citadela-electron",
+  "version": "0.25.1",
+  "description": "Citadela circuit editor and 3D electron simulator",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "start": "electron .",
+    "test:models": "node tools/component-model.test.mjs && node tools/component-expansion.test.mjs && node tools/resistor-bands.test.mjs && node tools/time-physics.test.mjs && node tools/electron-physics.test.mjs && node tools/electron-flow.test.mjs && node tools/component-flow.test.mjs && node tools/local-circuit-planner.test.mjs && node tools/transistor-counter.test.mjs && node tools/ai-prompt-coverage.test.mjs && node tools/ai-repair-loop.test.mjs && node tools/circuit-net-proposal.test.mjs && node tools/ai-group-plan.test.mjs && node tools/ai-group-compiler.test.mjs && node tools/ai-behavior-validator.test.mjs && node tools/ai-unique-semantics.test.mjs && node tools/ai-unique-pipeline.test.mjs && node tools/ai-value-coverage.test.mjs && node tools/generated-circuit-validator.test.mjs && node tools/compact-circuit-plan.test.mjs && node tools/ai-fallback-builder.test.mjs && node tools/ai-scheme-pipeline.test.mjs && node tools/ai-layout-acceptance.test.mjs && node tools/ai-edit-plan.test.mjs && node tools/ai-circuit-editor.test.mjs && node tools/motor-lamp-prompt.test.mjs && node tools/ai-motor-reverse-lamp.test.mjs && node tools/board-size.test.mjs && node tools/custom-parts.test.mjs && node tools/library-database.test.mjs && node tools/ai-catalog-scale.test.mjs && node tools/pcb-layout.test.mjs && node tools/pcb-routing.test.mjs && node tools/pcb-features.test.mjs && node tools/cad-export.test.mjs",
+    "test:field": "node tools/electromagnetism.test.mjs",
+    "test:smoke": "npm run build && node tools/smoke.mjs",
+    "prepare:local-ai": "node tools/prepare-local-ai.mjs",
+    "prepare:access-db": "node tools/prepare-access-db.mjs",
+    "prepare:arduino": "node tools/prepare-arduino.mjs",
+    "test:access-db": "npm run prepare:access-db && node tools/access-bridge.test.mjs",
+    "package:mac": "npm run prepare:local-ai && npm run prepare:access-db && npm run build && electron-builder --mac --arm64 --dir --config.electronDist=node_modules/electron/dist && node tools/make-mac-dmg.mjs",
+    "package:win": "npm run prepare:arduino && npm run build && electron-builder --win --x64",
+    "package:portable": "npm run prepare:arduino && npm run build && electron-builder --win portable --x64",
+    "package:installer": "npm run prepare:arduino && npm run build && electron-builder --win nsis --x64",
+    "test:glow": "npm run build && node tools/ai-glow.test.mjs",
+    "test:workspace-ui": "node tools/board-size-ui.test.mjs",
+    "test:custom-ui": "npm run prepare:access-db && node tools/custom-parts-ui.test.mjs && node tools/library-database-ui.test.mjs",
+    "test:ai-layout-ui": "npm run build && node tools/ai-layout-ui.test.mjs",
+    "test:pcb-ui": "npm run build && node tools/pcb-ui.test.mjs && node tools/pcb-routing-ui.test.mjs && node tools/pcb-features-ui.test.mjs"
+  },
+  "dependencies": {
+    "@codemirror/lang-cpp": "6.0.3",
+    "avr8js": "0.21.1",
+    "codemirror": "6.0.2",
+    "fflate": "^0.8.4",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "electron": "^39.8.10",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.65.0",
+    "vite": "^8.3.6"
+  },
+  "build": {
+    "appId": "com.citadela.electron",
+    "productName": "Citadela Electron",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "extraResources": [
+        {
+          "from": "build/arduino",
+          "to": "arduino",
+          "filter": [
+            "arduino-cli.exe",
+            "LICENSE*",
+            "data/packages/**/*",
+            "data/*index.json*",
+            "data/inventory.yaml",
+            "sketchbook/libraries/**/*"
+          ]
+        }
+      ],
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    },
+    "mac": {
+      "icon": "assets/icon.icns",
+      "extraResources": [
+        {
+          "from": "build/local-ai",
+          "to": "local-ai",
+          "filter": [
+            "**/*"
+          ]
+        },
+        {
+          "from": "build/access-db",
+          "to": "access-db",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
+      "target": [
+        "dmg"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "differentialPackage": false,
+      "useZip": true
+    },
+    "portable": {
+      "useZip": true
+    }
+  },
+  "allowScripts": {
+    "electron@39.8.10": true,
+    "electron-winstaller@5.4.0": true
+  }
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+release/
+build/local-ai/
+build/arduino/
+build/arduino-downloads/
+*.log
+qa/
+.DS_Store
+/AGENTS.md
+/backups/
+/outputs/
+__pycache__/
+.env
+.env.*

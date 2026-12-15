@@ -1,0 +1,147 @@
+"""Run Citadela's existing checks and Windows release build from one command."""
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from publish_desktop import publish_portable, verify_windows_x64
+from publish_github import publish_if_enabled
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASE = ROOT / "release"
+PACKAGED_APP = RELEASE / "win-unpacked" / "Citadela Electron.exe"
+WATCH_DIRECTORIES = ("src", "electron", "assets")
+WATCH_FILES = ("package.json", "package-lock.json", "vite.config.js", ".nvmrc")
+
+
+def run_step(label, command):
+    started = time.monotonic()
+    print(f"Running {label}...", flush=True)
+    with tempfile.TemporaryFile() as output:
+        result = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
+        if result.returncode:
+            output.seek(max(0, output.tell() - 8000))
+            print(output.read().decode("utf-8", errors="replace").strip(), file=sys.stderr)
+            raise RuntimeError(f"{label} failed (exit {result.returncode}).")
+    print(f"PASS {label} ({time.monotonic() - started:.1f}s)", flush=True)
+
+
+def ensure_dependencies(npm):
+    lock = ROOT / "package-lock.json"
+    installed_lock = ROOT / "node_modules" / ".package-lock.json"
+    electron = ROOT / "node_modules" / "electron" / "dist" / "electron.exe"
+    if (not electron.is_file() or not installed_lock.is_file()
+            or installed_lock.stat().st_mtime_ns < lock.stat().st_mtime_ns):
+        run_step("Windows dependency install", [npm, "ci", "--no-audit", "--no-fund"])
+
+
+def run_tests(npm, node, suite):
+    if suite == "quick":
+        run_step("model, AI pipeline and PCB logic tests", [npm, "run", "test:models"])
+        run_step("electromagnetism tests", [npm, "run", "test:field"])
+    elif suite in ("packaged", "ai"):
+        script = "packaged-ai-smoke.mjs" if suite == "ai" else "packaged-smoke.mjs"
+        label = "packaged Ask AI smoke test" if suite == "ai" else "packaged Electron smoke test"
+        run_step(label, [node, f"tools/{script}", str(PACKAGED_APP)])
+    elif suite == "arduino":
+        run_step("Arduino toolchain preparation", [npm, "run", "prepare:arduino"])
+        run_step("Arduino firmware and circuit integration tests", [node, "tools/uno-firmware.test.mjs"])
+    else:
+        run_step(f"{suite} tests", [npm, "run", f"test:{suite}"])
+
+
+def file_stamp(path):
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def build_release(npm, node):
+    ensure_dependencies(npm)
+    run_tests(npm, node, "quick")
+    package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    name = package["build"]["productName"]
+    version = package["version"]
+    portable = RELEASE / f"{name} {version}.exe"
+    artifacts = (RELEASE / f"{name} Setup {version}.exe", portable)
+    before = {path: file_stamp(path) for path in artifacts}
+    run_step("Windows x64 packaging", [npm, "run", "package:win"])
+    for path in artifacts:
+        stamp = file_stamp(path)
+        if stamp is None or stamp == before[path] or stamp[1] == 0:
+            raise RuntimeError(f"Packaging did not produce a fresh {path.name}.")
+    verify_windows_x64(PACKAGED_APP)
+    run_tests(npm, node, "packaged")
+    for path in artifacts:
+        print(f"Built {path.relative_to(ROOT)} ({path.stat().st_size / 1024**2:.1f} MiB)", flush=True)
+    print(f"Copied to {publish_portable(portable)}", flush=True)
+    publish_if_enabled()
+
+
+def source_snapshot():
+    paths = [ROOT / name for name in WATCH_FILES]
+    for directory in WATCH_DIRECTORIES:
+        paths.extend(path for path in (ROOT / directory).rglob("*") if path.is_file())
+    return {path: file_stamp(path) for path in paths}
+
+
+def watch(npm, node):
+    previous = source_snapshot()
+    changed_at = None
+    print("Watching Citadela source for updates. Press Ctrl+C to stop.", flush=True)
+    while True:
+        time.sleep(1)
+        current = source_snapshot()
+        if current != previous:
+            previous = current
+            changed_at = time.monotonic()
+        if changed_at is not None and time.monotonic() - changed_at >= 2:
+            changed_at = None
+            try:
+                build_release(npm, node)
+            except (OSError, RuntimeError) as error:
+                print(f"{error} Waiting for the next source update.", file=sys.stderr, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action")
+    commands.add_parser("release", help="Test, package, and smoke-test the Windows x64 release")
+    commands.add_parser("watch", help="Run the release workflow after source files change")
+    test = commands.add_parser("test", help="Run an existing test suite without packaging")
+    test.add_argument("suite", nargs="?", default="quick",
+                      choices=("quick", "smoke", "pcb-ui", "packaged", "ai", "arduino"))
+    args = parser.parse_args()
+
+    if sys.platform != "win32":
+        raise RuntimeError("Run this workflow on Windows.")
+    npm = shutil.which("npm.cmd")
+    node = shutil.which("node.exe")
+    if not npm or not node:
+        raise RuntimeError("Put a Windows Node.js 24 installation with npm on PATH.")
+
+    if args.action == "test":
+        ensure_dependencies(npm)
+        run_tests(npm, node, args.suite)
+    elif args.action == "watch":
+        watch(npm, node)
+    else:
+        build_release(npm, node)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, RuntimeError) as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)
