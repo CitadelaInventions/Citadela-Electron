@@ -1,5 +1,7 @@
 # Citadela Electron
 
+**English** · [Български](README.bg.md)
+
 Citadela Electron is a macOS and Windows circuit editor and simulator with a linked 2D schematic, PCB placement workspace, and orbitable 3D physics preview. It uses the Citadela clover logo and teal and white palette. It starts with a voltage source, resistor, and ground reference. The 72-part built-in library includes passives, diodes, transistors, logic gates, Arduino style boards, sensors, motors, sources, controls, loads, and instruments. You can also save your own named part variants.
 
 ## Run

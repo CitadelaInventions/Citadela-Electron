@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REPOSITORY = "CitadelaInventions/Citadela-Electron"
 REPOSITORY_CONFIG = "citadela.publishRepository"
 SOURCE_PATHS = (
-    ".gitignore", ".nvmrc", "LOCAL_AI.md", "README.md", "assets", "electron",
+    ".gitignore", ".nvmrc", "LOCAL_AI.md", "README.md", "README.bg.md", "assets", "electron",
     "licenses", "package.json", "package-lock.json", "src", "tools", "vite.config.js",
 )
 
