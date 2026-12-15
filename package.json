@@ -1,6 +1,6 @@
 {
   "name": "citadela-electron",
-  "version": "0.28.0",
+  "version": "0.28.1",
   "description": "Citadela circuit editor and 3D electron simulator",
   "type": "module",
   "main": "electron/main.cjs",

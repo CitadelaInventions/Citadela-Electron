@@ -8,6 +8,8 @@ import { createCarrierNetwork } from '../src/carrierNetwork.js';
 import { createComponentFlowOverlay, RESISTOR_FOCUS_MARKERS,
   RESISTOR_FOCUS_POINT_SIZE, INTERIOR_POINT_SCALE } from '../src/componentFlow.js';
 import { analyzeCircuit, createDefaultCircuit } from '../src/circuitModel.js';
+import { electronDriftMetersPerSecond } from '../src/electronPhysics.js';
+import { DEFAULT_METERS_PER_UNIT } from '../src/timePhysics.js';
 
 function overlayFor(component, branch, readout = {}) {
   const scene = new THREE.Scene();
@@ -32,41 +34,52 @@ const analysis = analyzeCircuit(document);
 assert.equal(analysis.componentPaths.R1[0].fromPin, 'a');
 assert.equal(analysis.componentPaths.R1[0].toPin, 'b');
 const network = createCarrierNetwork();
+const currentForTestDrift = -DEFAULT_METERS_PER_UNIT / electronDriftMetersPerSecond(-1, { areaMm2: 1 });
 const route = (id, from, to, startX, inside = false) => ({
-  id, from, to, inside, currentA: 1, length: 1,
-  sample: (distance, emit) => emit(startX + distance, 0, 0, [0.4, 0.8, 1], inside ? distance : 0),
+  id, from, to, inside, currentA: currentForTestDrift, length: 1,
+  sample: (distance, emit) => emit(startX + distance, 0, 0, [0.4, 0.8, 1],
+    inside ? Math.min(1, distance * 4, (1 - distance) * 4) : 0, 0, 1, false),
 });
 const routes = [
   route('input-wire', 'source', 'terminal-a', 0),
   route('inside', 'terminal-a', 'terminal-b', 1, true),
   route('output-wire', 'terminal-b', 'return', 2),
 ];
-const signalSettings = { mode: 'signal', signalSpeed: 1, areaMm2: 1 };
+const carrierSettings = { areaMm2: 1 };
 const findLeadingCarrier = (id) => {
-  const positions = [];
-  network.draw((x, _y, _z, _tint, _brightness, scale, carrierId) => {
-    if (carrierId === id) positions.push({ x, scale });
+  let marker;
+  network.draw((x, y, z, _tint, _brightness, scale, carrierId) => {
+    if (carrierId === id) marker = { x, y, z, scale };
   });
-  return positions[0];
+  return marker;
 };
-network.update(routes, 0, signalSettings);
-assert.deepEqual(findLeadingCarrier(0), { x: 0.5, scale: 1 });
-network.update(routes, 0.75, signalSettings);
-assert.deepEqual(findLeadingCarrier(0), { x: 1.25, scale: 1.1625 });
-network.update(routes, 1.75, signalSettings);
-assert.deepEqual(findLeadingCarrier(0), { x: 2.25, scale: 1 });
+network.update(routes, 0, carrierSettings);
+const cloud = [];
+network.draw((x, y, z) => { if (x > 0.3 && x < 0.7) cloud.push({ y, z }); });
+assert.ok(cloud.length > 400, 'The wire must retain its dense population');
+assert.ok(Math.max(...cloud.map(({ y }) => y)) - Math.min(...cloud.map(({ y }) => y)) > 0.05);
+assert.ok(Math.max(...cloud.map(({ z }) => z)) - Math.min(...cloud.map(({ z }) => z)) > 0.05);
+const starting = findLeadingCarrier(600);
+assert.equal(starting.scale, 1);
+const beforeTerminal = 0.999 - starting.x;
+network.update(routes, beforeTerminal, carrierSettings);
+const arriving = findLeadingCarrier(600);
+network.update(routes, beforeTerminal + 0.002, carrierSettings);
+const entering = findLeadingCarrier(600);
+assert.ok(Math.hypot(entering.x - arriving.x, entering.y - arriving.y, entering.z - arriving.z) < 0.005,
+  'The group should preserve its cross-section position while passing from wire to part');
+network.update(routes, 1.35 - starting.x, carrierSettings);
+const inside = findLeadingCarrier(600);
+assert.ok(Math.abs(inside.x - 1.35) < 1e-8 && inside.scale > 1);
+network.update(routes, 2.35 - starting.x, carrierSettings);
+const leaving = findLeadingCarrier(600);
+assert.ok(Math.abs(leaving.x - 2.35) < 1e-8 && leaving.scale === 1);
 assert.ok(network.terminalHandoffs >= 2);
 const openGap = [routes[0], routes[2]];
 network.reset();
-network.update(openGap, 0, signalSettings);
-network.update(openGap, 0.75, signalSettings);
-assert.equal(findLeadingCarrier(0), undefined, 'A terminated route must not jump to the opposite contact');
-
-network.reset();
-const carrierSettings = { mode: 'carrier', signalSpeed: 1, areaMm2: 1 };
-network.update(routes, 0, carrierSettings);
-network.update(routes, 3, carrierSettings);
-assert.ok(network.terminalHandoffs > 0, 'Electron drift transfers a moving group in the reverse direction');
+network.update(openGap, 0, carrierSettings);
+network.update(openGap, 0.75, carrierSettings);
+assert.equal(findLeadingCarrier(600), undefined, 'A terminated route must not jump to the opposite contact');
 
 const scene = new THREE.Scene();
 const live = createComponentFlowOverlay(scene);

@@ -34,10 +34,6 @@ try {
       Number(parts?.activePaths) > 0;
   }, null, { timeout: 15000 });
   const interior = page.locator('#componentFlowReadout');
-  await page.waitForFunction(() => {
-    const flow = document.querySelector('#componentFlowReadout')?.dataset;
-    return Number(flow?.connectedMarkerCount) > 0 && Number(flow?.terminalHandoffs) > 0;
-  });
   const initial = Number(await interior.getAttribute('data-absolute-physical-travel-meters'));
   await page.waitForFunction((before) =>
     Number(document.querySelector('#componentFlowReadout')?.dataset.absolutePhysicalTravelMeters) > before,
@@ -94,6 +90,10 @@ try {
     lensValue);
   await page.locator('#closeElectronMicroscope').click();
   await page.locator('#flowView').selectOption('carrier');
+  await page.waitForFunction(() => {
+    const flow = document.querySelector('#componentFlowReadout')?.dataset;
+    return Number(flow?.connectedMarkerCount) > 10000 && Number(flow?.terminalHandoffs) > 0;
+  });
   await page.waitForFunction(() => Number(document.querySelector('#electronFlowReadout')?.dataset.glyphCount) > 1000);
   await page.locator('#flowView').selectOption('signal');
   await page.locator('#toggleSimulation').click();

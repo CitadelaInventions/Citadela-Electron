@@ -4,7 +4,7 @@ import { electronDriftMetersPerSecond } from './electronPhysics.js';
 import { DEFAULT_METERS_PER_UNIT } from './timePhysics.js';
 import { attachElectronScattering } from './electronScattering.js';
 import { usePointSizeAttribute } from './pointSize.js';
-import { advancePulseOffset, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
+import { advancePulseOffset, forEachPulse, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
 import { UNO_ALIASES } from './arduinoUno.js';
 import { DEFAULT_PARTICLE_SIZE_SCALE, opacityForParticleSize,
   validParticleSizeScale } from './particleSize.js';
@@ -883,13 +883,14 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
   function carrierRoutes(wireRoutes = []) {
     const routes = [];
     for (const path of paths) {
-      if (path.kind === 'open-contact' || path.kind === 'insulated-gate') continue;
+      const idle = path.kind === 'open-contact' || path.kind === 'insulated-gate';
       if (path.kind === 'semiconductor-junction' && Math.abs(path.currentA) <= SIGNAL_VISIBLE_CURRENT_A) continue;
       const endpoint = (local, pin) => local.z === PIN_Z ? `${path.componentId}:${pin}`
         : `${path.componentId}:interior:${local.x},${local.y},${local.z}`;
       let { route } = path;
       let local = path.localPoints;
-      if (path.kind === 'capacitor-plate') {
+      const capacitorPlate = path.kind === 'capacitor-plate';
+      if (capacitorPlate) {
         const plateIndex = path.leadIn ? local.length - 1 : 0;
         local = [...local];
         local[plateIndex] = { ...local[plateIndex], x: Math.sign(local[plateIndex].x) * 0.147 };
@@ -899,14 +900,16 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
       const from = endpoint(local[0], path.fromPin ?? path.pinId);
       const to = endpoint(local.at(-1), path.toPin ?? path.pinId);
       routes.push({ id: `part:${path.id}`, from, to, length: route.length,
-        currentA: path.currentA, holes, inside: true, sample(arc, emit) {
+        currentA: idle ? 0 : path.currentA, holes, inside: true,
+        plateEnd: capacitorPlate ? path.leadIn : undefined, sample(arc, emit) {
           const segment = segmentAt(route, arc);
           const along = arc - segment.start;
           const progress = arc / route.length;
           const voltage = path.voltageFromV + (path.voltageToV - path.voltageFromV) * progress;
           const tint = holes ? HOLES : tintForVoltage(voltage, path.chargingState, chargeColorEnabled);
           emit(segment.a.x + segment.tangent[0] * along, segment.a.y + segment.tangent[1] * along,
-            segment.a.z + segment.tangent[2] * along + 0.035, tint, interiorFraction(path, arc, route.length));
+            segment.a.z + segment.tangent[2] * along, tint, interiorFraction(path, arc, route.length),
+            ...segment.normal, Math.abs(segment.tangent[2]) > 0.9);
         } });
     }
     const unoBoards = [...componentById.values()].filter((component) => component.type === 'arduino_uno');
@@ -928,12 +931,27 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
             const segment = segmentAt(route, arc);
             const along = arc - segment.start;
             emit(segment.a.x + segment.tangent[0] * along, segment.a.y + segment.tangent[1] * along,
-              segment.a.z + segment.tangent[2] * along + 0.035, tint,
-              Math.min(1, arc / 0.24, (route.length - arc) / 0.24));
+              segment.a.z + segment.tangent[2] * along, tint,
+              Math.min(1, arc / 0.24, (route.length - arc) / 0.24),
+              ...segment.normal, Math.abs(segment.tangent[2]) > 0.9);
           } });
       }
     }
     return routes;
+  }
+
+  function drawPulses(emit) {
+    for (const path of paths) {
+      if (Math.abs(path.currentA) <= SIGNAL_VISIBLE_CURRENT_A || path.kind === 'open-contact' ||
+          path.kind === 'insulated-gate' || path.kind === 'semiconductor-junction') continue;
+      const tint = tintForVoltage(path.voltageFromV, path.chargingState, chargeColorEnabled);
+      forEachPulse(path.route.length, path.pulseOffset, path.currentA, (arc, brightness) => {
+        const segment = segmentAt(path.route, arc);
+        const along = arc - segment.start;
+        emit(segment.a.x + segment.tangent[0] * along, segment.a.y + segment.tangent[1] * along,
+          segment.a.z + segment.tangent[2] * along, tint, brightness, 1 + 0.65 * interiorFraction(path, arc));
+      });
+    }
   }
 
   function summary() {
@@ -997,7 +1015,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
 
   return { points, focusPoints, focusGuide, setDocument, updateComponent,
     setFocusResistor, setFocusComponent, setAnalysis, setAreaMm2, resetMotion, motionSnapshot, applyMotionSnapshot,
-    setBoardDriftVisible, carrierRoutes,
+    setBoardDriftVisible, carrierRoutes, drawPulses,
     setParticleSizeScale,
     setEnabled, setChargeColorEnabled, advance, flush, summary, dispose };
 }

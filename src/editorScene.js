@@ -17,6 +17,7 @@ import { createCapacitorChargePresentation } from './capacitorCharge.js';
 import { DEFAULT_PARTICLE_SIZE_SCALE } from './particleSize.js';
 import { createSignalPulseOverlay } from './signalPulseOverlay.js';
 import { createCarrierNetwork } from './carrierNetwork.js';
+import { createCarrierCloud } from './carrierCloud.js';
 import { scatteringTime } from './electronScattering.js';
 import { signalPreviewSpeed } from './signalFlow.js';
 import { UNO_BOARD } from './arduinoUno.js';
@@ -1002,8 +1003,9 @@ export function createEditorScene(container) {
   const scatteringClock = { value: 0 };
   const electronFlow = createElectronFlowOverlay(scene, scatteringClock);
   const componentFlow = createComponentFlowOverlay(scene, scatteringClock);
-  const signalPulses = createSignalPulseOverlay(scene, scatteringClock);
+  const signalPulses = createSignalPulseOverlay(scene);
   const carrierNetwork = createCarrierNetwork();
+  const carrierCloud = createCarrierCloud(scene, scatteringClock);
   electronFlow.setBoardDriftVisible(false);
   componentFlow.setBoardDriftVisible(false);
   let flowEnabled = true;
@@ -1255,9 +1257,9 @@ export function createEditorScene(container) {
   }
 
   function setFlowView(mode, effectivePermittivity) {
+    if (mode !== flowView) carrierNetwork.reset();
     flowView = mode;
     flowSpeed = signalPreviewSpeed(effectivePermittivity);
-    signalPulses.setAppearance(flowView, particleSizeScale);
   }
 
   function setElectronChargeColorEnabled(enabled) {
@@ -1269,7 +1271,8 @@ export function createEditorScene(container) {
     const wireResult = electronFlow.setParticleSizeScale(value);
     if (!wireResult) return false;
     componentFlow.setParticleSizeScale(value);
-    signalPulses.setAppearance(flowView, value);
+    signalPulses.setSizeScale(value);
+    carrierCloud.setSizeScale(value);
     electronMicroscope.setParticleSizeScale(value);
     particleSizeScale = value;
     for (const group of componentObjects.values()) group.userData.capacitorCharge?.setSize(value);
@@ -1685,10 +1688,14 @@ export function createEditorScene(container) {
     }
     electronFlow.flush();
     componentFlow.flush();
-    const wireRoutes = electronFlow.carrierRoutes();
-    carrierNetwork.update([...wireRoutes, ...componentFlow.carrierRoutes(wireRoutes)],
-      modelSeconds, { mode: flowView, signalSpeed: flowSpeed, areaMm2: wireCrossSectionMm2 });
-    signalPulses.render(flowEnabled, carrierNetwork.draw);
+    const showCloud = flowEnabled && flowView === 'carrier';
+    if (showCloud) {
+      const wireRoutes = electronFlow.carrierRoutes();
+      carrierNetwork.update([...wireRoutes, ...componentFlow.carrierRoutes(wireRoutes)],
+        modelSeconds, { areaMm2: wireCrossSectionMm2 });
+    }
+    carrierCloud.render(showCloud, carrierNetwork.draw);
+    signalPulses.render(flowEnabled && flowView === 'signal', electronFlow.drawPulses, componentFlow.drawPulses);
     const chargeColors = electronFlow.summary().chargeColor;
     for (const wireColor of chargeColors.wires) {
       const wire = wireObjects.get(wireColor.wireId);
@@ -1717,6 +1724,7 @@ export function createEditorScene(container) {
     electronFlow.dispose();
     componentFlow.dispose();
     signalPulses.dispose();
+    carrierCloud.dispose();
     electronMicroscope.dispose();
     componentEffect?.dispose();
     scene.remove(electronMicroscope.group);

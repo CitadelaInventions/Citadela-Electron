@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { COPPER_ATOMS_PER_M3, electronDriftMetersPerSecond } from './electronPhysics.js';
 import { DEFAULT_METERS_PER_UNIT } from './timePhysics.js';
 import { attachElectronScattering } from './electronScattering.js';
-import { advancePulseOffset, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
+import { advancePulseOffset, forEachPulse, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
 import { DEFAULT_PARTICLE_SIZE_SCALE, opacityForParticleSize,
   validParticleSizeScale } from './particleSize.js';
 
@@ -580,9 +580,22 @@ export function createElectronFlowOverlay(scene, scatteringClock = { value: 0 })
           const segment = segmentAt(route, arc);
           const along = arc - segment.start;
           emit(segment.from.x + segment.tx * along, segment.from.y + segment.ty * along,
-            segment.from.z + segment.tz * along + 0.035, tint, 0);
+            segment.from.z + segment.tz * along, tint, 0, segment.nx, segment.ny, Math.abs(segment.tz) > 0.9);
         } };
     });
+  }
+
+  function drawPulses(emit) {
+    for (const wire of wires) {
+      if (Math.abs(wire.currentA) <= SIGNAL_VISIBLE_CURRENT_A) continue;
+      const tint = colorForWire(wire, chargeColorEnabled).rgb;
+      forEachPulse(wire.route.length, wire.pulseOffset, wire.currentA, (arc, brightness) => {
+        const segment = segmentAt(wire.route, arc);
+        const along = arc - segment.start;
+        emit(segment.from.x + segment.tx * along, segment.from.y + segment.ty * along,
+          segment.from.z + segment.tz * along + 0.045, tint, brightness);
+      });
+    }
   }
 
   function summary() {
@@ -664,7 +677,7 @@ export function createElectronFlowOverlay(scene, scatteringClock = { value: 0 })
   }
 
   return { setDocument, updateWire, setAreaMm2, resetMotion, motionSnapshot, applyMotionSnapshot,
-    setBoardDriftVisible, signalWires, carrierRoutes,
+    setBoardDriftVisible, signalWires, carrierRoutes, drawPulses,
     displacementFor: (wireId) => wireById.get(wireId)?.displacementMeters ?? 0,
     setParticleSizeScale,
     setEnabled, setChargeColorEnabled, setAnalysis, setTargetWire, advance, flush, summary, dispose,
