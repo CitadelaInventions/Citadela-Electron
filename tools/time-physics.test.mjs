@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { analyzeCircuit, createDefaultCircuit } from '../src/circuitModel.js';
 import { SCENE_METERS_PER_UNIT } from '../src/electromagnetism.js';
+import { WORKSPACE_GRID_STEP } from '../src/editorBoardBounds.js';
+import { COPPER_SCATTERING_SECONDS, scatteringTime } from '../src/electronScattering.js';
 import { advancePulseOffset, forEachPulse, pulsePitch, signalPreviewSpeed,
   SIGNAL_TRANSIT_EXPANSION } from '../src/signalFlow.js';
 import {
@@ -21,10 +23,24 @@ const near = (actual, expected, tolerance = 1e-10) => {
 near(timeScaleFromSlider(TIME_SLIDER_MIN), TIME_SCALE_MIN);
 near(timeScaleFromSlider(0), 1);
 near(timeScaleFromSlider(TIME_SLIDER_MAX), TIME_SCALE_MAX);
-for (const rate of [0.01, 0.1, 0.25, 1, 2, 4, 16]) {
+assert.equal(TIME_SCALE_MAX, 100);
+for (const rate of [0.01, 0.1, 0.25, 1, 2, 4, 16, 100]) {
   near(timeScaleFromSlider(sliderFromTimeScale(rate)), rate);
 }
 assert.equal(formatTimeScale(1), '1×');
+near(WORKSPACE_GRID_STEP * DEFAULT_METERS_PER_UNIT, 0.01);
+assert.ok(COPPER_SCATTERING_SECONDS > 20e-15 && COPPER_SCATTERING_SECONDS < 30e-15);
+assert.equal(scatteringTime(0), 0);
+assert.ok(scatteringTime(0.2) > scatteringTime(0.1));
+
+const fastClock = createModelClock({
+  targetWallStepsPerSecond: 120, maxStepSeconds: LIVE_MAX_STEP_SECONDS, maxStepsPerFrame: 400,
+});
+for (let frame = 0; frame < 60; frame += 1) {
+  const report = fastClock.advance(1 / 60, TIME_SCALE_MAX, () => {});
+  assert.equal(report.limited, false);
+}
+near(fastClock.simulatedSeconds, 100);
 
 // A nominal wall second must produce one solver second, never a frame count.
 let model = createModelClock();

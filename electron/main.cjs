@@ -17,6 +17,8 @@ const { normalizeAiCatalog, promptCatalog } = require('./aiCatalog.cjs');
 const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase.cjs');
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 
+if (process.platform === 'win32') app.commandLine.appendSwitch('force_high_performance_gpu');
+
 // The renderer never chooses the model endpoint. Windows and development use
 // an existing loopback Ollama server; the Mac package starts its bundled copy.
 const localAiPort = Number(process.env.CITADELA_LOCAL_AI_PORT);

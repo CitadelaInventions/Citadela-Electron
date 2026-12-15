@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getComponentDefinition } from './componentCatalog.js';
 import { electronDriftMetersPerSecond } from './electronPhysics.js';
 import { DEFAULT_METERS_PER_UNIT } from './timePhysics.js';
+import { attachElectronScattering } from './electronScattering.js';
 import { advancePulseOffset, forEachPulse, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
 import { DEFAULT_PARTICLE_SIZE_SCALE, opacityForParticleSize,
   validParticleSizeScale } from './particleSize.js';
@@ -372,7 +373,7 @@ function tintForVoltage(voltage, chargingState, enabled) {
 }
 
 /** One batched point cloud for all modeled component interiors. */
-export function createComponentFlowOverlay(scene) {
+export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }) {
   const texture = textureForPoints();
   const geometry = new THREE.BufferGeometry();
   const material = new THREE.PointsMaterial({
@@ -380,6 +381,7 @@ export function createComponentFlowOverlay(scene) {
     opacity: 0.78, depthTest: false, depthWrite: false,
     sizeAttenuation: true, blending: THREE.AdditiveBlending,
   });
+  attachElectronScattering(material, scatteringClock, [0.008, 0.008, 0.008]);
   const points = new THREE.Points(geometry, material);
   points.name = 'Grouped component interior carrier markers';
   points.renderOrder = 19;
@@ -400,6 +402,7 @@ export function createComponentFlowOverlay(scene) {
     transparent: true, opacity: 0.98, depthTest: false, depthWrite: false,
     sizeAttenuation: true, blending: THREE.AdditiveBlending,
   });
+  attachElectronScattering(focusMaterial, scatteringClock, [0.017, 0.017, 0.017]);
   const focusPoints = new THREE.Points(focusGeometry, focusMaterial);
   focusPoints.name = 'Magnified resistor spiral electron groups';
   focusPoints.renderOrder = 21;

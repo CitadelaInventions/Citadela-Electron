@@ -1,6 +1,7 @@
 import { UNO_BOARD } from './arduinoUno.js';
 
 /** Board geometry shared by the schematic and 3D editors. */
+export const WORKSPACE_GRID_STEP = 1;
 export const DEFAULT_BOARD_EXTENT = Object.freeze({
   minX: -9, maxX: 9, minY: -5.75, maxY: 5.75,
 });

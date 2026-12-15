@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { COPPER_ATOMS_PER_M3 } from './electronPhysics.js';
+import { attachElectronScattering, COPPER_SCATTERING_SECONDS } from './electronScattering.js';
+import { DEFAULT_METERS_PER_UNIT } from './timePhysics.js';
 import { opacityForParticleSize, validParticleSizeScale } from './particleSize.js';
 
 // A finite physical sample can show one glyph per estimated conduction electron.
@@ -33,16 +35,14 @@ function dotTexture() {
 }
 
 /**
- * A 2 nm copper cube at an enlarged display scale. Dots indicate the expected
- * conduction-electron occupancy of this finite sample, not measured quantum
- * positions or trajectories. Their physical size and spacing are not to scale.
+ * A 2 nm copper cube at an enlarged display scale with sampled free flights.
  */
-export function createElectronMicroscopeSample() {
+export function createElectronMicroscopeSample(scatteringClock = { value: 0 }) {
   const sideNm = MICROSCOPE_SIDE_NM;
   const sideMeters = sideNm * 1e-9;
   const expectedMobileElectrons = COPPER_ATOMS_PER_M3 * sideMeters ** 3;
   const renderedElectrons = Math.round(expectedMobileElectrons);
-  const magnification = MICROSCOPE_DISPLAY_SIDE_UNITS * 0.01 / sideMeters;
+  const magnification = MICROSCOPE_DISPLAY_SIDE_UNITS * DEFAULT_METERS_PER_UNIT / sideMeters;
   const group = new THREE.Group();
   group.name = `Magnified ${sideNm} nm copper electron sample`;
 
@@ -87,9 +87,46 @@ export function createElectronMicroscopeSample() {
     transparent: true, opacity: 0.95, depthWrite: false,
     sizeAttenuation: true, blending: THREE.AdditiveBlending,
   }));
+  const halfSide = MICROSCOPE_DISPLAY_SIDE_UNITS / 2;
+  const bounds = [halfSide, halfSide, halfSide];
+  const amplitude = [0.16, 0.16, 0.16];
+  attachElectronScattering(dots.material, scatteringClock, amplitude, { bounds });
   dots.renderOrder = 18;
+  dots.frustumCulled = false;
   dots.name = `${renderedElectrons} displayed electrons in ${sideNm} nm cube`;
   group.add(dots);
+
+  // Show recent collision corners for a subset of the moving sample so the
+  // trails remain legible. They use the same GPU seeds as the corresponding dots.
+  const trailPositions = [];
+  const trailColors = [];
+  const carrierIds = [];
+  const carrierHistory = [];
+  for (let index = 0; index < renderedElectrons; index += 19) {
+    for (let segment = 0; segment < 4; segment += 1) {
+      for (let age = segment; age <= segment + 1; age += 1) {
+        trailPositions.push(...positions.subarray(index * 3, index * 3 + 3));
+        carrierIds.push(index);
+        carrierHistory.push(age);
+        const brightness = 1 - age * 0.19;
+        trailColors.push(0.39 * brightness, 0.89 * brightness, brightness);
+      }
+    }
+  }
+  const trailGeometry = new THREE.BufferGeometry();
+  trailGeometry.setAttribute('position', new THREE.Float32BufferAttribute(trailPositions, 3));
+  trailGeometry.setAttribute('color', new THREE.Float32BufferAttribute(trailColors, 3));
+  trailGeometry.setAttribute('carrierId', new THREE.Float32BufferAttribute(carrierIds, 1));
+  trailGeometry.setAttribute('carrierHistory', new THREE.Float32BufferAttribute(carrierHistory, 1));
+  const trailMaterial = new THREE.LineBasicMaterial({
+    vertexColors: true, transparent: true, opacity: 0.65, depthTest: false, depthWrite: false,
+  });
+  attachElectronScattering(trailMaterial, scatteringClock, amplitude, { bounds, trails: true });
+  const trails = new THREE.LineSegments(trailGeometry, trailMaterial);
+  trails.name = 'Recent modeled collision paths';
+  trails.renderOrder = 18;
+  trails.frustumCulled = false;
+  group.add(trails);
 
   let tintKey = '';
   function setParticleSizeScale(value) {
@@ -128,6 +165,8 @@ export function createElectronMicroscopeSample() {
     expectedMobileElectrons,
     renderedElectrons,
     magnification,
+    displayedTrajectories: carrierIds.length / 8,
+    meanScatteringSeconds: COPPER_SCATTERING_SECONDS,
   });
 
   function dispose() {
@@ -137,6 +176,8 @@ export function createElectronMicroscopeSample() {
     shell.material.dispose();
     edge.material.dispose();
     dots.material.dispose();
+    trailGeometry.dispose();
+    trailMaterial.dispose();
     texture.dispose();
     guideGeometry.dispose();
     guide.material.dispose();

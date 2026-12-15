@@ -42,6 +42,7 @@ import {
   DEFAULT_EFFECTIVE_PERMITTIVITY, createModelClock,
   estimateSignalTransitSeconds, formatModelTime,
   formatTimeScale, formatTransitTime, sliderFromTimeScale, timeScaleFromSlider,
+  TIME_SCALE_MIN, TIME_SCALE_MAX,
   LIVE_MAX_STEP_SECONDS, MIN_SOLVER_STEP_SECONDS, liveStepLimitSeconds, signalSpeedMetersPerSecond,
 } from './timePhysics.js';
 
@@ -207,7 +208,7 @@ function readVisualSettings() {
 function normalizeVisualSettings(input = {}) {
   const values = input && typeof input === 'object' ? input : {};
   return {
-    timeScale: clamp(values.timeScale, 0.01, 16, 1),
+    timeScale: clamp(values.timeScale, TIME_SCALE_MIN, TIME_SCALE_MAX, 1),
     wirePermittivity: clamp(values.wirePermittivity, 1, 20,
       DEFAULT_EFFECTIVE_PERMITTIVITY),
     wireAreaMm2: clamp(values.wireAreaMm2, 0.05, 20, 1),
@@ -242,7 +243,7 @@ let placing = null, selection = null, wireStart = null, drag = null;
 let microscopeTargetWireId = null;
 let running = true, lastFrame = performance.now(), frameId = 0;
 const modelClock = createModelClock({ targetWallStepsPerSecond: 120,
-  maxStepSeconds: LIVE_MAX_STEP_SECONDS, maxStepsPerFrame: 64, maxWallDeltaSeconds: 0.25 });
+  maxStepSeconds: LIVE_MAX_STEP_SECONDS, maxStepsPerFrame: 400, maxWallDeltaSeconds: 0.25 });
 let solverStepLimit = LIVE_MAX_STEP_SECONDS;
 let lastCircuitChangeTime = 0;
 let wireResistance = new Map();
@@ -271,7 +272,7 @@ function syncVisualControls() {
   document.querySelector('.thermal-legend span').textContent = `${visualSettings.ambientC} °C`;
 }
 
-const boardSizeText = (value) => `${Number(value.toFixed(1))} units`;
+const boardSizeText = (value) => `${Number(value.toFixed(1))} cm`;
 function syncBoardControls() {
   const minimum = minimumBoardSizeForDocument(doc);
   const extent = boardExtentForDocument(doc);
@@ -300,7 +301,7 @@ function commitBoardSize() {
   };
   commit(() => { doc.boardSize = boardSize; }, { resetState: false });
   syncBoardControls();
-  status(`Workspace ${boardSize.width} × ${boardSize.height} units`);
+  status(`Workspace ${boardSize.width} × ${boardSize.height} cm`);
 }
 
 function publishPreview() {
@@ -467,9 +468,12 @@ function rendererStatus() {
   const gl = scene.renderer.getContext();
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
   const name = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) || '') : '';
-  $('densityStatus').textContent = /swiftshader|llvmpipe|software|microsoft basic render/i.test(name)
-    ? 'SOFTWARE WEBGL RENDERER'
-    : 'COPPER ELECTRON DENSITY MODEL';
+  const status = $('densityStatus');
+  status.dataset.renderer = name;
+  status.title = name || 'WebGL 2 renderer';
+  const adapter = name.match(/(?:NVIDIA |AMD )?(?:GeForce |Radeon )[^,()]*?(?= Direct3D| D3D|,|\)|$)/i)?.[0];
+  status.textContent = /swiftshader|llvmpipe|software|microsoft basic render/i.test(name)
+    ? 'SOFTWARE WEBGL RENDERER' : adapter || 'GPU ELECTRON SCATTERING';
 }
 
 function updateInteractionState() {
@@ -700,7 +704,9 @@ function updateElectronMicroscopePanel() {
   $('inspectElectrons').setAttribute('aria-expanded', String(visible && activeTab === 'preview'));
   document.querySelector('.stage').classList.toggle('has-electron-microscope', visible);
   if (visible) {
-    $('electronMicroscopeCount').textContent = `${summary.sideNm} nm copper cube · ${summary.renderedElectrons.toLocaleString()} visible of about ${Math.round(summary.expectedMobileElectrons).toLocaleString()} expected mobile electrons`;
+    $('electronMicroscopeCount').textContent = `${summary.sideNm} nm copper sample · ${summary.renderedElectrons.toLocaleString()} modeled electrons`;
+    const meanFemtoseconds = Math.round(summary.meanScatteringSeconds / 1e-15);
+    $('electronScatteringDetail').textContent = `${summary.displayedTrajectories} trails · ~${meanFemtoseconds} fs mean collision interval, shown in slow motion`;
   }
   updateElectronFlowReadout();
 }
@@ -2134,7 +2140,7 @@ function frame(now) {
     }
     $('simulationTime').textContent = formatModelTime(modelClock.simulatedSeconds);
   }
-  if (activeTab === 'preview' || previewOnly) scene.render();
+  if (activeTab === 'preview' || previewOnly) scene.render(modelClock.simulatedSeconds);
   else if (activeTab === 'schematic') schematic?.render(scene.getSignalWires());
   else if (pcbViewMode === '3d') pcb3DView?.render();
   updateElectronFlowReadout();
@@ -2461,7 +2467,7 @@ $('fitBoardToCircuit').addEventListener('click', () => {
   const boardSize = normalizeBoardSize(minimumBoardSizeForDocument(doc));
   commit(() => { doc.boardSize = boardSize; }, { resetState: false });
   syncBoardControls();
-  status(`Workspace fitted to ${boardSize.width} × ${boardSize.height} units`);
+  status(`Workspace fitted to ${boardSize.width} × ${boardSize.height} cm`);
 });
 $('temperatureLayer').addEventListener('change', (event) => {
   applyVisualSettings({ temperatureLayer: event.target.checked });

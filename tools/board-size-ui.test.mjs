@@ -34,8 +34,8 @@ try {
 
   await changeRange(width, 30);
   await changeRange(height, 18);
-  assert.equal(await page.locator('#boardWidthValue').textContent(), '30 units');
-  assert.equal(await page.locator('#boardHeightValue').textContent(), '18 units');
+  assert.equal(await page.locator('#boardWidthValue').textContent(), '30 cm');
+  assert.equal(await page.locator('#boardHeightValue').textContent(), '18 cm');
   assert.deepEqual(await boardDimensions(), { width: 29.7, height: 17.7 });
   assert.equal(await page.locator('#componentCount').textContent(), '3');
   assert.equal(await page.locator('#wireCount').textContent(), '3');

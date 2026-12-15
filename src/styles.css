@@ -173,6 +173,8 @@ body.popout-preview .electron-microscope-panel { display: none !important; }
 .electron-microscope-panel small { color: var(--muted); font-size: 10px; line-height: 1.4; }
 .viewport-controls { position: absolute; left: 22px; bottom: 20px; color: #638a91; font-size: 9px; font-weight: 740; letter-spacing: .12em; pointer-events: none; }
 .viewport-controls span { padding: 0 4px; color: #376d78; }
+.workspace-scale { position: absolute; right: 16px; bottom: 14px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: rgba(250,255,254,.93); color: var(--muted); font-size: 11px; pointer-events: none; }
+.stage[data-view="pcb"] .workspace-scale { display: none; }
 .stage[data-view="schematic"] .stage-corner strong { color: var(--text); }
 .stage[data-view="schematic"] .stage-corner > span:last-child { color: var(--muted); }
 .stage[data-view="schematic"] .corner-line { background: var(--brand); }

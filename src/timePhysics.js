@@ -8,7 +8,7 @@
 // Exact SI definition, not a tunable simulation parameter.
 export const LIGHT_SPEED_METERS_PER_SECOND = 299_792_458;
 
-// The field overlay makes the same scene-scale assumption: one unit is 1 cm.
+// One workspace square is one scene unit wide and one centimetre long.
 export const DEFAULT_METERS_PER_UNIT = 0.01;
 
 // Gives about 18 cm/ns, the example PCB transmission-line velocity in MIT 6.004.
@@ -16,11 +16,11 @@ export const DEFAULT_METERS_PER_UNIT = 0.01;
 export const DEFAULT_EFFECTIVE_PERMITTIVITY =
   (LIGHT_SPEED_METERS_PER_SECOND / 180_000_000) ** 2;
 
-// Slider centre is 1×. The lower half spans decades; the upper half reaches 16×.
+// The zero tick is real time. Each half uses a logarithmic scale.
 export const TIME_SLIDER_MIN = -200;
 export const TIME_SLIDER_MAX = 100;
 export const TIME_SCALE_MIN = 0.01;
-export const TIME_SCALE_MAX = 16;
+export const TIME_SCALE_MAX = 100;
 export const LIVE_MAX_STEP_SECONDS = 1 / 120;
 export const MIN_SOLVER_STEP_SECONDS = 1e-5;
 
@@ -29,13 +29,14 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 export function timeScaleFromSlider(value) {
   const position = clamp(Number.isFinite(Number(value)) ? Number(value) : 0,
     TIME_SLIDER_MIN, TIME_SLIDER_MAX);
-  return position <= 0 ? 10 ** (position / 100) : 16 ** (position / 100);
+  return position <= 0 ? 10 ** (position / 100) : TIME_SCALE_MAX ** (position / TIME_SLIDER_MAX);
 }
 
 export function sliderFromTimeScale(value) {
   const scale = clamp(Number.isFinite(Number(value)) ? Number(value) : 1,
     TIME_SCALE_MIN, TIME_SCALE_MAX);
-  return scale <= 1 ? 100 * Math.log10(scale) : 100 * Math.log(scale) / Math.log(16);
+  return scale <= 1 ? 100 * Math.log10(scale)
+    : TIME_SLIDER_MAX * Math.log(scale) / Math.log(TIME_SCALE_MAX);
 }
 
 export function formatTimeScale(value) {

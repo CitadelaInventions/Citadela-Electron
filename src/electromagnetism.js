@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { getComponentDefinition } from './componentCatalog.js';
+import { DEFAULT_METERS_PER_UNIT } from './timePhysics.js';
 
-// The circuit editor has no physical dimensions. This explicit scale makes the
-// displayed field estimate dimensional while keeping its geometry assumptions visible.
-export const SCENE_METERS_PER_UNIT = 0.01;
+export const SCENE_METERS_PER_UNIT = DEFAULT_METERS_PER_UNIT;
 export const MU0 = 1.25663706127e-6; // N/A², CODATA 2022.
 export const FIELD_SAMPLE_Z = 1.05; // Scene units, above the component bodies.
 const WIRE_Z = 0.16;

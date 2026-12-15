@@ -38,9 +38,18 @@ try {
   await page.waitForFunction((before) =>
     Number(document.querySelector('#componentFlowReadout')?.dataset.absolutePhysicalTravelMeters) > before,
   initial, { timeout: 8000 });
+  await page.locator('#timeScale').evaluate((input) => {
+    input.value = input.max;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.equal(await page.locator('#timeScaleValue').textContent(), '100×');
   await page.locator('#realTimeSpeed').click();
   assert.equal(await page.locator('#timeScaleValue').textContent(), '1×');
   await page.locator('#schematicTab').click();
+  assert.equal(await page.locator('#workspaceScale').isVisible(), true);
+  const grid = page.locator('.schematic-svg pattern[id$="-fine"]');
+  assert.equal(await grid.getAttribute('width'), '1');
+  assert.equal(await grid.getAttribute('height'), '1');
   const activePulses = page.locator('.schematic-signal-pulse.is-active');
   await page.waitForFunction(() => document.querySelectorAll('.schematic-signal-pulse.is-active').length === 3);
   const firstOffset = await activePulses.first().getAttribute('stroke-dashoffset');
@@ -51,11 +60,15 @@ try {
   await inspectElectrons.click();
   assert.equal(await page.locator('.stage').getAttribute('data-view'), 'preview');
   await page.locator('#electronMicroscopePanel').waitFor();
+  assert.match(await page.locator('#electronScatteringDetail').textContent(), /[1-9]\d* trails · ~\d+ fs/);
   assert.match(await page.locator('#electronFlowLensDetail').textContent(), /Mean drift/);
   const lensValue = await page.locator('#electronFlowReadout').getAttribute('data-lens-absolute-travel-meters');
   await page.waitForFunction((before) => Number(document.querySelector('#electronFlowReadout')?.dataset.lensAbsoluteTravelMeters) > Number(before),
     lensValue);
   await page.locator('#closeElectronMicroscope').click();
+  await page.locator('#flowView').selectOption('carrier');
+  await page.waitForFunction(() => Number(document.querySelector('#electronFlowReadout')?.dataset.glyphCount) > 1000);
+  await page.locator('#flowView').selectOption('signal');
   await page.locator('#toggleSimulation').click();
   const sample = async () => ({
     time: await page.locator('#simulationTime').textContent(),

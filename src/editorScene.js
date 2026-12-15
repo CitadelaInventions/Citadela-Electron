@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getComponentDefinition } from './componentCatalog.js';
 import { boardExtentForDocument, editableBoundsForExtent,
-  DEFAULT_BOARD_EXTENT } from './editorBoardBounds.js';
+  DEFAULT_BOARD_EXTENT, WORKSPACE_GRID_STEP } from './editorBoardBounds.js';
 import { thermalColorHex } from './thermalModel.js';
 import { createMagneticFieldOverlay } from './electromagnetism.js';
 import { physicalComponentModel } from './physicalComponents.js';
@@ -13,6 +13,7 @@ import { createElectronMicroscopeSample } from './electronMicroscope.js';
 import { createElectronFlowOverlay } from './electronFlow.js';
 import { createComponentFlowOverlay } from './componentFlow.js';
 import { createSignalPulseOverlay } from './signalPulseOverlay.js';
+import { scatteringTime } from './electronScattering.js';
 import { signalPreviewSpeed } from './signalFlow.js';
 import { UNO_BOARD } from './arduinoUno.js';
 
@@ -960,7 +961,7 @@ export function createEditorScene(container) {
       centerX, centerY, -0.54,
       makeMaterial(COLORS.board, { metalness: 0.12, roughness: 0.83 }), 0.25);
     const lines = [];
-    const step = Math.max(0.5, Math.ceil(Math.max(width, height) / 100 * 2) / 2);
+    const step = WORKSPACE_GRID_STEP;
     const firstX = Math.ceil((boardExtent.minX + 0.5) / step) * step;
     const firstY = Math.ceil((boardExtent.minY + 0.5) / step) * step;
     for (let x = firstX; x <= boardExtent.maxX - 0.5; x += step) {
@@ -980,13 +981,14 @@ export function createEditorScene(container) {
 
   const dynamic = new THREE.Group();
   scene.add(dynamic);
-  const electronFlow = createElectronFlowOverlay(scene);
-  const componentFlow = createComponentFlowOverlay(scene);
+  const scatteringClock = { value: 0 };
+  const electronFlow = createElectronFlowOverlay(scene, scatteringClock);
+  const componentFlow = createComponentFlowOverlay(scene, scatteringClock);
   const signalPulses = createSignalPulseOverlay(scene);
   let flowEnabled = true;
   let flowView = 'signal';
   let flowSpeed = signalPreviewSpeed();
-  const electronMicroscope = createElectronMicroscopeSample();
+  const electronMicroscope = createElectronMicroscopeSample(scatteringClock);
   electronMicroscope.group.visible = false;
   scene.add(electronMicroscope.group);
   const wirePreview = new THREE.Group();
@@ -1615,7 +1617,8 @@ export function createEditorScene(container) {
     return true;
   }
 
-  function render() {
+  function render(modelSeconds = 0) {
+    scatteringClock.value = scatteringTime(modelSeconds);
     electronFlow.flush();
     componentFlow.flush();
     signalPulses.render(flowEnabled && flowView === 'signal', electronFlow.drawPulses,

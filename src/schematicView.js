@@ -2,7 +2,7 @@ import { getComponentDefinition } from './componentCatalog.js';
 import { getOrthogonalPreviewPolyline, getWireWorldPolyline } from './editorScene.js';
 import { UNO_BOARD } from './arduinoUno.js';
 import { boardExtentForDocument, editableBoundsForExtent,
-  DEFAULT_BOARD_EXTENT } from './editorBoardBounds.js';
+  DEFAULT_BOARD_EXTENT, WORKSPACE_GRID_STEP } from './editorBoardBounds.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const HOME = { x: -9, y: -5.75, width: 18, height: 11.5 };
@@ -334,15 +334,17 @@ export function createSchematicView(container) {
   });
   const patternId = `schematic-grid-${Math.random().toString(36).slice(2)}`;
   const defs = node(svg, 'defs');
-  const fine = node(defs, 'pattern', { id: `${patternId}-fine`, width: 0.5, height: 0.5,
+  const step = WORKSPACE_GRID_STEP;
+  const major = step * 5;
+  const fine = node(defs, 'pattern', { id: `${patternId}-fine`, width: step, height: step,
     patternUnits: 'userSpaceOnUse' });
-  node(fine, 'path', { d: 'M .5 0 L 0 0 0 .5', fill: 'none', stroke: '#315167',
+  node(fine, 'path', { d: `M ${step} 0 L 0 0 0 ${step}`, fill: 'none', stroke: '#315167',
     'stroke-width': 0.015, opacity: 0.5 });
-  const coarse = node(defs, 'pattern', { id: patternId, width: 2, height: 2,
+  const coarse = node(defs, 'pattern', { id: patternId, width: major, height: major,
     patternUnits: 'userSpaceOnUse' });
-  node(coarse, 'rect', { x: 0, y: 0, width: 2, height: 2,
+  node(coarse, 'rect', { x: 0, y: 0, width: major, height: major,
     fill: `url(#${patternId}-fine)` });
-  node(coarse, 'path', { d: 'M 2 0 L 0 0 0 2', fill: 'none', stroke: '#3e6a80',
+  node(coarse, 'path', { d: `M ${major} 0 L 0 0 0 ${major}`, fill: 'none', stroke: '#3e6a80',
     'stroke-width': 0.025, opacity: 0.55 });
 
   const boardFace = node(svg, 'rect', { x: -8.85, y: -5.59, width: 17.7, height: 11.18,

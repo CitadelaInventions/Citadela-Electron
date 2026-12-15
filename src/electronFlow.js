@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { COPPER_ATOMS_PER_M3, electronDriftMetersPerSecond } from './electronPhysics.js';
 import { DEFAULT_METERS_PER_UNIT } from './timePhysics.js';
+import { attachElectronScattering } from './electronScattering.js';
 import { advancePulseOffset, forEachPulse, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
 import { DEFAULT_PARTICLE_SIZE_SCALE, opacityForParticleSize,
   validParticleSizeScale } from './particleSize.js';
@@ -137,7 +138,7 @@ function markerAllocation(wires) {
   return distributed.map((item) => item.count);
 }
 
-function makeLens(texture) {
+function makeLens(texture, scatteringClock) {
   const group = new THREE.Group();
   group.name = 'Spatially stretched 50 micrometre copper flow filament';
   group.visible = false;
@@ -171,6 +172,9 @@ function makeLens(texture) {
     transparent: true, opacity: 0.85, depthWrite: false, depthTest: false,
     sizeAttenuation: true, blending: THREE.AdditiveBlending,
   }));
+  attachElectronScattering(points.material, scatteringClock, [0.062, 0.024, 0.024], {
+    bounds: [FLOW_LENS_DISPLAY_LENGTH_UNITS / 2, 0.135, 0.135],
+  });
   points.renderOrder = 18;
   group.add(points);
   const guideGeometry = new THREE.BufferGeometry();
@@ -230,7 +234,7 @@ function makeLens(texture) {
 }
 
 /** Optimized grouped carrier view. Physical drift uses solved model seconds. */
-export function createElectronFlowOverlay(scene) {
+export function createElectronFlowOverlay(scene, scatteringClock = { value: 0 }) {
   const texture = dotTexture();
   const geometry = new THREE.BufferGeometry();
   const points = new THREE.Points(geometry, new THREE.PointsMaterial({
@@ -238,10 +242,11 @@ export function createElectronFlowOverlay(scene) {
     transparent: true, opacity: 0.48, depthWrite: false, depthTest: true,
     sizeAttenuation: true, blending: THREE.AdditiveBlending,
   }));
+  const scatterRadius = attachElectronScattering(points.material, scatteringClock, [0.006, 0.006, 0.006]);
   points.name = 'Grouped mobile-electron flow markers';
   points.renderOrder = 6;
   scene.add(points);
-  const lens = makeLens(texture);
+  const lens = makeLens(texture, scatteringClock);
   scene.add(lens.group);
   let enabled = true;
   let boardDriftVisible = true;
@@ -391,6 +396,7 @@ export function createElectronFlowOverlay(scene) {
     const next = Number(value);
     if (!Number.isFinite(next) || next <= 0) return false;
     areaMm2 = next;
+    scatterRadius.setScalar(Math.sqrt(areaMm2 / Math.PI) / 10 * 0.11);
     updatePositions();
     return true;
   }
