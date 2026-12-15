@@ -4,7 +4,8 @@ import { electronDriftMetersPerSecond } from './electronPhysics.js';
 import { DEFAULT_METERS_PER_UNIT } from './timePhysics.js';
 import { attachElectronScattering } from './electronScattering.js';
 import { usePointSizeAttribute } from './pointSize.js';
-import { advancePulseOffset, forEachPulse, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
+import { advancePulseOffset, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
+import { UNO_ALIASES } from './arduinoUno.js';
 import { DEFAULT_PARTICLE_SIZE_SCALE, opacityForParticleSize,
   validParticleSizeScale } from './particleSize.js';
 
@@ -17,7 +18,6 @@ export const RESISTOR_FOCUS_MARKERS = 30;
 export const RESISTOR_FOCUS_POINT_SIZE = 0.095;
 const COMPONENT_POINT_SIZE = 0.026;
 export const INTERIOR_POINT_SCALE = 2.8;
-const INTERIOR_PULSE_SCALE = 1.65;
 const MIN_MARKERS_PER_PATH = 8;
 const PIN_Z = 0.55;
 const EPSILON = 1e-9;
@@ -191,6 +191,8 @@ function branchPieces(component, branch, readout) {
         'body-from', 'body-diode', fromPin, fromPin),
       add([point(0.52, Math.sign(to.y) * 0.10, 0.76), point(0.52, to.y * 0.53, 0.76), to],
         'body-to', 'body-diode', toPin, toPin),
+      add([point(0.52, Math.sign(from.y) * 0.10, 0.76), point(0.52, Math.sign(to.y) * 0.10, 0.76)],
+        'body-junction', 'semiconductor-junction'),
     ];
     const channel = [from, point(0.29, from.y * 0.45, 0.77),
       point(0.29, to.y * 0.45, 0.77), to];
@@ -242,6 +244,7 @@ function branchPieces(component, branch, readout) {
     return [
       add(firstPoints, 'junction-from', 'junction-side', fromPin, fromPin),
       add(secondPoints, 'junction-to', 'junction-side', toPin, toPin),
+      add([firstPoints.at(-1), secondPoints[0]], 'junction', 'semiconductor-junction'),
     ];
   }
 
@@ -252,6 +255,8 @@ function branchPieces(component, branch, readout) {
     return [
       add([from, point(x - offset, row, 0.79)], 'bridge-in', 'junction-side', fromPin, fromPin),
       add([point(x + offset, row, 0.79), to], 'bridge-out', 'junction-side', toPin, toPin),
+      add([point(x - offset, row, 0.79), point(x + offset, row, 0.79)],
+        'bridge-junction', 'semiconductor-junction'),
     ];
   }
 
@@ -361,9 +366,9 @@ function segmentAt(route, distance) {
   return segments[low];
 }
 
-function interiorFraction(path, arc) {
+function interiorFraction(path, arc, length = path.route.length) {
   const lead = Math.min(path.leadIn ? arc : Infinity,
-    path.leadOut ? path.route.length - arc : Infinity);
+    path.leadOut ? length - arc : Infinity);
   const t = Math.min(1, Math.max(0, lead / 0.24));
   return t * t * (3 - 2 * t);
 }
@@ -875,20 +880,60 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
     if (focusPoints.visible && focusDirty) uploadFocus();
   }
 
-  function drawPulses(emit) {
+  function carrierRoutes(wireRoutes = []) {
+    const routes = [];
     for (const path of paths) {
-      if (Math.abs(path.currentA) <= SIGNAL_VISIBLE_CURRENT_A ||
-        path.kind === 'open-contact' || path.kind === 'insulated-gate') continue;
-      const tint = path.kind === 'hole-channel' ? HOLES :
-        tintForVoltage(path.voltageFromV, path.chargingState, chargeColorEnabled);
-      forEachPulse(path.route.length, path.pulseOffset, path.currentA, (arc, brightness) => {
-        const segment = segmentAt(path.route, arc);
-        const along = arc - segment.start;
-        emit(segment.a.x + segment.tangent[0] * along, segment.a.y + segment.tangent[1] * along,
-          segment.a.z + segment.tangent[2] * along, tint, brightness,
-          1 + (INTERIOR_PULSE_SCALE - 1) * interiorFraction(path, arc));
-      });
+      if (path.kind === 'open-contact' || path.kind === 'insulated-gate') continue;
+      if (path.kind === 'semiconductor-junction' && Math.abs(path.currentA) <= SIGNAL_VISIBLE_CURRENT_A) continue;
+      const endpoint = (local, pin) => local.z === PIN_Z ? `${path.componentId}:${pin}`
+        : `${path.componentId}:interior:${local.x},${local.y},${local.z}`;
+      let { route } = path;
+      let local = path.localPoints;
+      if (path.kind === 'capacitor-plate') {
+        const plateIndex = path.leadIn ? local.length - 1 : 0;
+        local = [...local];
+        local[plateIndex] = { ...local[plateIndex], x: Math.sign(local[plateIndex].x) * 0.147 };
+        route = routeFromPoints(transformPoints(componentById.get(path.componentId), local));
+      }
+      const holes = path.kind === 'hole-channel';
+      const from = endpoint(local[0], path.fromPin ?? path.pinId);
+      const to = endpoint(local.at(-1), path.toPin ?? path.pinId);
+      routes.push({ id: `part:${path.id}`, from, to, length: route.length,
+        currentA: path.currentA, holes, inside: true, sample(arc, emit) {
+          const segment = segmentAt(route, arc);
+          const along = arc - segment.start;
+          const progress = arc / route.length;
+          const voltage = path.voltageFromV + (path.voltageToV - path.voltageFromV) * progress;
+          const tint = holes ? HOLES : tintForVoltage(voltage, path.chargingState, chargeColorEnabled);
+          emit(segment.a.x + segment.tangent[0] * along, segment.a.y + segment.tangent[1] * along,
+            segment.a.z + segment.tangent[2] * along + 0.035, tint, interiorFraction(path, arc, route.length));
+        } });
     }
+    const unoBoards = [...componentById.values()].filter((component) => component.type === 'arduino_uno');
+    if (!unoBoards.length) return routes;
+    const incoming = new Map();
+    for (const wire of wireRoutes) {
+      incoming.set(wire.from, (incoming.get(wire.from) ?? 0) - wire.currentA);
+      incoming.set(wire.to, (incoming.get(wire.to) ?? 0) + wire.currentA);
+    }
+    for (const board of unoBoards) {
+      for (const [alias, pin] of UNO_ALIASES) {
+        const from = `${board.id}:${alias}`;
+        const to = `${board.id}:${pin}`;
+        if (!incoming.has(from)) continue;
+        const route = routeFromPoints(transformPoints(board, simplePath(board, alias, pin)));
+        const tint = tintForVoltage(voltageAt(board.id, pin), 'steady', chargeColorEnabled);
+        routes.push({ id: `part:${from}>${pin}`, from, to, currentA: incoming.get(from),
+          inside: true, length: route.length, sample(arc, emit) {
+            const segment = segmentAt(route, arc);
+            const along = arc - segment.start;
+            emit(segment.a.x + segment.tangent[0] * along, segment.a.y + segment.tangent[1] * along,
+              segment.a.z + segment.tangent[2] * along + 0.035, tint,
+              Math.min(1, arc / 0.24, (route.length - arc) / 0.24));
+          } });
+      }
+    }
+    return routes;
   }
 
   function summary() {
@@ -952,7 +997,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
 
   return { points, focusPoints, focusGuide, setDocument, updateComponent,
     setFocusResistor, setFocusComponent, setAnalysis, setAreaMm2, resetMotion, motionSnapshot, applyMotionSnapshot,
-    setBoardDriftVisible, drawPulses,
+    setBoardDriftVisible, carrierRoutes,
     setParticleSizeScale,
     setEnabled, setChargeColorEnabled, advance, flush, summary, dispose };
 }

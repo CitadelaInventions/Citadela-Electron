@@ -16,6 +16,7 @@ import { createComponentEffect } from './componentEffect.js';
 import { createCapacitorChargePresentation } from './capacitorCharge.js';
 import { DEFAULT_PARTICLE_SIZE_SCALE } from './particleSize.js';
 import { createSignalPulseOverlay } from './signalPulseOverlay.js';
+import { createCarrierNetwork } from './carrierNetwork.js';
 import { scatteringTime } from './electronScattering.js';
 import { signalPreviewSpeed } from './signalFlow.js';
 import { UNO_BOARD } from './arduinoUno.js';
@@ -1001,7 +1002,10 @@ export function createEditorScene(container) {
   const scatteringClock = { value: 0 };
   const electronFlow = createElectronFlowOverlay(scene, scatteringClock);
   const componentFlow = createComponentFlowOverlay(scene, scatteringClock);
-  const signalPulses = createSignalPulseOverlay(scene);
+  const signalPulses = createSignalPulseOverlay(scene, scatteringClock);
+  const carrierNetwork = createCarrierNetwork();
+  electronFlow.setBoardDriftVisible(false);
+  componentFlow.setBoardDriftVisible(false);
   let flowEnabled = true;
   let flowView = 'signal';
   let flowSpeed = signalPreviewSpeed();
@@ -1253,8 +1257,7 @@ export function createEditorScene(container) {
   function setFlowView(mode, effectivePermittivity) {
     flowView = mode;
     flowSpeed = signalPreviewSpeed(effectivePermittivity);
-    electronFlow.setBoardDriftVisible(mode === 'carrier');
-    componentFlow.setBoardDriftVisible(mode === 'carrier');
+    signalPulses.setAppearance(flowView, particleSizeScale);
   }
 
   function setElectronChargeColorEnabled(enabled) {
@@ -1266,7 +1269,7 @@ export function createEditorScene(container) {
     const wireResult = electronFlow.setParticleSizeScale(value);
     if (!wireResult) return false;
     componentFlow.setParticleSizeScale(value);
-    signalPulses.setSizeScale(value);
+    signalPulses.setAppearance(flowView, value);
     electronMicroscope.setParticleSizeScale(value);
     particleSizeScale = value;
     for (const group of componentObjects.values()) group.userData.capacitorCharge?.setSize(value);
@@ -1277,7 +1280,9 @@ export function createEditorScene(container) {
     const plateCharge = flowEnabled ? inspectedGroup?.userData.capacitorCharge : null;
     return { ...electronFlow.summary(), componentFlow: componentFlow.summary(),
       capacitorSurfaceMarkers: plateCharge?.settledCount ?? 0,
-      capacitorNegativePlate: plateCharge?.negativePlate ?? '' };
+      capacitorNegativePlate: plateCharge?.negativePlate ?? '',
+      connectedMarkerCount: flowEnabled ? carrierNetwork.markerCount : 0,
+      terminalHandoffs: carrierNetwork.terminalHandoffs };
   }
 
   function advanceElectronFlow(modelSeconds, stepAnalysis = analysis) {
@@ -1293,6 +1298,7 @@ export function createEditorScene(container) {
   function resetElectronFlow() {
     electronFlow.resetMotion();
     componentFlow.resetMotion();
+    carrierNetwork.reset();
   }
 
   /** Put the enlarged finite sample above a straight stretch of its conductor. */
@@ -1415,6 +1421,7 @@ export function createEditorScene(container) {
       id,
       points: wire.points,
       from: wire.source.from,
+      to: wire.source.to,
       capacitors: [...new Map([wire.source.from, wire.source.to]
         .map((pin) => componentLookup.get(pin.componentId))
         .filter((component) => component?.type === 'capacitor')
@@ -1678,8 +1685,10 @@ export function createEditorScene(container) {
     }
     electronFlow.flush();
     componentFlow.flush();
-    signalPulses.render(flowEnabled && flowView === 'signal', electronFlow.drawPulses,
-      componentFlow.drawPulses);
+    const wireRoutes = electronFlow.carrierRoutes();
+    carrierNetwork.update([...wireRoutes, ...componentFlow.carrierRoutes(wireRoutes)],
+      modelSeconds, { mode: flowView, signalSpeed: flowSpeed, areaMm2: wireCrossSectionMm2 });
+    signalPulses.render(flowEnabled, carrierNetwork.draw);
     const chargeColors = electronFlow.summary().chargeColor;
     for (const wireColor of chargeColors.wires) {
       const wire = wireObjects.get(wireColor.wireId);

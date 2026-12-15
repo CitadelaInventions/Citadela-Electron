@@ -734,8 +734,8 @@ function updateElectronFlowReadout() {
     readout.title = 'Pulses follow solved current paths. Estimated signal transit is expanded so motion is visible.';
     if (readout.textContent !== message) readout.textContent = message;
   } else if (count > 0 && weight > 0) {
-    const message = `${count.toLocaleString()} wire groups · physical drift`;
-    readout.title = `About ${formatElectronCount(weight)} mobile electrons per group. Displacement follows the solved current and model time.`;
+    const message = 'Continuous wire and component paths · physical drift';
+    readout.title = 'Grouped markers follow the solved current through connected terminals.';
     if (readout.textContent !== message) readout.textContent = message;
   } else {
     readout.textContent = 'Waiting for copper wires';
@@ -758,6 +758,8 @@ function updateElectronFlowReadout() {
   updateComponentFlowReadout(summary?.componentFlow);
   $('componentFlowReadout').dataset.capacitorSurfaceMarkers = String(summary?.capacitorSurfaceMarkers ?? 0);
   $('componentFlowReadout').dataset.capacitorNegativePlate = summary?.capacitorNegativePlate ?? '';
+  $('componentFlowReadout').dataset.connectedMarkerCount = String(summary?.connectedMarkerCount ?? 0);
+  $('componentFlowReadout').dataset.terminalHandoffs = String(summary?.terminalHandoffs ?? 0);
   updateElectronChargeReadout(summary?.chargeColor);
 }
 
@@ -792,11 +794,11 @@ function updateComponentFlowReadout(componentFlow) {
     : visualSettings.flowView === 'signal'
       ? `${Number(componentFlow?.activePaths) || 0} active component paths`
     : resistorFocus?.componentId && enabled
-      ? `${resistorFocus.componentId} · ${resistorFocus.markerCount} enlarged groups on spiral`
+      ? `${resistorFocus.componentId} · enlarged groups on the spiral`
     : selected && count > 0
-      ? `${selected.componentId} · ${selected.markerCount.toLocaleString()} inside · ${selected.activePaths} moving ${selected.activePaths === 1 ? 'path' : 'paths'}`
+      ? `${selected.componentId} · ${selected.activePaths} moving ${selected.activePaths === 1 ? 'path' : 'paths'}`
       : count > 0
-        ? `${count.toLocaleString()} inside parts`
+        ? `${Number(componentFlow?.activePaths) || 0} active component paths`
         : 'Waiting for component paths';
   readout.title = `Grouped markers follow ${Number(componentFlow?.activePaths) || 0} active modeled paths inside components.`;
   if (readout.textContent !== message) readout.textContent = message;

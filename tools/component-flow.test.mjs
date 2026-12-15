@@ -4,6 +4,7 @@ import { COMPONENT_LIST, createComponent } from '../src/componentCatalog.js';
 import { componentBehavior, componentBehaviorReadings } from '../src/componentBehavior.js';
 import { createComponentEffect } from '../src/componentEffect.js';
 import { createCapacitorChargePresentation } from '../src/capacitorCharge.js';
+import { createCarrierNetwork } from '../src/carrierNetwork.js';
 import { createComponentFlowOverlay, RESISTOR_FOCUS_MARKERS,
   RESISTOR_FOCUS_POINT_SIZE, INTERIOR_POINT_SCALE } from '../src/componentFlow.js';
 import { analyzeCircuit, createDefaultCircuit } from '../src/circuitModel.js';
@@ -30,6 +31,43 @@ const document = createDefaultCircuit();
 const analysis = analyzeCircuit(document);
 assert.equal(analysis.componentPaths.R1[0].fromPin, 'a');
 assert.equal(analysis.componentPaths.R1[0].toPin, 'b');
+const network = createCarrierNetwork();
+const route = (id, from, to, startX, inside = false) => ({
+  id, from, to, inside, currentA: 1, length: 1,
+  sample: (distance, emit) => emit(startX + distance, 0, 0, [0.4, 0.8, 1], inside ? distance : 0),
+});
+const routes = [
+  route('input-wire', 'source', 'terminal-a', 0),
+  route('inside', 'terminal-a', 'terminal-b', 1, true),
+  route('output-wire', 'terminal-b', 'return', 2),
+];
+const signalSettings = { mode: 'signal', signalSpeed: 1, areaMm2: 1 };
+const findLeadingCarrier = (id) => {
+  const positions = [];
+  network.draw((x, _y, _z, _tint, _brightness, scale, carrierId) => {
+    if (carrierId === id) positions.push({ x, scale });
+  });
+  return positions[0];
+};
+network.update(routes, 0, signalSettings);
+assert.deepEqual(findLeadingCarrier(0), { x: 0.5, scale: 1 });
+network.update(routes, 0.75, signalSettings);
+assert.deepEqual(findLeadingCarrier(0), { x: 1.25, scale: 1.1625 });
+network.update(routes, 1.75, signalSettings);
+assert.deepEqual(findLeadingCarrier(0), { x: 2.25, scale: 1 });
+assert.ok(network.terminalHandoffs >= 2);
+const openGap = [routes[0], routes[2]];
+network.reset();
+network.update(openGap, 0, signalSettings);
+network.update(openGap, 0.75, signalSettings);
+assert.equal(findLeadingCarrier(0), undefined, 'A terminated route must not jump to the opposite contact');
+
+network.reset();
+const carrierSettings = { mode: 'carrier', signalSpeed: 1, areaMm2: 1 };
+network.update(routes, 0, carrierSettings);
+network.update(routes, 3, carrierSettings);
+assert.ok(network.terminalHandoffs > 0, 'Electron drift transfers a moving group in the reverse direction');
+
 const scene = new THREE.Scene();
 const live = createComponentFlowOverlay(scene);
 live.setDocument(document);
@@ -230,7 +268,8 @@ for (const [type, fromPin, toPin] of [['pmos', 's', 'd'], ['pnp', 'e', 'c']]) {
 }
 const bodyDiode = overlayFor(createComponent('nmos', 0, 0, 'body'),
   { fromPin: 's', toPin: 'd', currentA: 0.1 }, { mode: 'off' });
-assert.deepEqual(bodyDiode.summary().components[0].paths.map(({ kind }) => kind), ['body-diode', 'body-diode']);
+assert.deepEqual(bodyDiode.summary().components[0].paths.map(({ kind }) => kind),
+  ['body-diode', 'body-diode', 'semiconductor-junction']);
 bodyDiode.dispose();
 
 console.log('Component interior flow checks passed: resistor spiral magnification, signed motion, charging colors, plate gap, contacts, sources, gate, reverse paths, and drag.');

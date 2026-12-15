@@ -95,7 +95,8 @@ const scatteringGLSL = `
 `;
 
 /** Place rendered carriers along GPU-evaluated free flights around their solved drift. */
-export function attachElectronScattering(material, clock, amplitude, { bounds, trails = false } = {}) {
+export function attachElectronScattering(material, clock, amplitude,
+  { bounds, trails = false, stableIds = false } = {}) {
   const travel = new THREE.Vector3(...amplitude);
   const limits = new THREE.Vector3(...(bounds ?? [0, 0, 0]));
   material.onBeforeCompile = (shader) => {
@@ -103,12 +104,15 @@ export function attachElectronScattering(material, clock, amplitude, { bounds, t
     shader.uniforms.carrierAmplitude = { value: travel };
     shader.uniforms.carrierBounds = { value: limits };
     shader.uniforms.carrierSchedules = { value: scheduleTexture };
-    const attrs = trails ? 'attribute float carrierId; attribute float carrierHistory;' : '';
-    const sample = trails ? 'uint(carrierId), int(carrierHistory)' : 'uint(gl_VertexID), 0';
+    const attrs = [trails || stableIds ? 'attribute float carrierId;' : '',
+      trails ? 'attribute float carrierHistory;' : ''].join(' ');
+    const seed = trails || stableIds ? 'uint(carrierId)' : 'uint(gl_VertexID)';
+    const sample = `${seed}, ${trails ? 'int(carrierHistory)' : '0'}`;
     shader.vertexShader = `${attrs}\n${scatteringGLSL}\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>', `vec3 transformed = carrierPosition(position, ${sample});`,
     );
   };
-  material.customProgramCacheKey = () => trails ? 'carrier-flight-history' : 'carrier-flight';
+  material.customProgramCacheKey = () => trails ? 'carrier-flight-history'
+    : stableIds ? 'carrier-flight-stable-ids' : 'carrier-flight';
   return travel;
 }
