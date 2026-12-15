@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createComponent } from '../src/componentCatalog.js';
+import { COMPONENT_LIST, createComponent } from '../src/componentCatalog.js';
+import { componentBehavior, componentBehaviorReadings } from '../src/componentBehavior.js';
+import { createComponentEffect } from '../src/componentEffect.js';
 import { createComponentFlowOverlay, RESISTOR_FOCUS_MARKERS,
-  RESISTOR_FOCUS_POINT_SIZE } from '../src/componentFlow.js';
+  RESISTOR_FOCUS_POINT_SIZE, INTERIOR_POINT_SCALE } from '../src/componentFlow.js';
 import { analyzeCircuit, createDefaultCircuit } from '../src/circuitModel.js';
 
 function overlayFor(component, branch, readout = {}) {
@@ -44,6 +46,9 @@ assert.equal(live.summary().components.find((component) =>
   component.componentId === 'R1').paths[0].kind, 'resistive-spiral');
 assert.equal(live.focusPoints.material.size, RESISTOR_FOCUS_POINT_SIZE);
 assert.ok(live.focusPoints.material.size > live.points.material.size * 3);
+const fullSizes = live.points.geometry.attributes.pointSizeScale.array;
+assert.ok(Math.min(...fullSizes) < 1.05, 'Lead particles should match the base wire diameter');
+assert.ok(Math.max(...fullSizes) >= Math.fround(INTERIOR_POINT_SCALE));
 const normalInteriorSize = live.points.material.size;
 const originalCurrent = live.summary().components.find((component) =>
   component.componentId === 'R1').paths[0].currentA;
@@ -167,5 +172,30 @@ for (const type of ['lamp', 'fuse']) {
     `${type} path started at the wrong terminal`);
   flow.dispose();
 }
+
+// Exercise the presentation registry against the actual catalog and solver.
+for (const definition of COMPONENT_LIST) {
+  const component = createComponent(definition.type, 0, 0, 'part');
+  const solved = analyzeCircuit({ components: [component], wires: [] });
+  const readout = solved.componentReadouts.part;
+  assert.ok(readout, definition.type);
+  assert.ok(componentBehavior(definition.type).explanation.length > 20);
+  assert.ok(componentBehaviorReadings(component, readout).some(Boolean));
+  const effect = createComponentEffect(component);
+  effect.update(readout, solved, 1);
+  assert.ok(effect.group.children.length > 0, definition.type);
+  effect.dispose();
+}
+
+for (const [type, fromPin, toPin] of [['pmos', 's', 'd'], ['pnp', 'e', 'c']]) {
+  const flow = overlayFor(createComponent(type, 0, 0, type), { fromPin, toPin, currentA: 0.02 });
+  assert.deepEqual(flow.summary().components[0].paths.map(({ kind }) => kind),
+    ['junction-side', 'hole-channel', 'junction-side']);
+  flow.dispose();
+}
+const bodyDiode = overlayFor(createComponent('nmos', 0, 0, 'body'),
+  { fromPin: 's', toPin: 'd', currentA: 0.1 }, { mode: 'off' });
+assert.deepEqual(bodyDiode.summary().components[0].paths.map(({ kind }) => kind), ['body-diode', 'body-diode']);
+bodyDiode.dispose();
 
 console.log('Component interior flow checks passed: resistor spiral magnification, signed motion, charging colors, plate gap, contacts, sources, gate, reverse paths, and drag.');

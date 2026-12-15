@@ -106,7 +106,12 @@
             <div class="stage-label preview-only"><span class="stage-label-dot"></span><span id="stageModeLabel">3D PHYSICS PREVIEW</span></div>
             <div class="stage-label schematic-only"><span class="stage-label-dot"></span> 2D SCHEMATIC</div>
             <div class="stage-label pcb-only"><span class="stage-label-dot"></span> PCB LAYOUT</div>
-            <div class="stage-corner preview-only"><span class="corner-line"></span><strong>See inside</strong><span>Select a resistor to magnify its spiral.</span></div>
+            <div class="stage-corner preview-only"><span class="corner-line"></span><strong>See inside</strong><span>Double-click a part to inspect it.</span></div>
+            <section id="componentBehaviorPanel" class="component-behavior-panel" aria-label="Component behavior" hidden>
+              <strong id="componentBehaviorName"></strong>
+              <p id="componentBehaviorDescription"></p>
+              <p id="componentBehaviorReadings"></p>
+            </section>
             <div class="stage-corner schematic-only"><span class="corner-line"></span><strong>Build your circuit</strong><span>Click two terminals to wire them.</span></div>
             <section id="electronMicroscopePanel" class="electron-microscope-panel preview-only" aria-label="Magnified electron sample" hidden><div class="electron-microscope-heading"><strong>Electron microscope</strong><button id="closeElectronMicroscope" type="button" aria-label="Close electron microscope">×</button></div><p id="electronMicroscopeCount">2 nm copper sample</p><small id="electronScatteringDetail"></small><p id="electronMicroscopeChargeState" class="charge-microscope-state" hidden></p><p id="electronFlowLensCount" class="flow-lens-count" hidden></p><small id="electronFlowLensDetail" hidden></small></section>
             <div class="stage-help" id="hintText">Drag parts to move · click pins to connect</div>

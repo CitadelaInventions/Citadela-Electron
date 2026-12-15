@@ -55,6 +55,29 @@ try {
   const firstOffset = await activePulses.first().getAttribute('stroke-dashoffset');
   await page.waitForFunction((before) =>
     document.querySelector('.schematic-signal-pulse.is-active')?.getAttribute('stroke-dashoffset') !== before, firstOffset);
+  const resistorPoint = await page.locator('.schematic-hit-body[data-component-id="R1"]')
+    .evaluate((body) => {
+      const bounds = body.getBBox();
+      const ctm = body.getScreenCTM();
+      for (const y of [0.35, 0.65, 0.20, 0.80]) {
+        for (const x of [0.50, 0.25, 0.75]) {
+          const point = new DOMPoint(bounds.x + bounds.width * x, bounds.y + bounds.height * y)
+            .matrixTransform(ctm);
+          if (document.elementFromPoint(point.x, point.y)?.closest('[data-hit-kind]') === body) {
+            return { x: point.x, y: point.y };
+          }
+        }
+      }
+      return null;
+    });
+  assert.ok(resistorPoint, 'The resistor body must be selectable between its terminals');
+  await page.mouse.dblclick(resistorPoint.x, resistorPoint.y);
+  await page.locator('#componentBehaviorPanel').waitFor();
+  assert.equal(await page.locator('#componentBehaviorPanel').getAttribute('data-effect'), 'heat');
+  assert.match(await page.locator('#componentBehaviorDescription').textContent(), /resistive film/);
+  assert.match(await page.locator('#componentBehaviorReadings').textContent(), /Drop.*Current.*Power/);
+  assert.ok(Number(await interior.getAttribute('data-marker-size')) >
+    2 * Number(await page.locator('#electronFlowReadout').getAttribute('data-marker-size')));
   const inspectElectrons = page.locator('#inspectElectrons');
   assert.equal(await inspectElectrons.isVisible(), true);
   await inspectElectrons.click();
@@ -97,6 +120,8 @@ try {
   await page.locator('#exampleCircuit').selectOption('capacitor');
   await page.waitForFunction(() =>
     Number(document.querySelector('#componentFlowReadout')?.dataset.capacitorPlatePaths) === 2);
+  assert.equal(await page.locator('#componentBehaviorPanel').getAttribute('data-effect'), 'electric');
+  assert.match(await page.locator('#componentBehaviorReadings').textContent(), /Plate voltage.*Plate charge.*Stored/);
 
   await page.locator('#schematicTab').click();
   const picker = page.locator('#mosfetPicker');

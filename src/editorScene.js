@@ -12,6 +12,7 @@ import { BAND_HEX, resistorBands } from './resistorBands.js';
 import { createElectronMicroscopeSample } from './electronMicroscope.js';
 import { createElectronFlowOverlay } from './electronFlow.js';
 import { createComponentFlowOverlay } from './componentFlow.js';
+import { createComponentEffect } from './componentEffect.js';
 import { createSignalPulseOverlay } from './signalPulseOverlay.js';
 import { scatteringTime } from './electronScattering.js';
 import { signalPreviewSpeed } from './signalFlow.js';
@@ -300,6 +301,8 @@ function modelFor(component) {
   let rgbMaterials = null;
   let logicMaterials = null;
   let servoHorn = null;
+  let relayArm = null;
+  let fuseLink = null;
 
   if (type === 'vsource' || type === 'isource' || type === 'acsource') {
     glassCase(group, 0.88, 1.08, 0.70, 0.47, 0x8dc5e8);
@@ -347,8 +350,9 @@ function modelFor(component) {
       });
     }
     if (type === 'potentiometer') {
-      box(group, 0.24, 0.27, 0.18, 0, 0.27, 0.57, cyan);
-      cylinder(group, 0.09, 0.16, 0, 0.47, 0.57, metal, 'y');
+      const wiperX = 0.8 * ((component.params?.position ?? 0.5) - 0.5);
+      box(group, 0.24, 0.27, 0.18, wiperX, 0.27, 0.57, cyan);
+      cylinder(group, 0.09, 0.16, wiperX, 0.47, 0.57, metal, 'y');
     }
   } else if (type === 'capacitor') {
     glassCase(group, 1.18, 0.95, 0.70, 0.46, 0x8ecfe9);
@@ -532,8 +536,9 @@ function modelFor(component) {
       makeMaterial(0xb8d6e4, { opacity: 0.16, metalness: 0.1 }), 'x');
     activityMaterial = makeMaterial(0xf9b47a, { emissive: 0xec7b42,
       emissiveIntensity: 0.16, metalness: 0.72 });
-    tube(group, [[-0.42, 0, 0.67], [-0.14, 0.04, 0.67],
-      [0.14, -0.04, 0.67], [0.42, 0, 0.67]], 0.027, activityMaterial);
+    tube(group, [[-0.42, 0, 0.67], [-0.14, 0.04, 0.67]], 0.027, activityMaterial);
+    tube(group, [[0.14, -0.04, 0.67], [0.42, 0, 0.67]], 0.027, activityMaterial);
+    fuseLink = tube(group, [[-0.14, 0.04, 0.67], [0.14, -0.04, 0.67]], 0.027, activityMaterial);
   } else if (type === 'relay') {
     glassCase(group, 1.20, 1.10, 0.68, 0.48, 0xa7d2eb);
     for (const y of [-0.26, -0.09, 0.08]) {
@@ -544,8 +549,11 @@ function modelFor(component) {
     }
     activityMaterial = makeMaterial(0x75dcef, { emissive: 0x4ac9e8,
       emissiveIntensity: 0.12, opacity: 0.54 });
-    box(group, 0.46, 0.07, 0.13, 0.31, 0.12, 0.66, activityMaterial);
-    bead(group, 0.33, -0.29, 0.60, 0.08, metal);
+    relayArm = new THREE.Group();
+    relayArm.position.set(0.35, 0.23, 0.67);
+    group.add(relayArm);
+    box(relayArm, 0.07, 0.46, 0.11, 0, -0.23, 0, activityMaterial);
+    bead(group, 0.35, -0.23, 0.66, 0.08, metal);
   } else if (type === 'buzzer') {
     glassCase(group, 0.94, 0.94, 0.72, 0.48, 0xc8aedf);
     cylinder(group, 0.34, 0.17, 0, 0, 0.56,
@@ -809,6 +817,9 @@ function modelFor(component) {
   group.userData.rgbMaterials = rgbMaterials;
   group.userData.logicMaterials = logicMaterials;
   group.userData.servoHorn = servoHorn;
+  group.userData.relayArm = relayArm;
+  group.userData.fuseLink = fuseLink;
+  group.userData.component = component;
   group.userData.conceptualModel = conceptualModel;
   group.userData.realisticModel = realisticModel;
   function modelPickables(model) {
@@ -1018,6 +1029,8 @@ export function createEditorScene(container) {
   let circuitDocument = { components: [], wires: [] };
   let selection = null;
   let resistorFocusId = null;
+  let inspectedGroup = null;
+  let componentEffect = null;
   let hover = null;
   let analysis = null;
   let thermalState = null;
@@ -1079,14 +1092,24 @@ export function createEditorScene(container) {
   }
 
   function applySelection() {
+    const nextGroup = selection?.kind === 'component'
+      ? componentObjects.get(selection.componentId) ?? null : null;
+    const inspectionChanged = nextGroup !== inspectedGroup;
+    if (inspectionChanged) {
+      componentEffect?.dispose();
+      inspectedGroup = nextGroup;
+      componentEffect = nextGroup ? createComponentEffect(nextGroup.userData.component) : null;
+      if (componentEffect) nextGroup.add(componentEffect.group);
+      componentFlow.setFocusComponent(nextGroup?.userData.component.id ?? null);
+    }
     const nextResistorFocus = selection?.kind === 'component' &&
       componentObjects.get(selection.componentId)?.userData.type === 'resistor'
       ? selection.componentId : null;
     if (nextResistorFocus !== resistorFocusId) {
       resistorFocusId = nextResistorFocus;
       componentFlow.setFocusResistor(resistorFocusId);
-      syncComponentModels();
     }
+    if (inspectionChanged) syncComponentModels();
     componentObjects.forEach((group, id) => {
       group.userData.selectionRing.visible = selection?.kind === 'component' &&
         selection.componentId === id || selection?.kind === 'pin' &&
@@ -1174,7 +1197,7 @@ export function createEditorScene(container) {
   function syncComponentModels() {
     bodyPickables.length = 0;
     for (const [id, group] of componentObjects) {
-      const cutaway = !realisticComponentsEnabled || id === resistorFocusId;
+      const cutaway = !realisticComponentsEnabled || group === inspectedGroup;
       group.userData.conceptualModel.visible = cutaway;
       group.userData.realisticModel.visible = !cutaway;
       bodyPickables.push(...(cutaway ?
@@ -1335,6 +1358,10 @@ export function createEditorScene(container) {
       resetView();
     }
     magneticField.setDocument(circuitDocument);
+    componentEffect?.dispose();
+    componentEffect = null;
+    inspectedGroup = null;
+    componentFlow.setFocusComponent(null);
     disposeContents(dynamic);
     componentObjects.clear();
     wireObjects.clear();
@@ -1458,6 +1485,8 @@ export function createEditorScene(container) {
     }
     for (const [id, group] of componentObjects) {
       const readout = analysis.componentReadouts?.[id];
+      if (group.userData.relayArm) group.userData.relayArm.rotation.z = readout?.closed ? 0 : 0.64;
+      if (group.userData.fuseLink) group.userData.fuseLink.visible = readout?.closed !== false;
       const power = Math.abs(Number(readout?.power) || 0);
       const warmth = Math.min(1, Math.sqrt(power / 5));
       if (group.userData.heatMaterial) {
@@ -1585,9 +1614,9 @@ export function createEditorScene(container) {
     const component = (circuitDocument.components ?? []).find((part) => part.id === componentId);
     if (!component) return false;
     controls.target.set(Number(component.x) || 0, Number(component.y) || 0, 0.48);
-    camera.position.set(controls.target.x + (component.type === 'resistor' ? 0.58 : 0.9),
-      controls.target.y - (component.type === 'resistor' ? 0.42 : 0.55),
-      component.type === 'resistor' ? 3.5 : 4.3);
+    const uno = component.type === 'arduino_uno';
+    camera.position.set(controls.target.x + 0.58, controls.target.y - 0.42,
+      uno ? Math.max(12, 12 / camera.aspect) : Math.max(3.5, 3.5 / camera.aspect));
     camera.lookAt(controls.target);
     controls.update();
     return true;
@@ -1619,6 +1648,10 @@ export function createEditorScene(container) {
 
   function render(modelSeconds = 0) {
     scatteringClock.value = scatteringTime(modelSeconds);
+    if (componentEffect) {
+      const id = inspectedGroup.userData.component.id;
+      componentEffect.update(analysis?.componentReadouts?.[id], analysis, modelSeconds);
+    }
     electronFlow.flush();
     componentFlow.flush();
     signalPulses.render(flowEnabled && flowView === 'signal', electronFlow.drawPulses,
@@ -1652,6 +1685,7 @@ export function createEditorScene(container) {
     componentFlow.dispose();
     signalPulses.dispose();
     electronMicroscope.dispose();
+    componentEffect?.dispose();
     scene.remove(electronMicroscope.group);
     disposeContents(dynamic);
     disposeContents(board);

@@ -3,6 +3,7 @@ import { getComponentDefinition } from './componentCatalog.js';
 import { electronDriftMetersPerSecond } from './electronPhysics.js';
 import { DEFAULT_METERS_PER_UNIT } from './timePhysics.js';
 import { attachElectronScattering } from './electronScattering.js';
+import { usePointSizeAttribute } from './pointSize.js';
 import { advancePulseOffset, forEachPulse, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
 import { DEFAULT_PARTICLE_SIZE_SCALE, opacityForParticleSize,
   validParticleSizeScale } from './particleSize.js';
@@ -15,6 +16,8 @@ export const COMPONENT_FLOW_MARKERS_PER_UNIT = 280;
 export const RESISTOR_FOCUS_MARKERS = 30;
 export const RESISTOR_FOCUS_POINT_SIZE = 0.095;
 const COMPONENT_POINT_SIZE = 0.026;
+export const INTERIOR_POINT_SCALE = 2.8;
+const INTERIOR_PULSE_SCALE = 1.65;
 const MIN_MARKERS_PER_PATH = 8;
 const PIN_Z = 0.55;
 const EPSILON = 1e-9;
@@ -22,6 +25,7 @@ const NEUTRAL = [0.42, 0.96, 1];
 const POSITIVE = [1, 0.64, 0.20];
 const NEGATIVE = [0.82, 0.46, 1];
 const DISCHARGING = [0.30, 0.72, 1];
+const HOLES = [1, 0.48, 0.2];
 
 const SOURCE_TERMINALS = new Set([
   'vsource', 'acsource', 'battery', 'isource', 'logic_input', 'clock', 'ground',
@@ -181,9 +185,20 @@ function branchPieces(component, branch, readout) {
           'gate-to', 'insulated-gate', toPin, toPin),
       ];
     }
-    return [add([from, point(0.38, from.y * 0.52, 0.65),
-      point(0.38, 0, 0.65), point(0.38, to.y * 0.52, 0.65), to],
-    'channel', 'transistor-channel')];
+    const bodyDiode = fromPin !== (type === 'nmos' ? 'd' : 's');
+    if (bodyDiode) return [
+      add([from, point(0.52, from.y * 0.53, 0.76), point(0.52, Math.sign(from.y) * 0.10, 0.76)],
+        'body-from', 'body-diode', fromPin, fromPin),
+      add([point(0.52, Math.sign(to.y) * 0.10, 0.76), point(0.52, to.y * 0.53, 0.76), to],
+        'body-to', 'body-diode', toPin, toPin),
+    ];
+    const channel = [from, point(0.29, from.y * 0.45, 0.77),
+      point(0.29, to.y * 0.45, 0.77), to];
+    return type === 'pmos' ? [
+      add(channel.slice(0, 2), 'metal-from', 'junction-side', fromPin, fromPin),
+      add(channel.slice(1, 3), 'hole-channel', 'hole-channel'),
+      add(channel.slice(2), 'metal-to', 'junction-side', toPin, toPin),
+    ] : [add(channel, 'channel', 'transistor-channel')];
   }
 
   if (type === 'npn' || type === 'pnp') {
@@ -202,10 +217,10 @@ function branchPieces(component, branch, readout) {
       // Hole transport dominates a PNP's active region. Show electron drift
       // in its metal leads without claiming a through-body electron route.
       return [
-        add([from, point(0.38, from.y * 0.55, 0.64)],
-          'lead-from', 'junction-side', fromPin, fromPin),
-        add([point(0.38, to.y * 0.55, 0.64), to],
-          'lead-to', 'junction-side', toPin, toPin),
+        add([from, point(0.29, from.y * 0.48, 0.72)], 'lead-from', 'junction-side', fromPin, fromPin),
+        add([point(0.29, from.y * 0.48, 0.72), point(0.29, to.y * 0.48, 0.72)],
+          'hole-channel', 'hole-channel'),
+        add([point(0.29, to.y * 0.48, 0.72), to], 'lead-to', 'junction-side', toPin, toPin),
       ];
     }
     return [add([from, point(0.38, from.y * 0.55, 0.64),
@@ -230,6 +245,16 @@ function branchPieces(component, branch, readout) {
     ];
   }
 
+  if (type === 'bridge_rectifier') {
+    const row = (fromPin.startsWith('ac') ? from.y : to.y) > 0 ? 0.20 : -0.20;
+    const x = toPin === 'p' ? 0.24 : -0.24;
+    const offset = Math.sign(to.x - from.x) * 0.08;
+    return [
+      add([from, point(x - offset, row, 0.79)], 'bridge-in', 'junction-side', fromPin, fromPin),
+      add([point(x + offset, row, 0.79), to], 'bridge-out', 'junction-side', toPin, toPin),
+    ];
+  }
+
   if (type === 'inductor') return [add(reverseIfNeeded(coilPath(component), fromPin, 'a'),
     'winding', 'winding')];
   if (type === 'dc_motor') return [add(reverseIfNeeded(motorPath(component), fromPin, 'a'),
@@ -241,9 +266,10 @@ function branchPieces(component, branch, readout) {
   if (type === 'relay') return [add([from, point(0.35, from.y * 0.65, 0.63),
     point(0.35, to.y * 0.65, 0.63), to], 'contact', 'closed-contact')];
   if (type === 'potentiometer') {
-    const fromBody = fromPin === 'w' ? point(0, 0, 0.67) :
+    const wiperX = 0.8 * (Math.max(0, Math.min(1, Number(component.params?.position) || 0)) - 0.5);
+    const fromBody = fromPin === 'w' ? point(wiperX, 0, 0.67) :
       point(from.x * 0.65, 0, 0.67);
-    const toBody = toPin === 'w' ? point(0, 0, 0.67) :
+    const toBody = toPin === 'w' ? point(wiperX, 0, 0.67) :
       point(to.x * 0.65, 0, 0.67);
     return [add([from, fromBody, point((fromBody.x + toBody.x) / 2, 0, 0.67),
       toBody, to], 'strip', 'resistive-strip')];
@@ -260,8 +286,9 @@ function branchPieces(component, branch, readout) {
       point(0.42, 0, 0.67), pinPosition(component, 'b')];
     return [add(reverseIfNeeded(filament, fromPin, 'a'), 'filament', 'filament')];
   }
-  if ((type === 'arduino_uno' || type === 'arduino_nano') && fromPin === 'a0'
-    || type === 'servo' && fromPin === 'signal') {
+  if ((type === 'arduino_uno' || type === 'arduino_nano') &&
+      [fromPin, toPin].some((pin) => /^a\d$/.test(pin)) ||
+      type === 'servo' && fromPin === 'signal') {
     // Analog/signal input impedance is a lumped model, not a known PCB trace.
     return [
       add([from, point(from.x * 0.55, from.y * 0.55, 0.64)],
@@ -270,6 +297,16 @@ function branchPieces(component, branch, readout) {
         'input-to', 'terminal-stub', toPin, toPin),
     ];
   }
+  if (type === 'servo') return [add([from, point(-0.43, 0.25, 0.62),
+    point(-0.22, 0.16, 0.66), point(0.02, -0.02, 0.69),
+    point(-0.22, -0.16, 0.66), point(-0.43, -0.25, 0.62), to],
+  'driver', 'motor-winding')];
+  if (type === 'voltmeter') return [
+    add([from, point(-0.24, 0, 0.68)], 'sense-a', 'terminal-stub', fromPin, fromPin),
+    add([point(0.24, 0, 0.68), to], 'sense-b', 'terminal-stub', toPin, toPin),
+  ];
+  if (type === 'ammeter') return [add([from, point(-0.30, -0.19, 0.72),
+    point(0.30, -0.19, 0.72), to], 'shunt', 'resistive-strip')];
   if (CONTACTS.has(type)) return [add([from, point(from.x * 0.55, 0, 0.56),
     point(to.x * 0.55, 0, 0.56), to], 'contact', 'closed-contact')];
   if (type === 'resistor') {
@@ -322,6 +359,13 @@ function segmentAt(route, distance) {
     else low = mid + 1;
   }
   return segments[low];
+}
+
+function interiorFraction(path, arc) {
+  const lead = Math.min(path.leadIn ? arc : Infinity,
+    path.leadOut ? path.route.length - arc : Infinity);
+  const t = Math.min(1, Math.max(0, lead / 0.24));
+  return t * t * (3 - 2 * t);
 }
 
 function allocations(paths) {
@@ -382,6 +426,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
     sizeAttenuation: true, blending: THREE.AdditiveBlending,
   });
   attachElectronScattering(material, scatteringClock, [0.008, 0.008, 0.008]);
+  usePointSizeAttribute(material);
   const points = new THREE.Points(geometry, material);
   points.name = 'Grouped component interior carrier markers';
   points.renderOrder = 19;
@@ -425,6 +470,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
   let pathsByComponent = new Map();
   let positions = new Float32Array(0);
   let colors = new Float32Array(0);
+  let sizes = new Float32Array(0);
   let radialOffsets = new Float32Array(0);
   let enabled = true;
   let boardDriftVisible = true;
@@ -435,6 +481,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
   let colorsDirty = false;
   let absoluteCarrierTravelMeters = 0;
   let focusResistorId = null;
+  let focusComponentId = null;
   let focusDirty = false;
   const capacitorState = new Map();
 
@@ -525,6 +572,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
           const prior = old.get(id);
           next.push({ id, componentId: component.id, componentType: component.type,
             kind: 'terminal-stub', localPoints, route, pinId: pin.id,
+            leadIn: true, leadOut: false,
             voltageFrom: pin.id, voltageTo: pin.id,
             currentA: 0, start: 0, count: 0,
             offsetMeters: prior?.offsetMeters ?? 0, pulseOffset: prior?.pulseOffset ?? 0 });
@@ -543,6 +591,8 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
           next.push({ id, componentId: component.id, componentType: component.type,
             kind: piece.kind, localPoints: piece.points, route, branchIndex,
             fromPin: branch.fromPin, toPin: branch.toPin,
+            leadIn: piece.points[0].z === PIN_Z,
+            leadOut: piece.points.at(-1).z === PIN_Z,
             voltageFrom: piece.voltageFrom, voltageTo: piece.voltageTo,
             currentA: 0, start: 0, count: 0,
             offsetMeters: prior?.offsetMeters ?? 0, pulseOffset: prior?.pulseOffset ?? 0 });
@@ -570,6 +620,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
     });
     positions = new Float32Array(count * 3);
     colors = new Float32Array(count * 3);
+    sizes = new Float32Array(count);
     radialOffsets = new Float32Array(count * 2);
     for (let i = 0; i < count; i += 1) {
       const angle = i * 2.399963229728653;
@@ -580,6 +631,8 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3)
       .setUsage(THREE.DynamicDrawUsage));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3)
+      .setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('pointSizeScale', new THREE.BufferAttribute(sizes, 1)
       .setUsage(THREE.DynamicDrawUsage));
     geometry.setDrawRange(0, count);
     points.visible = enabled && boardDriftVisible && count > 0;
@@ -623,9 +676,13 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
         positions[marker * 3 + 1] = segment.a.y + segment.tangent[1] * along +
           segment.normal[1] * xy;
         positions[marker * 3 + 2] = segment.a.z + segment.tangent[2] * along + z;
+        const emphasized = path.componentId === focusComponentId ? 1.25 : 1;
+        const interiorSize = i % 11 === 0 ? INTERIOR_POINT_SCALE * emphasized : 1.55;
+        sizes[marker] = 1 + (interiorSize - 1) * interiorFraction(path, arc);
       }
     }
     if (positions.length) geometry.attributes.position.needsUpdate = true;
+    if (sizes.length) geometry.attributes.pointSizeScale.needsUpdate = true;
     positionsDirty = false;
   }
 
@@ -636,9 +693,10 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
         const t = markerArc(path, i) / path.route.length;
         const voltage = path.voltageFromV +
           (path.voltageToV - path.voltageFromV) * t;
-        const tint = tintForVoltage(voltage, path.chargingState, chargeColorEnabled);
-        const tagged = i % 64 < 8;
-        const brightness = (flowing ? tagged ? 1 : 0.32 : tagged ? 0.46 : 0.16) *
+        const tint = path.kind === 'hole-channel' ? HOLES :
+          tintForVoltage(voltage, path.chargingState, chargeColorEnabled);
+        const tagged = i % 11 === 0;
+        const brightness = (flowing ? tagged ? 1 : 0.24 : tagged ? 0.28 : 0.09) *
           (path.componentId === focusResistorId ? 0.16 : 1);
         const offset = (path.start + i) * 3;
         colors[offset] = tint[0] * brightness;
@@ -687,6 +745,12 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
     colorsDirty = true;
     refreshFocusGeometry();
     return Boolean(next);
+  }
+
+  function setFocusComponent(componentId) {
+    if (componentId === focusComponentId) return;
+    focusComponentId = componentId;
+    positionsDirty = true;
   }
 
   function setAnalysis(nextAnalysis) {
@@ -759,7 +823,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
       const drift = electronDriftMetersPerSecond(path.currentA, { areaMm2 }) || 0;
       path.pulseOffset = advancePulseOffset(path.pulseOffset, pulsePitch(path.route.length),
         path.currentA, signalTravel);
-      const traveled = drift * modelSeconds;
+      const traveled = drift * modelSeconds * (path.kind === 'hole-channel' ? -1 : 1);
       if (!traveled) continue;
       const lengthMeters = path.route.length * DEFAULT_METERS_PER_UNIT;
       path.offsetMeters = wrap(path.offsetMeters + traveled, lengthMeters);
@@ -815,12 +879,14 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
     for (const path of paths) {
       if (Math.abs(path.currentA) <= SIGNAL_VISIBLE_CURRENT_A ||
         path.kind === 'open-contact' || path.kind === 'insulated-gate') continue;
-      const tint = tintForVoltage(path.voltageFromV, path.chargingState, chargeColorEnabled);
+      const tint = path.kind === 'hole-channel' ? HOLES :
+        tintForVoltage(path.voltageFromV, path.chargingState, chargeColorEnabled);
       forEachPulse(path.route.length, path.pulseOffset, path.currentA, (arc, brightness) => {
         const segment = segmentAt(path.route, arc);
         const along = arc - segment.start;
         emit(segment.a.x + segment.tangent[0] * along, segment.a.y + segment.tangent[1] * along,
-          segment.a.z + segment.tangent[2] * along, tint, brightness);
+          segment.a.z + segment.tangent[2] * along, tint, brightness,
+          1 + (INTERIOR_PULSE_SCALE - 1) * interiorFraction(path, arc));
       });
     }
   }
@@ -849,7 +915,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
     const components = [...componentMap.values()];
     return {
       enabled, chargeColorEnabled, areaMm2,
-      particleSizeScale, markerSize: material.size,
+      particleSizeScale, markerSize: material.size * INTERIOR_POINT_SCALE,
       visibleMarkers: enabled ? positions.length / 3 : 0,
       activeMarkers: enabled ? components.reduce((sum, c) => sum + c.activeMarkerCount, 0) : 0,
       pathCount: paths.length,
@@ -885,7 +951,7 @@ export function createComponentFlowOverlay(scene, scatteringClock = { value: 0 }
   }
 
   return { points, focusPoints, focusGuide, setDocument, updateComponent,
-    setFocusResistor, setAnalysis, setAreaMm2, resetMotion, motionSnapshot, applyMotionSnapshot,
+    setFocusResistor, setFocusComponent, setAnalysis, setAreaMm2, resetMotion, motionSnapshot, applyMotionSnapshot,
     setBoardDriftVisible, drawPulses,
     setParticleSizeScale,
     setEnabled, setChargeColorEnabled, advance, flush, summary, dispose };

@@ -1,13 +1,16 @@
 import * as THREE from 'three';
+import { usePointSizeAttribute } from './pointSize.js';
 
 const CAPACITY = 16_384;
 
 export function createSignalPulseOverlay(scene) {
   const positions = new Float32Array(CAPACITY * 3);
   const colors = new Float32Array(CAPACITY * 3);
+  const sizes = new Float32Array(CAPACITY);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('pointSizeScale', new THREE.BufferAttribute(sizes, 1).setUsage(THREE.DynamicDrawUsage));
   const size = 32;
   const sprite = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y += 1) {
@@ -21,6 +24,7 @@ export function createSignalPulseOverlay(scene) {
   texture.needsUpdate = true;
   const material = new THREE.PointsMaterial({ size: 0.14, map: texture,
     transparent: true, depthTest: false, depthWrite: false, vertexColors: true });
+  usePointSizeAttribute(material);
   const points = new THREE.Points(geometry, material);
   points.name = 'Signal flow pulses';
   points.renderOrder = 8;
@@ -28,8 +32,9 @@ export function createSignalPulseOverlay(scene) {
   scene.add(points);
   let count = 0;
 
-  function add(x, y, z, tint, brightness) {
+  function add(x, y, z, tint, brightness, sizeScale = 1) {
     if (count === CAPACITY) return;
+    sizes[count] = sizeScale;
     const cell = count++ * 3;
     positions[cell] = x;
     positions[cell + 1] = y;
@@ -53,6 +58,7 @@ export function createSignalPulseOverlay(scene) {
       points.visible = count > 0;
       geometry.attributes.position.needsUpdate = true;
       geometry.attributes.color.needsUpdate = true;
+      geometry.attributes.pointSizeScale.needsUpdate = true;
     },
     setSizeScale(scale) { material.size = 0.14 * Math.sqrt(scale); },
     dispose() {

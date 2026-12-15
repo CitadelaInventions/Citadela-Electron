@@ -161,6 +161,12 @@ kbd { display: inline-block; padding: 0 4px; border: 1px solid var(--line-strong
 .stage[data-view="preview"].has-electron-microscope .stage-help,
 .stage[data-view="preview"].has-resistor-focus .stage-help { display: none; }
 .stage[data-view="preview"].has-resistor-focus .stage-corner.preview-only { display: none; }
+.stage.has-component-behavior .stage-corner.preview-only { display: none !important; }
+.component-behavior-panel { position: absolute; top: 16px; left: 16px; z-index: 15; width: min(300px, calc(100% - 32px)); padding: 11px 13px; border: 1px solid #91c8c9; border-radius: 7px; color: var(--text); background: rgba(248,253,252,.95); box-shadow: 0 8px 26px rgba(4,35,40,.12); pointer-events: none; }
+.component-behavior-panel[hidden] { display: none; }
+.component-behavior-panel strong { color: var(--brand-dark); font-size: 13px; }
+.component-behavior-panel p { margin: 4px 0 0; font-size: 11px; line-height: 1.4; }
+.component-behavior-panel p:last-child { padding-top: 5px; margin-top: 6px; border-top: 1px solid #cce4e4; color: #295e66; font: 10px/1.5 Consolas, monospace; }
 .electron-microscope-panel { position: absolute; right: 18px; bottom: 62px; z-index: 16; width: min(255px, calc(100% - 36px)); padding: 12px 13px; border: 1px solid #91c8c9; border-radius: 7px; background: rgba(248, 253, 252, .94); box-shadow: 0 12px 32px rgba(0,0,0,.22); color: var(--text); backdrop-filter: blur(12px); }
 .electron-microscope-panel[hidden] { display: none; }
 body.popout-preview .electron-microscope-panel { display: none !important; }

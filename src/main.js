@@ -1,4 +1,5 @@
 import { COMPONENT_LIST, createComponent, getComponentDefinition } from './componentCatalog.js';
+import { componentBehavior, componentBehaviorReadings } from './componentBehavior.js';
 import { MAX_CUSTOM_PART_TEMPLATES, normalizeCustomPartTemplate,
   normalizeCustomPartTemplates, createTemplateFromComponent,
   createComponentFromTemplate } from './customParts.js';
@@ -777,6 +778,7 @@ function updateComponentFlowReadout(componentFlow) {
   readout.dataset.selectedComponentActiveMarkers = String(enabled ? Number(selected?.activeMarkerCount) || 0 : 0);
   readout.dataset.selectedComponentActivePaths = String(enabled ? Number(selected?.activePaths) || 0 : 0);
   const resistorFocus = componentFlow?.focusedResistor;
+  updateComponentBehaviorPanel(selectedPart(), selected);
   document.querySelector('.stage').classList.toggle('has-resistor-focus',
     Boolean(enabled && resistorFocus?.componentId));
   readout.dataset.focusedResistorId = String(enabled ? resistorFocus?.componentId || '' : '');
@@ -796,6 +798,28 @@ function updateComponentFlowReadout(componentFlow) {
         : 'Waiting for component paths';
   readout.title = `Grouped markers follow ${Number(componentFlow?.activePaths) || 0} active modeled paths inside components.`;
   if (readout.textContent !== message) readout.textContent = message;
+}
+
+function updateComponentBehaviorPanel(part, flow) {
+  const panel = $('componentBehaviorPanel');
+  panel.hidden = !part || activeTab !== 'preview';
+  document.querySelector('.stage').classList.toggle('has-component-behavior', !panel.hidden);
+  if (panel.hidden) return;
+  const definition = getComponentDefinition(part.type);
+  const { effect, explanation } = componentBehavior(part.type);
+  const partName = part.name || definition.label;
+  const readings = componentBehaviorReadings(part, analysis?.componentReadouts?.[part.id], {
+    pinVoltage: (pin) => analysis?.state?.pinVoltages?.[`${part.id}:${pin}`],
+    returnCurrent: analysis?.pinCurrents?.[`${part.id}:g`],
+    chargingState: flow?.paths.find((path) => path.kind === 'capacitor-plate')?.chargingState,
+  }).join(' · ');
+  panel.dataset.effect = effect;
+  for (const [id, value] of [
+    ['componentBehaviorName', partName], ['componentBehaviorDescription', explanation],
+    ['componentBehaviorReadings', readings],
+  ]) {
+    if ($(id).textContent !== value) $(id).textContent = value;
+  }
 }
 
 function updateElectronChargeReadout(chargeColor) {
@@ -1546,8 +1570,7 @@ function inspector() {
   const buttons = document.createElement('div');
   buttons.className = 'inspector-actions';
   if (part) {
-    const inspect = action((getComponentDefinition(part.type)?.visualModel ?? part.type) === 'resistor'
-      ? 'Inspect inside' : 'Inspect in 3D', () => {
+    const inspect = action('Inspect inside', () => {
       cancelPendingAction();
       switchView('preview');
       scene.focusComponent?.(part.id);
@@ -2156,12 +2179,12 @@ function bindEditor(view, container) {
     const hit = view.hitTest(event.clientX, event.clientY);
     const part = hit?.kind === 'component'
       ? doc.components.find((item) => item.id === hit.componentId) : null;
-    if ((getComponentDefinition(part?.type)?.visualModel ?? part?.type) !== 'resistor') return;
+    if (!part) return;
     event.preventDefault();
     select({ kind: 'component', componentId: part.id });
     switchView('preview');
     scene?.focusComponent?.(part.id);
-    status(`Inspecting ${part.name || 'resistor'} inside`);
+    status(`Inspecting ${part.name || getComponentDefinition(part.type).label} inside`);
   });
   container.addEventListener('dragover', (event) => event.preventDefault());
   container.addEventListener('drop', (event) => {
