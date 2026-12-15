@@ -756,6 +756,8 @@ function updateElectronFlowReadout() {
     $('electronFlowLensDetail').textContent = `Mean drift ${formatDriftSpeed(Math.abs(lens.driftMetersPerModelSecond))}. The filament is enlarged in space. Each marker represents about ${formatElectronCount(lens.representedElectronsPerGlyph)} mobile electrons.`;
   }
   updateComponentFlowReadout(summary?.componentFlow);
+  $('componentFlowReadout').dataset.capacitorSurfaceMarkers = String(summary?.capacitorSurfaceMarkers ?? 0);
+  $('componentFlowReadout').dataset.capacitorNegativePlate = summary?.capacitorNegativePlate ?? '';
   updateElectronChargeReadout(summary?.chargeColor);
 }
 
@@ -811,6 +813,7 @@ function updateComponentBehaviorPanel(part, flow) {
   const readings = componentBehaviorReadings(part, analysis?.componentReadouts?.[part.id], {
     pinVoltage: (pin) => analysis?.state?.pinVoltages?.[`${part.id}:${pin}`],
     returnCurrent: analysis?.pinCurrents?.[`${part.id}:g`],
+    capacitorVoltage: analysis?.state?.capacitorVoltages?.[part.id],
     chargingState: flow?.paths.find((path) => path.kind === 'capacitor-plate')?.chargingState,
   }).join(' · ');
   panel.dataset.effect = effect;

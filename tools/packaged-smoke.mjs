@@ -122,6 +122,14 @@ try {
     Number(document.querySelector('#componentFlowReadout')?.dataset.capacitorPlatePaths) === 2);
   assert.equal(await page.locator('#componentBehaviorPanel').getAttribute('data-effect'), 'electric');
   assert.match(await page.locator('#componentBehaviorReadings').textContent(), /Plate voltage.*Plate charge.*Stored/);
+  await page.waitForFunction(() => {
+    const charge = document.querySelector('#componentFlowReadout')?.dataset;
+    return charge?.capacitorNegativePlate === 'b' && Number(charge.capacitorSurfaceMarkers) > 0;
+  });
+  await page.waitForFunction(() => {
+    const charge = document.querySelector('#componentFlowReadout')?.dataset;
+    return charge?.capacitorNegativePlate === 'a' && Number(charge.capacitorSurfaceMarkers) > 0;
+  });
 
   await page.locator('#schematicTab').click();
   const picker = page.locator('#mosfetPicker');

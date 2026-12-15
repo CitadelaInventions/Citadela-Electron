@@ -922,11 +922,13 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
       case 'capacitor': {
         const capacitance = finite(p.capacitance, 0.001, 1e-12, 1e4);
         const leakage = finite(p.leakageResistance, 1e9, 1e3, 1e15);
-        current = capacitance * (rate.coefficient * vab -
-          rate.history('capacitorVoltages', component.id)) + vab / leakage;
+        const capacitiveCurrent = capacitance * (rate.coefficient * vab -
+          rate.history('capacitorVoltages', component.id));
+        current = capacitiveCurrent + vab / leakage;
         state.capacitorVoltages[component.id] = vab;
         pair(component, 'a', 'b', current);
-        record(component, vab, current, vab * vab / leakage, { storedEnergy: 0.5 * capacitance * vab * vab });
+        record(component, vab, current, vab * vab / leakage,
+          { capacitance, capacitiveCurrent, storedEnergy: 0.5 * capacitance * vab * vab });
         break;
       }
       case 'inductor': {

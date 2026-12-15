@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { COMPONENT_LIST, createComponent } from '../src/componentCatalog.js';
 import { componentBehavior, componentBehaviorReadings } from '../src/componentBehavior.js';
 import { createComponentEffect } from '../src/componentEffect.js';
+import { createCapacitorChargePresentation } from '../src/capacitorCharge.js';
 import { createComponentFlowOverlay, RESISTOR_FOCUS_MARKERS,
   RESISTOR_FOCUS_POINT_SIZE, INTERIOR_POINT_SCALE } from '../src/componentFlow.js';
 import { analyzeCircuit, createDefaultCircuit } from '../src/circuitModel.js';
@@ -126,6 +127,40 @@ cap.flush();
 const afterMove = cap.points.geometry.attributes.position.array.slice(0, 3);
 assert.ok(Math.hypot(...afterMove.map((value, index) => value - beforeMove[index])) > 1);
 cap.dispose();
+
+// Surface markers represent stored charge even while DC current is zero.
+const plateCharge = createCapacitorChargePresentation();
+const [electrons, positiveSurface] = plateCharge.group.children;
+plateCharge.update(0, false);
+assert.equal(electrons.geometry.drawRange.count, 0);
+plateCharge.update(0.7, true);
+assert.equal(plateCharge.negativePlate, 'b');
+const initialPopulation = plateCharge.settledCount;
+const carrierX = (index) => electrons.geometry.attributes.position.getX(index);
+const travelingDuringCharge = carrierX(initialPopulation);
+plateCharge.update(0.71, true);
+assert.ok(carrierX(initialPopulation) < travelingDuringCharge, 'The incoming excess electron approaches the inner face');
+plateCharge.update(0.7, true);
+assert.equal(carrierX(initialPopulation), travelingDuringCharge, 'Discharge reverses the path into the lead');
+plateCharge.update(7, false);
+assert.ok(plateCharge.settledCount > initialPopulation);
+assert.equal(electrons.geometry.drawRange.count, plateCharge.settledCount);
+assert.ok(carrierX(0) > 0.135 && carrierX(0) < 0.225, 'Settled electrons stay within the plate');
+assert.ok(positiveSurface.geometry.attributes.position.getX(0) < -0.135);
+plateCharge.update(-7, false);
+assert.equal(plateCharge.negativePlate, 'a');
+assert.ok(carrierX(0) < -0.135);
+assert.ok(positiveSurface.geometry.attributes.position.getX(0) > 0.135);
+plateCharge.update(0, true);
+assert.equal(positiveSurface.geometry.drawRange.count, 0);
+assert.equal(electrons.geometry.drawRange.count, 0);
+plateCharge.setSize(2);
+assert.equal(electrons.material.size, positiveSurface.material.size);
+for (const points of plateCharge.group.children) {
+  points.geometry.dispose();
+  points.material.map.dispose();
+  points.material.dispose();
+}
 
 // Open contacts have two disconnected terminal stubs; closing creates one
 // conducting route that actually reaches the center of the component.

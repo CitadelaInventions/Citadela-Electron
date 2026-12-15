@@ -8,7 +8,7 @@ const profiles = {
   clock: ['logic', 'Repeats high and low levels at the set frequency and duty cycle.'],
   ground: ['ground', 'Defines the circuit’s 0 V reference and can carry return current.'],
   resistor: ['heat', 'Carriers drift through the resistive film. Electrical energy dissipates as heat.'],
-  capacitor: ['electric', 'Opposite charge builds up on the plates. The electric field stores energy across the insulating gap.'],
+  capacitor: ['electric', 'Blue electrons collect on the negative plate. Gold + marks show electrons missing from the opposite plate. The gap holds the electric field.'],
   inductor: ['magnetic', 'Winding current creates a magnetic field. The induced voltage opposes changes in current.'],
   potentiometer: ['wiper', 'The movable wiper taps the resistive track and divides it into two resistances.'],
   diode: ['junction', 'The junction conducts when forward biased and largely blocks reverse current.'],
@@ -132,7 +132,8 @@ function measured(label, value, unit) {
 const fixed = (label, value, unit = '') => Number.isFinite(value)
   ? `${label} ${Number(value.toFixed(1))}${unit}` : null;
 
-export function componentBehaviorReadings(part, readout, { pinVoltage, returnCurrent, chargingState } = {}) {
+export function componentBehaviorReadings(part, readout,
+  { pinVoltage, returnCurrent, capacitorVoltage, chargingState } = {}) {
   if (!readout) return ['Waiting for circuit analysis'];
   const { effect } = componentBehavior(part.type);
   const { voltage, current, power, logic, closed, mode } = readout;
@@ -144,8 +145,12 @@ export function componentBehaviorReadings(part, readout, { pinVoltage, returnCur
   const p = part.params || {};
   let reading;
   if (getComponentDefinition(part.type).electricalModel === 'capacitor' || part.type === 'capacitor') {
+    const storedVoltage = capacitorVoltage ?? voltage;
+    const capacitance = readout.capacitance;
     reading = [chargingState === 'charging' ? 'Charging' : chargingState === 'discharging'
-      ? 'Discharging' : 'Steady charge', v('Plate voltage'), measured('Plate charge', p.capacitance * voltage, 'C'), energy];
+      ? 'Discharging' : 'Steady charge', measured('Plate voltage', storedVoltage, 'V'),
+      measured('Plate charge (A)', capacitance * storedVoltage, 'C'),
+      measured('Stored', 0.5 * capacitance * storedVoltage ** 2, 'J')];
     if (part.type === 'piezo_transducer') reading.push(i('AC drive'));
   } else switch (effect) {
     case 'source': reading = [

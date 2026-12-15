@@ -13,6 +13,8 @@ import { createElectronMicroscopeSample } from './electronMicroscope.js';
 import { createElectronFlowOverlay } from './electronFlow.js';
 import { createComponentFlowOverlay } from './componentFlow.js';
 import { createComponentEffect } from './componentEffect.js';
+import { createCapacitorChargePresentation } from './capacitorCharge.js';
+import { DEFAULT_PARTICLE_SIZE_SCALE } from './particleSize.js';
 import { createSignalPulseOverlay } from './signalPulseOverlay.js';
 import { scatteringTime } from './electronScattering.js';
 import { signalPreviewSpeed } from './signalFlow.js';
@@ -303,6 +305,7 @@ function modelFor(component) {
   let servoHorn = null;
   let relayArm = null;
   let fuseLink = null;
+  let capacitorCharge = null;
 
   if (type === 'vsource' || type === 'isource' || type === 'acsource') {
     glassCase(group, 0.88, 1.08, 0.70, 0.47, 0x8dc5e8);
@@ -368,6 +371,8 @@ function modelFor(component) {
     for (const y of [-0.23, -0.12, 0, 0.12, 0.23]) {
       cylinder(group, 0.012, 0.27, 0, y, 0.72, fieldMaterial);
     }
+    capacitorCharge = createCapacitorChargePresentation();
+    group.add(capacitorCharge.group);
   } else if (type === 'inductor') {
     glassCase(group, 1.19, 0.70, 0.72, 0.49, 0x8bbfdc);
     box(group, 1.08, 0.17, 0.19, 0, 0, 0.37, bodyMaterial);
@@ -819,6 +824,7 @@ function modelFor(component) {
   group.userData.servoHorn = servoHorn;
   group.userData.relayArm = relayArm;
   group.userData.fuseLink = fuseLink;
+  group.userData.capacitorCharge = capacitorCharge;
   group.userData.component = component;
   group.userData.conceptualModel = conceptualModel;
   group.userData.realisticModel = realisticModel;
@@ -1031,6 +1037,7 @@ export function createEditorScene(container) {
   let resistorFocusId = null;
   let inspectedGroup = null;
   let componentEffect = null;
+  let particleSizeScale = DEFAULT_PARTICLE_SIZE_SCALE;
   let hover = null;
   let analysis = null;
   let thermalState = null;
@@ -1237,6 +1244,10 @@ export function createEditorScene(container) {
     flowEnabled = Boolean(enabled);
     electronFlow.setEnabled(enabled);
     componentFlow.setEnabled(enabled);
+    for (const group of componentObjects.values()) {
+      const charge = group.userData.capacitorCharge;
+      if (charge) charge.group.visible = flowEnabled;
+    }
   }
 
   function setFlowView(mode, effectivePermittivity) {
@@ -1257,11 +1268,16 @@ export function createEditorScene(container) {
     componentFlow.setParticleSizeScale(value);
     signalPulses.setSizeScale(value);
     electronMicroscope.setParticleSizeScale(value);
+    particleSizeScale = value;
+    for (const group of componentObjects.values()) group.userData.capacitorCharge?.setSize(value);
     return true;
   }
 
   function getElectronFlowSummary() {
-    return { ...electronFlow.summary(), componentFlow: componentFlow.summary() };
+    const plateCharge = flowEnabled ? inspectedGroup?.userData.capacitorCharge : null;
+    return { ...electronFlow.summary(), componentFlow: componentFlow.summary(),
+      capacitorSurfaceMarkers: plateCharge?.settledCount ?? 0,
+      capacitorNegativePlate: plateCharge?.negativePlate ?? '' };
   }
 
   function advanceElectronFlow(modelSeconds, stepAnalysis = analysis) {
@@ -1412,6 +1428,11 @@ export function createEditorScene(container) {
 
     for (const component of circuitDocument.components ?? []) {
       const group = modelFor(component);
+      const charge = group.userData.capacitorCharge;
+      if (charge) {
+        charge.setSize(particleSizeScale);
+        charge.group.visible = flowEnabled;
+      }
       dynamic.add(group);
       componentObjects.set(component.id, group);
       for (const child of group.children) {
@@ -1537,7 +1558,10 @@ export function createEditorScene(container) {
         if (exteriorRotor) exteriorRotor.rotation.x = angle;
       }
       if (group.userData.fieldMaterial) {
-        const charge = Math.min(1, Math.abs(Number(readout?.voltage) || 0) / 12);
+        const voltage = analysis.state?.capacitorVoltages?.[id] ?? 0;
+        const voltageRate = (readout?.capacitiveCurrent ?? 0) / (readout?.capacitance ?? 1);
+        group.userData.capacitorCharge.update(voltage, Math.abs(voltageRate) > 0.005);
+        const charge = Math.min(1, Math.abs(voltage) / 12);
         group.userData.fieldMaterial.opacity = 0.04 + charge * 0.48;
         group.userData.fieldMaterial.emissiveIntensity = 0.1 + charge * 0.8;
       }
