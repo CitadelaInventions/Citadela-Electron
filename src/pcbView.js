@@ -63,10 +63,6 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     airwireCount: document.getElementById('pcbAirwireCount'),
     routeHint: document.getElementById('pcbRouteHint'),
     workspaceGrid: document.getElementById('pcbWorkspaceGrid'),
-    propertiesTab: document.getElementById('pcbPropertiesTab'),
-    optionsTab: document.getElementById('pcbOptionsTab'),
-    optionsPanel: document.getElementById('pcbOptionsPanel'),
-    inspectorSection: document.querySelector('.inspector-section'),
     optionInputs: {
       traceWidth: document.getElementById('pcbTraceWidth'),
       isolationWidth: document.getElementById('pcbIsolationWidth'),
@@ -79,6 +75,12 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       solderMaskColor: document.getElementById('pcbMaskColor'),
     },
   };
+  const sidebar = [
+    { name: 'properties', tab: document.getElementById('pcbPropertiesTab'), panel: document.getElementById('pcbPropertiesPanel') },
+    { name: 'options', tab: document.getElementById('pcbOptionsTab'), panel: document.getElementById('pcbOptionsPanel') },
+    { name: 'cnc', tab: document.getElementById('pcbCncTab'), panel: document.getElementById('pcbCncPanel') },
+  ];
+  const cncCopperLayer = document.getElementById('pcbCncCopperLayer');
 
   const svg = svgNode(container, 'svg', {
     class: 'pcb-svg', role: 'group', tabindex: '0',
@@ -453,6 +455,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     for (const [name, input] of Object.entries(controls.optionInputs)) {
       if (input && document.activeElement !== input) input.value = String(pcb.options[name]);
     }
+    if (cncCopperLayer) cncCopperLayer.value = pcb.options.copperLayer;
     for (const input of [controls.workspaceGrid, controls.optionInputs.gridSize]) {
       if (!input) continue;
       const value = String(pcb.options.gridSize);
@@ -491,11 +494,12 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   }
 
   function showSidebar(which) {
-    const options = which === 'options';
-    controls.optionsPanel.hidden = !options;
-    controls.inspectorSection.hidden = options;
-    controls.propertiesTab.setAttribute('aria-selected', String(!options));
-    controls.optionsTab.setAttribute('aria-selected', String(options));
+    for (const { name, tab, panel } of sidebar) {
+      const active = name === which;
+      panel.hidden = !active;
+      tab.tabIndex = active ? 0 : -1;
+      tab.setAttribute('aria-selected', String(active));
+    }
   }
 
   function routeHint(message, error = false) {
@@ -923,9 +927,18 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       svg.focus({ preventScroll: true });
     }
   });
-  listen(controls.propertiesTab, 'click', () => showSidebar('properties'));
-  listen(controls.optionsTab, 'click', () => showSidebar('options'));
-  for (const [name, input] of Object.entries(controls.optionInputs)) {
+  for (const [index, { name, tab }] of sidebar.entries()) {
+    listen(tab, 'click', () => showSidebar(name));
+    listen(tab, 'keydown', (event) => {
+      const target = { ArrowLeft: (index + sidebar.length - 1) % sidebar.length,
+        ArrowRight: (index + 1) % sidebar.length, Home: 0, End: sidebar.length - 1 }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      showSidebar(sidebar[target].name);
+      sidebar[target].tab.focus();
+    });
+  }
+  for (const [name, input] of [...Object.entries(controls.optionInputs), ['copperLayer', cncCopperLayer]]) {
     listen(input, 'change', () => {
       const raw = input.value;
       const value = input.type === 'number' || name === 'bendAngle' ||

@@ -444,6 +444,16 @@ function togglePcbPresentation(button, key) {
   pcb3DView?.setPresentation(pcbPresentation);
 }
 
+function updateSelectedTraceIsolation() {
+  const trace = doc.pcb?.traces?.find((item) => item.id === pcbSelectedTraceId);
+  const input = $('pcbSelectedIsolation');
+  $('pcbSelectedIsolationField').hidden = !trace;
+  $('pcbIsolationHint').hidden = Boolean(trace);
+  input.disabled = !trace;
+  input.value = trace?.isolation ?? '';
+  $('pcbSelectedIsolationLabel').textContent = trace ? `Trace ${trace.id} isolation` : 'Trace isolation';
+}
+
 function switchView(next) {
   if (previewOnly || !['preview', 'schematic', 'pcb'].includes(next)) return;
   if (next === 'pcb') cancelPendingAction();
@@ -1159,6 +1169,7 @@ function action(label, callback, danger = false) {
 }
 
 function pcbInspector(holder) {
+  updateSelectedTraceIsolation();
   if (pcbSelectedFeature) {
     const { featureKind, featureId } = pcbSelectedFeature;
     const list = featureKind === 'via' ? 'vias' : featureKind === 'hole' ? 'holes' : 'texts';
@@ -1286,9 +1297,6 @@ function pcbInspector(holder) {
       if (!Number.isFinite(width)) { status('Enter a valid trace width', true); inspector(); return; }
       changeTrace({ width }, 'Trace width updated');
     }, 'number', 'mm'));
-    holder.append(property('Isolation', trace.isolation, (raw) =>
-      changeTrace({ isolation: Number(raw) }, 'Trace isolation updated'), 'number', 'mm per side',
-    'Distance from the copper edge used to generate SVG isolation geometry.'));
     holder.append(property('Display color', trace.color, (value) =>
       changeTrace({ color: value }, 'Trace color updated'), 'color'));
     for (const [labelText, values, current, onChange] of [
@@ -2562,6 +2570,19 @@ $('pcbView2d').addEventListener('click', () => setPcbViewMode('2d'));
 $('pcbView3d').addEventListener('click', () => setPcbViewMode('3d'));
 $('pcbBareBoard').addEventListener('click', (event) => togglePcbPresentation(event.currentTarget, 'bareBoard'));
 $('pcbIsolationPreview').addEventListener('click', (event) => togglePcbPresentation(event.currentTarget, 'showIsolation'));
+$('pcbSelectedIsolation').addEventListener('change', (event) => {
+  const input = event.currentTarget;
+  try {
+    if (!input.value || !input.validity.valid) throw new Error('Trace isolation must be 0–5 mm.');
+    commit(() => {
+      doc.pcb = updatePcbTrace(doc, doc.pcb, pcbSelectedTraceId, { isolation: input.valueAsNumber });
+    }, { resetState: false });
+    status('Trace isolation updated');
+  } catch (error) {
+    updateSelectedTraceIsolation();
+    status(error.message, true);
+  }
+});
 $('pcbExportSvg').addEventListener('click', exportSvg);
 $('popoutPreview').addEventListener('click', async () => {
   if (!window.previewSync?.open) {

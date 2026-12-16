@@ -7,13 +7,15 @@ import electronPath from 'electron';
 
 const root = path.resolve(import.meta.dirname, '..');
 const executable = process.env.ELECTRON_EXECUTABLE;
-const app = await electron.launch({
-  executablePath: executable ? path.resolve(root, executable) : electronPath,
-  args: executable ? [] : ['.'], cwd: root,
-});
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'citadela-pcb-routing-'));
+let app;
 
 try {
+  app = await electron.launch({
+    executablePath: executable ? path.resolve(root, executable) : electronPath,
+    args: [...(executable ? [] : ['.']), `--user-data-dir=${path.join(temporary, 'profile')}`],
+    cwd: root,
+  });
   const page = await app.firstWindow();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -56,9 +58,14 @@ try {
   await page.locator('#inspector').getByLabel('Display color').fill('#336699');
   assert.equal(await trace.locator('.pcb-trace').getAttribute('stroke-width'), '1.1');
   assert.equal(await trace.locator('.pcb-trace').getAttribute('stroke'), '#336699');
-  await page.locator('#inspector').getByLabel('Isolation (mm per side)').fill('0.45');
-  await page.locator('#inspector').getByLabel('Isolation (mm per side)').press('Tab');
-  await page.locator('#pcbIsolationPreview').click();
+  const cnc = page.getByRole('tabpanel', { name: 'CNC Manufacturing' });
+  await page.getByRole('tab', { name: 'CNC Manufacturing' }).click();
+  assert.equal(await cnc.isVisible(), true);
+  assert.equal(await page.locator('#pcbOptionsPanel').isVisible(), false);
+  assert.equal(await cnc.getByLabel('Copper layer').inputValue(), 'B.Cu');
+  await cnc.getByLabel(/Trace T1 isolation/).fill('0.45');
+  await cnc.getByLabel(/Trace T1 isolation/).press('Tab');
+  await cnc.getByRole('button', { name: 'Show isolation' }).click();
   assert.ok((await page.locator('.pcb-isolation').getAttribute('d')).endsWith('Z'));
   await page.locator('#pcbBareBoard').click();
   assert.equal(await page.locator('.pcb-svg').getAttribute('data-bare'), 'true');
@@ -76,6 +83,7 @@ try {
   await grid.selectOption('1');
   assert.equal(await canvas.getAttribute('data-grid-mm'), '1');
   await page.locator('#pcbBareBoard').click();
+  await page.locator('#pcbPropertiesTab').click();
   const canvasBox = await canvas.boundingBox();
   let modelPoint = null;
   const fractions = [0.69, 0.67, 0.71, 0.65, 0.73, 0.63, 0.75, 0.61, 0.77,
@@ -110,7 +118,8 @@ try {
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath });
   }, svgPath);
-  await page.locator('#pcbExportSvg').click();
+  await page.getByRole('tab', { name: 'CNC Manufacturing' }).click();
+  await cnc.getByRole('button', { name: 'Export SVG' }).click();
   await page.waitForFunction(() => document.querySelector('#statusText')?.textContent?.startsWith('PCB SVG saved'));
   assert.match(await readFile(svgPath, 'utf8'), /id="isolation"[^>]+><path d="M[^"]+Z"/);
 
@@ -142,6 +151,6 @@ try {
   assert.deepEqual(errors, [], 'PCB routing should not cause renderer errors.');
   console.log('PCB UI routing passed: options, pad routing, trace properties, 3D canvas, save/reopen.');
 } finally {
-  await app.close();
-  await rm(temporary, { recursive: true, force: true });
+  try { await app?.close(); }
+  finally { await rm(temporary, { recursive: true, force: true, maxRetries: 5 }); }
 }

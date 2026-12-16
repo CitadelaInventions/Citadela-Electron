@@ -94,9 +94,6 @@
               <button id="pcbView2d" type="button" class="is-active" aria-pressed="true" title="2D PCB editor">2D</button>
               <button id="pcbView3d" type="button" aria-pressed="false" title="3D PCB layout">3D</button>
             </div>
-            <button id="pcbBareBoard" class="pcb-tool pcb-text-tool" type="button" aria-pressed="false" title="Show the FR-4 board and copper with the top solder mask removed">Bare FR-4</button>
-            <button id="pcbIsolationPreview" class="pcb-tool pcb-text-tool" type="button" aria-pressed="false" title="Show isolation geometry for the active copper layer">Isolation</button>
-            <button id="pcbExportSvg" class="pcb-tool pcb-text-tool" type="button" title="Export the active copper layer, isolation, outline and drills at 1:1 scale">Export SVG</button>
             <span id="pcbBoardSizeText" class="pcb-board-size-label" aria-live="polite">Board</span>
           </div>
 
@@ -136,21 +133,21 @@
         <aside class="detail-panel" aria-label="Component properties and measurements">
           <div class="detail-scroll">
             <div class="pcb-side-tabs" role="tablist" aria-label="PCB controls">
-              <button id="pcbPropertiesTab" type="button" role="tab" aria-selected="true" aria-controls="inspector">Properties</button>
-              <button id="pcbOptionsTab" type="button" role="tab" aria-selected="false" aria-controls="pcbOptionsPanel">Options</button>
+              <button id="pcbPropertiesTab" type="button" role="tab" aria-selected="true" aria-controls="pcbPropertiesPanel">Properties</button>
+              <button id="pcbOptionsTab" type="button" role="tab" aria-selected="false" aria-controls="pcbOptionsPanel" tabindex="-1">Options</button>
+              <button id="pcbCncTab" type="button" role="tab" aria-selected="false" aria-controls="pcbCncPanel" tabindex="-1">CNC Manufacturing</button>
             </div>
-            <section class="detail-section inspector-section" aria-labelledby="inspectorTitle">
+            <section id="pcbPropertiesPanel" class="detail-section inspector-section" aria-labelledby="inspectorTitle">
               <div class="panel-kicker">02 / SELECTED PART</div>
               <div class="detail-title-row"><h2 id="inspectorTitle">Properties</h2><span class="title-indicator" aria-hidden="true"></span></div>
               <div id="inspector" class="inspector" aria-live="polite"><div class="inspector-empty"><span class="empty-icon" aria-hidden="true">◇</span><strong>No component selected</strong><p>Click a part on the board to edit its values, orientation, or name.</p></div></div>
             </section>
 
-            <section id="pcbOptionsPanel" class="detail-section pcb-options-panel" aria-labelledby="pcbOptionsTitle">
+            <section id="pcbOptionsPanel" class="detail-section pcb-options-panel" role="tabpanel" aria-labelledby="pcbOptionsTab" hidden>
               <div class="panel-kicker">PCB / ROUTING</div>
               <h2 id="pcbOptionsTitle">Board options</h2>
               <p class="pcb-options-intro">Defaults for the next trace. Select a trace to change its own properties.</p>
               <div class="pcb-option-field"><label for="pcbTraceWidth">Trace width <span>mm</span></label><input id="pcbTraceWidth" type="number" min="0.15" max="5" step="0.05" value="0.5" /></div>
-              <div class="pcb-option-field"><label for="pcbIsolationWidth">Default trace isolation <span>mm per side</span></label><input id="pcbIsolationWidth" type="number" min="0" max="5" step="0.05" value="0.25" /></div>
               <div class="pcb-option-field"><label for="pcbBendAngle">Trace bends</label><select id="pcbBendAngle"><option value="45">45°</option><option value="90">90°</option></select></div>
               <div class="pcb-option-field"><label for="pcbGridSize">Routing grid <span>mm</span></label><select id="pcbGridSize"><option value="0.25">0.25</option><option value="0.5" selected>0.5</option><option value="1">1</option><option value="2.5">2.5</option></select></div>
               <div class="pcb-option-field"><label for="pcbClearance">Clearance <span>mm</span></label><input id="pcbClearance" type="number" min="0.1" max="2" step="0.05" value="0.25" /></div>
@@ -161,6 +158,19 @@
               <div class="pcb-option-field pcb-color-field"><label for="pcbMaskColor">Solder mask</label><input id="pcbMaskColor" type="color" value="#157b78" /><output id="pcbMaskColorValue" for="pcbMaskColor">#157B78</output></div>
               <p class="pcb-options-note">Trace colors help distinguish routes on screen. Copper layers and widths export to CAD.</p>
               <div id="pcbDrcReport" class="pcb-drc-report" role="status" aria-live="polite" hidden></div>
+            </section>
+
+            <section id="pcbCncPanel" class="detail-section pcb-options-panel" role="tabpanel" aria-labelledby="pcbCncTab" hidden>
+              <h2>CNC Manufacturing</h2>
+              <div class="pcb-cnc-view">
+                <button id="pcbBareBoard" class="pcb-tool" type="button" aria-pressed="false" title="Show the FR-4 substrate and copper with the top solder mask removed">Bare FR-4</button>
+                <button id="pcbIsolationPreview" class="pcb-tool" type="button" aria-pressed="false" title="Show isolation geometry for the active copper layer">Show isolation</button>
+              </div>
+              <div class="pcb-option-field"><label for="pcbCncCopperLayer">Copper layer</label><select id="pcbCncCopperLayer"><option value="F.Cu">Front copper</option><option value="B.Cu">Back copper</option></select></div>
+              <div class="pcb-option-field"><label for="pcbIsolationWidth">Default trace isolation <span>mm per side</span></label><input id="pcbIsolationWidth" type="number" min="0" max="5" step="0.05" value="0.25" /></div>
+              <div id="pcbSelectedIsolationField" class="pcb-option-field" hidden><label for="pcbSelectedIsolation"><strong id="pcbSelectedIsolationLabel">Trace isolation</strong> <span>mm per side</span></label><input id="pcbSelectedIsolation" type="number" min="0" max="5" step="any" /></div>
+              <p id="pcbIsolationHint" class="pcb-options-note">Select a trace to set its isolation.</p>
+              <button id="pcbExportSvg" class="pcb-tool pcb-cnc-export" type="button" title="Export the selected copper layer, isolation, outline and drills at 1:1 scale">Export SVG</button>
             </section>
 
             <section class="detail-section measurements" aria-labelledby="measureTitle">

@@ -283,7 +283,11 @@ try {
   assert.equal(await page.locator('#pcbToolbar').isVisible(), true);
   await page.locator('#pcbWorkspaceGrid').selectOption('2.5');
   assert.equal(await page.locator('.pcb-svg pattern').first().getAttribute('width'), '2.5');
-  await page.locator('#pcbBareBoard').click();
+  await page.getByRole('tab', { name: 'CNC Manufacturing' }).click();
+  const cnc = page.getByRole('tabpanel', { name: 'CNC Manufacturing' });
+  assert.equal(await cnc.getByRole('button', { name: 'Export SVG' }).isVisible(), true);
+  assert.equal(await cnc.getByRole('button', { name: 'Show isolation' }).isVisible(), true);
+  await cnc.getByRole('button', { name: 'Bare FR-4' }).click();
   await page.locator('#pcbView3d').click();
   const pcbCanvas = page.locator('.pcb-3d-canvas');
   assert.equal(await pcbCanvas.getAttribute('data-grid-mm'), '2.5');
