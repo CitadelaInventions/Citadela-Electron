@@ -9,6 +9,7 @@ const DEFAULT_OPTIONS = Object.freeze({
   bendAngle: 45,
   gridSize: 0.5,
   clearance: 0.25,
+  isolationWidth: 0.25,
   boardThickness: 1.6,
   solderMaskColor: '#157b78',
 });
@@ -35,6 +36,7 @@ export function normalizePcbOptions(input = {}) {
     bendAngle: raw.bendAngle === 90 ? 90 : 45,
     gridSize: round(clamp(finite(raw.gridSize, DEFAULT_OPTIONS.gridSize), 0.1, 5)),
     clearance: round(clamp(finite(raw.clearance, DEFAULT_OPTIONS.clearance), 0.1, 2)),
+    isolationWidth: round(clamp(finite(raw.isolationWidth, DEFAULT_OPTIONS.isolationWidth), 0, 5)),
     boardThickness: round(clamp(finite(raw.boardThickness, DEFAULT_OPTIONS.boardThickness), 0.6, 3.2)),
     solderMaskColor: color(raw.solderMaskColor, DEFAULT_OPTIONS.solderMaskColor),
   };
@@ -121,6 +123,7 @@ export function normalizePcbRouting(document, pcb = document?.pcb) {
       waypoints,
       points: pathFor(from, to, waypoints, bendAngle),
       width: round(clamp(finite(raw.width, options.traceWidth), 0.15, 5)),
+      isolation: round(clamp(finite(raw.isolation, options.isolationWidth), 0, 5)),
       color: color(raw.color, options.traceColor),
       layer: raw.layer === 'B.Cu' ? 'B.Cu' : 'F.Cu', bendAngle,
     };
@@ -173,6 +176,7 @@ export function routePcbPads(document, pcb, from, to, settings = {}) {
     id, from, to, waypoints: rawWaypoints,
     width: settings.width ?? current.options.traceWidth,
     color: settings.color ?? current.options.traceColor,
+    isolation: settings.isolation ?? current.options.isolationWidth,
     layer: settings.layer ?? current.options.copperLayer,
     bendAngle: settings.bendAngle ?? current.options.bendAngle,
   }] });
@@ -210,6 +214,8 @@ export function updatePcbTrace(document, pcb, traceId, changes) {
   if (changes.layer !== undefined && !['F.Cu', 'B.Cu'].includes(changes.layer)) {
     throw new Error('Choose the top or bottom copper layer.');
   }
+  if (changes.isolation !== undefined && (!Number.isFinite(changes.isolation) ||
+      changes.isolation < 0 || changes.isolation > 5)) throw new Error('Trace isolation must be 0–5 mm.');
   const result = normalizePcbRouting(document, { ...current,
     traces: current.traces.map((item) => item.id === traceId ?
       { ...item, ...changes } : item) });

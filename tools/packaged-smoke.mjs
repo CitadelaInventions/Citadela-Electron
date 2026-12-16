@@ -281,6 +281,14 @@ try {
   await page.locator('#pcbTab').click();
   assert.ok(Number(await page.locator('#pcbComponentCount').textContent()) >= 2);
   assert.equal(await page.locator('#pcbToolbar').isVisible(), true);
+  await page.locator('#pcbWorkspaceGrid').selectOption('2.5');
+  assert.equal(await page.locator('.pcb-svg pattern').first().getAttribute('width'), '2.5');
+  await page.locator('#pcbBareBoard').click();
+  await page.locator('#pcbView3d').click();
+  const pcbCanvas = page.locator('.pcb-3d-canvas');
+  assert.equal(await pcbCanvas.getAttribute('data-grid-mm'), '2.5');
+  assert.equal(await pcbCanvas.getAttribute('data-bare'), 'true');
+  await page.locator('#pcbView2d').click();
 
   if (process.platform === 'win32') {
     await page.locator('#schematicTab').click();

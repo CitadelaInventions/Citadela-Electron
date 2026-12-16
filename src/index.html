@@ -94,6 +94,9 @@
               <button id="pcbView2d" type="button" class="is-active" aria-pressed="true" title="2D PCB editor">2D</button>
               <button id="pcbView3d" type="button" aria-pressed="false" title="3D PCB layout">3D</button>
             </div>
+            <button id="pcbBareBoard" class="pcb-tool pcb-text-tool" type="button" aria-pressed="false" title="Show the FR-4 board and copper with the top solder mask removed">Bare FR-4</button>
+            <button id="pcbIsolationPreview" class="pcb-tool pcb-text-tool" type="button" aria-pressed="false" title="Show isolation geometry for the active copper layer">Isolation</button>
+            <button id="pcbExportSvg" class="pcb-tool pcb-text-tool" type="button" title="Export the active copper layer, isolation, outline and drills at 1:1 scale">Export SVG</button>
             <span id="pcbBoardSizeText" class="pcb-board-size-label" aria-live="polite">Board</span>
           </div>
 
@@ -116,7 +119,12 @@
             <section id="electronMicroscopePanel" class="electron-microscope-panel preview-only" aria-label="Magnified electron sample" hidden><div class="electron-microscope-heading"><strong>Electron microscope</strong><button id="closeElectronMicroscope" type="button" aria-label="Close electron microscope">×</button></div><p id="electronMicroscopeCount">2 nm copper sample</p><small id="electronScatteringDetail"></small><p id="electronMicroscopeChargeState" class="charge-microscope-state" hidden></p><p id="electronFlowLensCount" class="flow-lens-count" hidden></p><small id="electronFlowLensDetail" hidden></small></section>
             <div class="stage-help" id="hintText">Drag parts to move · click pins to connect</div>
             <span id="workspaceScale" class="workspace-scale" title="Each square is 1 cm × 1 cm, with a 4 cm perimeter">1 cm per square</span>
-            <div class="pcb-readout pcb-only" aria-live="polite"><span><strong id="pcbComponentCount">0</strong> parts</span><span class="pcb-readout-divider"></span><span><strong id="pcbAirwireCount">0</strong> unrouted connections</span></div>
+            <div class="pcb-readout pcb-only">
+              <span class="pcb-counts" aria-live="polite"><span><strong id="pcbComponentCount">0</strong> parts</span><span class="pcb-readout-divider"></span><span><strong id="pcbAirwireCount">0</strong> unrouted</span></span>
+              <label class="pcb-grid-control" for="pcbWorkspaceGrid">Grid <select id="pcbWorkspaceGrid" title="Grid spacing and snap for both PCB views">
+                <option value="0.1">0.1 mm</option><option value="0.25">0.25 mm</option><option value="0.5" selected>0.5 mm</option><option value="1">1 mm</option><option value="2.5">2.5 mm</option><option value="5">5 mm</option>
+              </select></label>
+            </div>
             <div id="pcbRouteHint" class="pcb-route-hint pcb-only" role="status" aria-live="polite">Click a pad to start a trace</div>
             <div class="viewport-controls preview-only">DRAG TO ORBIT <span>·</span> SCROLL TO ZOOM</div>
             <div class="viewport-controls schematic-only">DRAG TO MOVE <span>·</span> CLICK PINS TO WIRE</div>
@@ -142,6 +150,7 @@
               <h2 id="pcbOptionsTitle">Board options</h2>
               <p class="pcb-options-intro">Defaults for the next trace. Select a trace to change its own properties.</p>
               <div class="pcb-option-field"><label for="pcbTraceWidth">Trace width <span>mm</span></label><input id="pcbTraceWidth" type="number" min="0.15" max="5" step="0.05" value="0.5" /></div>
+              <div class="pcb-option-field"><label for="pcbIsolationWidth">Default trace isolation <span>mm per side</span></label><input id="pcbIsolationWidth" type="number" min="0" max="5" step="0.05" value="0.25" /></div>
               <div class="pcb-option-field"><label for="pcbBendAngle">Trace bends</label><select id="pcbBendAngle"><option value="45">45°</option><option value="90">90°</option></select></div>
               <div class="pcb-option-field"><label for="pcbGridSize">Routing grid <span>mm</span></label><select id="pcbGridSize"><option value="0.25">0.25</option><option value="0.5" selected>0.5</option><option value="1">1</option><option value="2.5">2.5</option></select></div>
               <div class="pcb-option-field"><label for="pcbClearance">Clearance <span>mm</span></label><input id="pcbClearance" type="number" min="0.1" max="2" step="0.05" value="0.25" /></div>

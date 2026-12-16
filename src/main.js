@@ -26,6 +26,7 @@ import { updatePcbFeature, removePcbFeature } from './pcbFeatures.js';
 import { normalizePcbRouting, updatePcbTrace, removePcbTrace,
   getRemainingPcbAirwires } from './pcbRouting.js';
 import { exportKiCadProject } from './cadExport.js';
+import { exportPcbSvg } from './pcbIsolation.js';
 import { createExampleCircuit } from './examples.js';
 import { buildPromptScheme, missingSchemeRequirements } from './aiSchemePipeline.js';
 import { isEditRequest } from './aiEditRouter.js';
@@ -236,6 +237,7 @@ let pcbSelectedId = null;
 let pcbSelectedTraceId = null;
 let pcbSelectedFeature = null;
 let pcbViewMode = '2d';
+const pcbPresentation = { bareBoard: false, showIsolation: false };
 let unsubscribePreview = null;
 let unsubscribeSimulation = null, unsubscribeObserving = null;
 const remotePreview = previewOnly && Boolean(window.previewSync?.onSimulation);
@@ -432,6 +434,14 @@ function setPcbViewMode(mode) {
     pcb3DView?.resize();
     pcb3DView?.render();
   } else pcbView?.update();
+}
+
+function togglePcbPresentation(button, key) {
+  const enabled = !pcbPresentation[key];
+  pcbPresentation[key] = enabled;
+  button.setAttribute('aria-pressed', String(enabled));
+  pcbView?.setPresentation(pcbPresentation);
+  pcb3DView?.setPresentation(pcbPresentation);
 }
 
 function switchView(next) {
@@ -1276,6 +1286,9 @@ function pcbInspector(holder) {
       if (!Number.isFinite(width)) { status('Enter a valid trace width', true); inspector(); return; }
       changeTrace({ width }, 'Trace width updated');
     }, 'number', 'mm'));
+    holder.append(property('Isolation', trace.isolation, (raw) =>
+      changeTrace({ isolation: Number(raw) }, 'Trace isolation updated'), 'number', 'mm per side',
+    'Distance from the copper edge used to generate SVG isolation geometry.'));
     holder.append(property('Display color', trace.color, (value) =>
       changeTrace({ color: value }, 'Trace color updated'), 'color'));
     for (const [labelText, values, current, onChange] of [
@@ -2129,6 +2142,24 @@ async function exportCad() {
   } catch (error) { status(`Could not export CAD: ${error.message}`, true); }
 }
 
+async function exportSvg() {
+  try {
+    const pcb = exportPcbSvg(doc, doc.pcb);
+    if (window.circuitFiles?.savePcbSvg) {
+      const result = await window.circuitFiles.savePcbSvg(pcb.filename, pcb.contents);
+      if (!result.canceled) status(`PCB SVG saved to ${result.path} · ${pcb.layer}`);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([pcb.contents], { type: 'image/svg+xml' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = pcb.filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status(`PCB SVG downloaded · ${pcb.layer}`);
+  } catch (error) { status(`Could not export PCB SVG: ${error.message}`, true); }
+}
+
 async function open() {
   try {
     if (window.circuitFiles?.open) {
@@ -2529,6 +2560,9 @@ $('schematicTab').addEventListener('click', () => switchView('schematic'));
 $('pcbTab').addEventListener('click', () => switchView('pcb'));
 $('pcbView2d').addEventListener('click', () => setPcbViewMode('2d'));
 $('pcbView3d').addEventListener('click', () => setPcbViewMode('3d'));
+$('pcbBareBoard').addEventListener('click', (event) => togglePcbPresentation(event.currentTarget, 'bareBoard'));
+$('pcbIsolationPreview').addEventListener('click', (event) => togglePcbPresentation(event.currentTarget, 'showIsolation'));
+$('pcbExportSvg').addEventListener('click', exportSvg);
 $('popoutPreview').addEventListener('click', async () => {
   if (!window.previewSync?.open) {
     status('Separate preview requires the desktop app', true);

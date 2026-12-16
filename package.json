@@ -1,6 +1,6 @@
 {
   "name": "citadela-electron",
-  "version": "0.28.1",
+  "version": "0.29.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "type": "module",
   "main": "electron/main.cjs",
@@ -28,6 +28,7 @@
   "dependencies": {
     "@codemirror/lang-cpp": "6.0.3",
     "avr8js": "0.21.1",
+    "clipper-lib": "6.4.2",
     "codemirror": "6.0.2",
     "fflate": "^0.8.4",
     "three": "^0.187.0"

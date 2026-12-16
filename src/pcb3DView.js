@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { getPcbFootprints, movePcbComponent } from './pcbLayout.js';
 import { normalizePcbRouting } from './pcbRouting.js';
+import { getPcbLayerGeometry } from './pcbIsolation.js';
 import { physicalComponentModel } from './physicalComponents.js';
 import { UNO_BOARD } from './arduinoUno.js';
 
 const COPPER = 0xc98b54;
+const FR4 = 0xb69b61;
 const EPS = 1e-5;
 
 function disposeTree(root) {
@@ -33,6 +35,55 @@ function boardShape(board, bores = []) {
     shape.holes.push(hole);
   }
   return shape;
+}
+
+function gridMaterial(step, color, opacity) {
+  return new THREE.ShaderMaterial({
+    uniforms: { stepMm: { value: step }, ink: { value: new THREE.Color(color) }, strength: { value: opacity } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    vertexShader: `
+      varying vec2 pcbPoint;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        pcbPoint = world.xy;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: `
+      uniform float stepMm;
+      uniform vec3 ink;
+      uniform float strength;
+      varying vec2 pcbPoint;
+
+      float grid(float spacing) {
+        vec2 point = pcbPoint / spacing;
+        vec2 pixel = max(fwidth(point), vec2(0.00001));
+        vec2 distanceInPixels = abs(fract(point + 0.5) - 0.5) / pixel;
+        vec2 visible = 1.0 - smoothstep(0.26, 0.48, pixel);
+        vec2 line = (1.0 - smoothstep(0.15, 0.90, distanceInPixels)) * visible;
+        return max(line.x, line.y);
+      }
+
+      void main() {
+        float coverage = max(grid(stepMm) * 0.46, grid(stepMm * 5.0));
+        gl_FragColor = vec4(ink, coverage * strength);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+function isolationMesh(polygons, z) {
+  const shapes = polygons.map(({ outer, holes }) => {
+    const shape = new THREE.Shape(outer.map(({ x, y }) => new THREE.Vector2(x, y)));
+    shape.holes = holes.map((ring) => new THREE.Path(ring.map(({ x, y }) => new THREE.Vector2(x, y))));
+    return shape;
+  });
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapes),
+    new THREE.MeshBasicMaterial({ color: 0xffc86c, side: THREE.DoubleSide }));
+  mesh.position.z = z;
+  return mesh;
 }
 
 function copperSegment(start, end, width, color, z) {
@@ -100,8 +151,8 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
     throw new Error('The 3D PCB view needs a container and document getter.');
   }
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#edf8f7');
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 3000);
+  scene.background = new THREE.Color('#e6eeed');
+  const camera = new THREE.PerspectiveCamera(42, 1, 1, 3000);
   camera.up.set(0, 1, 0);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -132,6 +183,8 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
   let renderWidth = 0;
   let renderHeight = 0;
   let movableMeshes = new Map();
+  let bareBoard = false;
+  let showIsolation = false;
 
   function resize() {
     const rect = container.getBoundingClientRect();
@@ -168,6 +221,9 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
     movableMeshes = new Map();
     currentBoard = pcb.board;
     const thickness = pcb.options.boardThickness;
+    const step = pcb.options.gridSize;
+    renderer.domElement.dataset.gridMm = String(step);
+    renderer.domElement.dataset.bare = String(bareBoard);
     const bores = [
       ...footprints.flatMap((footprint) => footprint.pads.map((pad) => ({
         x: pad.x, y: pad.y, radius: (pad.drill ?? .8) / 2,
@@ -177,22 +233,40 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
         radius: hole.diameter / 2 })),
     ];
 
+    const substrate = boardShape(pcb.board, bores);
     const boardMesh = new THREE.Mesh(
-      new THREE.ExtrudeGeometry(boardShape(pcb.board, bores), {
+      new THREE.ExtrudeGeometry(substrate, {
         depth: thickness, bevelEnabled: false, curveSegments: 24,
       }),
-      new THREE.MeshPhysicalMaterial({ color: pcb.options.solderMaskColor,
-        metalness: 0.04, roughness: 0.36, clearcoat: .45,
-        clearcoatRoughness: .32, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: FR4, metalness: .03, roughness: .8 }),
     );
     boardMesh.position.z = -thickness;
     geometryRoot.add(boardMesh);
+    const mask = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(pcb.options.solderMaskColor).multiplyScalar(.59),
+      roughness: .46, clearcoat: .26, clearcoatRoughness: .28, side: THREE.DoubleSide,
+    });
+    const bottomMask = new THREE.Mesh(new THREE.ShapeGeometry(substrate, 24), mask);
+    bottomMask.position.z = -thickness - .012;
+    geometryRoot.add(bottomMask);
+    if (!bareBoard) {
+      const topMask = new THREE.Mesh(new THREE.ShapeGeometry(substrate, 24), mask);
+      topMask.position.z = .012;
+      geometryRoot.add(topMask);
+    }
+    const groundGrid = new THREE.Mesh(new THREE.PlaneGeometry(3500, 3500),
+      gridMaterial(step, 0x65908b, .45));
+    groundGrid.position.set(pcb.board.width / 2, pcb.board.height / 2, -thickness - .15);
+    const faceGrid = new THREE.Mesh(new THREE.ShapeGeometry(substrate, 24),
+      gridMaterial(step, bareBoard ? 0x684d2d : 0xb7d2c4, .31));
+    faceGrid.position.z = .022;
+    geometryRoot.add(groundGrid, faceGrid);
     const edgePoints = pcb.board.points.map((point) =>
       new THREE.Vector3(point.x, point.y, 0.07));
     edgePoints.push(edgePoints[0].clone());
     geometryRoot.add(new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(edgePoints),
-      new THREE.LineBasicMaterial({ color: 0x9fe0dd }),
+      new THREE.LineBasicMaterial({ color: bareBoard ? 0x8c7046 : 0x294e44 }),
     ));
 
     const padMaterial = new THREE.MeshStandardMaterial({
@@ -215,7 +289,10 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
         movable.push(barrel);
       }
       const component = document.components.find((part) => part.id === footprint.componentId);
-      if (!component) continue;
+      if (!component || bareBoard) {
+        movableMeshes.set(footprint.componentId, movable);
+        continue;
+      }
       const model = physicalComponentModel(component);
       const uno = component.type === 'arduino_uno';
       const scaleX = Math.max(1, footprint.width / (uno ? UNO_BOARD.width : 1.35));
@@ -241,6 +318,10 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
         new THREE.LineBasicMaterial({ color: 0xe9fffb, transparent: true, opacity: .8 }));
       geometryRoot.add(silk);
       movable.push(silk);
+      const reference = silkscreenText({ text: component.id, size: 1.4, rotation: 0,
+        x: footprint.x, y: footprint.y + footprint.height * .64 }, .075);
+      geometryRoot.add(reference);
+      movable.push(reference);
       movableMeshes.set(footprint.componentId, movable);
     }
 
@@ -277,6 +358,7 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
       }
     }
     for (const label of pcb.texts) {
+      if (bareBoard && label.layer !== 'B.SilkS') continue;
       const mesh = silkscreenText(label,
         label.layer === 'B.SilkS' ? -thickness - .07 : .07);
       mesh.userData.pcbSelection = { kind: 'feature', featureKind: 'text', featureId: label.id };
@@ -286,16 +368,24 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
     let segments = 0;
     for (const trace of pcb.traces) {
       const traceZ = trace.layer === 'B.Cu' ? -thickness - .055 : .055;
+      const bareTrace = bareBoard && trace.layer === 'F.Cu';
+      const traceColor = bareTrace ? COPPER : trace.color === '#27a3a8'
+        ? new THREE.Color(pcb.options.solderMaskColor).lerp(new THREE.Color('#9c993a'), .33) : trace.color;
       for (let index = 1; index < trace.points.length; index += 1) {
         const mesh = copperSegment(trace.points[index - 1], trace.points[index],
-          trace.width, trace.color, traceZ);
+          trace.width, traceColor, traceZ);
         if (!mesh) continue;
         mesh.userData.pcbSelection = { kind: 'trace', traceId: trace.id };
         geometryRoot.add(mesh);
         segments += 1;
       }
     }
-    summary = { footprints: footprints.length, models: footprints.length,
+    if (showIsolation) {
+      const { isolation } = getPcbLayerGeometry(pcb, footprints, pcb.options.copperLayer);
+      if (isolation.length) geometryRoot.add(isolationMesh(isolation,
+        pcb.options.copperLayer === 'B.Cu' ? -thickness - .051 : .051));
+    }
+    summary = { footprints: footprints.length, models: bareBoard ? 0 : footprints.length,
       pads: footprints.reduce((sum, footprint) => sum + footprint.pads.length, 0),
       traces: pcb.traces.length, segments, vias: pcb.vias.length,
       holes: pcb.holes.length, texts: pcb.texts.length };
@@ -422,5 +512,9 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
 
   update();
   return { update, render, resize, resetView, dispose,
+    setPresentation(presentation) {
+      ({ bareBoard, showIsolation } = presentation);
+      update();
+    },
     getSummary: () => ({ ...summary }) };
 }

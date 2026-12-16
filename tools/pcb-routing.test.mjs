@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createDefaultCircuit } from '../src/circuitModel.js';
 import { movePcbComponent } from '../src/pcbLayout.js';
 import { addPcbFeature } from '../src/pcbFeatures.js';
+import { exportPcbSvg, getPcbLayerGeometry } from '../src/pcbIsolation.js';
 import { getRemainingPcbAirwires, movePcbTraceVertex, normalizePcbRouting, removePcbTrace,
   routePcbPads, updatePcbOptions, updatePcbTrace, validatePcbRouting } from '../src/pcbRouting.js';
 
@@ -49,6 +50,41 @@ pcb = updatePcbTrace(circuit, pcb, 'T1', { width: 1.1,
 assert.equal(pcb.traces[0].width, 1.1);
 assert.equal(pcb.traces[0].color, '#ee9966');
 assert.equal(pcb.traces[0].layer, 'F.Cu');
+assert.equal(pcb.traces[0].isolation, .25);
+pcb = updatePcbTrace(circuit, pcb, 'T1', { isolation: .64 });
+assert.equal(normalizePcbRouting(circuit, JSON.parse(JSON.stringify(pcb))).traces[0].isolation, .64);
+const exported = exportPcbSvg(circuit, pcb);
+assert.equal(exported.filename, 'Citadela-PCB-back.svg');
+assert.match(exported.contents, /width="\d+mm" height="\d+mm"/);
+assert.match(exported.contents, /id="isolation"[^>]+><path d="M[^"]+Z"/);
+
+const isolationFixture = {
+  board: { points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }] },
+  traces: [{ layer: 'F.Cu', width: 1, isolation: 1, points: [{ x: 1, y: 10 }, { x: 16, y: 10 }] }],
+  vias: [], holes: [{ x: 6, y: 11.2, diameter: .6, plated: false }],
+};
+const layer = getPcbLayerGeometry(isolationFixture, [], 'F.Cu');
+assert.equal(layer.copper.length, 1);
+assert.equal(layer.drills.length, 1);
+assert.ok(layer.isolation.length > 0);
+const isolationVertices = layer.isolation.flatMap(({ outer, holes }) => [...outer, ...holes.flat()]);
+assert.equal(Math.max(...isolationVertices.map(({ y }) => y)), 11.5);
+assert.ok(isolationVertices.every(({ x }) => x >= 0), 'Isolation must clip to the board outline');
+const pointInside = (points, { x, y }) => points.reduce((inside, a, index) => {
+  const b = points.at(index - 1);
+  return (a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x ? !inside : inside;
+}, false);
+const inIsolation = (test) => layer.isolation.some(({ outer, holes }) =>
+  pointInside(outer, test) && !holes.some((hole) => pointInside(hole, test)));
+assert.equal(inIsolation({ x: 10, y: 11.2 }), true);
+assert.equal(inIsolation({ x: 10, y: 10 }), false, 'Copper is outside the isolation band');
+assert.equal(inIsolation({ x: 6, y: 11.2 }), false, 'Drills are excluded from the isolation band');
+assert.equal(getPcbLayerGeometry(isolationFixture, [], 'B.Cu').isolation.length, 0);
+const throughPad = { componentId: 'P1', pads: [{ pinId: 'a', x: 16, y: 10, diameter: 2, drill: .8 }] };
+const padTrace = { ...isolationFixture.traces[0], to: { componentId: 'P1', pinId: 'a' } };
+const withPad = getPcbLayerGeometry({ ...isolationFixture, traces: [padTrace] }, [throughPad], 'F.Cu');
+assert.ok(withPad.isolation.some(({ outer }) => outer.some(({ x }) => x > 17.9)),
+  'The isolation follows the copper around a connected pad');
 
 const before = pcb.traces[0].points.at(-1);
 const moved = movePcbComponent(circuit, pcb, 'R1', 70, 29);

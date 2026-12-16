@@ -19,8 +19,13 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.locator('#pcbTab').click();
   assert.equal(await page.locator('#pcbAirwireCount').textContent(), '2');
+  const grid = page.locator('#pcbWorkspaceGrid');
+  await grid.selectOption('2.5');
+  assert.equal(await page.locator('.pcb-svg').getAttribute('data-grid-mm'), '2.5');
+  assert.equal(await page.locator('.pcb-svg pattern').first().getAttribute('width'), '2.5');
 
   await page.locator('#pcbOptionsTab').click();
+  assert.equal(await page.locator('#pcbGridSize').inputValue(), '2.5');
   assert.equal(await page.locator('#pcbOptionsPanel').isVisible(), true);
   assert.equal(await page.locator('.inspector-section').isVisible(), false);
   await page.locator('#pcbTraceWidth').fill('0.8');
@@ -51,6 +56,12 @@ try {
   await page.locator('#inspector').getByLabel('Display color').fill('#336699');
   assert.equal(await trace.locator('.pcb-trace').getAttribute('stroke-width'), '1.1');
   assert.equal(await trace.locator('.pcb-trace').getAttribute('stroke'), '#336699');
+  await page.locator('#inspector').getByLabel('Isolation (mm per side)').fill('0.45');
+  await page.locator('#inspector').getByLabel('Isolation (mm per side)').press('Tab');
+  await page.locator('#pcbIsolationPreview').click();
+  assert.ok((await page.locator('.pcb-isolation').getAttribute('d')).endsWith('Z'));
+  await page.locator('#pcbBareBoard').click();
+  assert.equal(await page.locator('.pcb-svg').getAttribute('data-bare'), 'true');
 
   const resistor = page.locator('#pcbViewport .pcb-footprint[data-component-id="R1"]');
   const before3DMove = await resistor.getAttribute('transform');
@@ -60,6 +71,11 @@ try {
   const canvas = page.locator('#pcb3dViewport canvas');
   assert.equal(await canvas.isVisible(), true);
   assert.ok(await canvas.evaluate((element) => element.width > 0 && element.height > 0));
+  assert.equal(await canvas.getAttribute('data-grid-mm'), '2.5');
+  assert.equal(await canvas.getAttribute('data-bare'), 'true');
+  await grid.selectOption('1');
+  assert.equal(await canvas.getAttribute('data-grid-mm'), '1');
+  await page.locator('#pcbBareBoard').click();
   const canvasBox = await canvas.boundingBox();
   let modelPoint = null;
   const fractions = [0.69, 0.67, 0.71, 0.65, 0.73, 0.63, 0.75, 0.61, 0.77,
@@ -88,6 +104,15 @@ try {
     'Dragging a 3D component model should move its PCB placement');
   await page.locator('#pcbView2d').click();
   assert.equal(await trace.count(), 1);
+  assert.equal(await page.locator('.pcb-svg pattern').first().getAttribute('width'), '1');
+
+  const svgPath = path.join(temporary, 'board.svg');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, svgPath);
+  await page.locator('#pcbExportSvg').click();
+  await page.waitForFunction(() => document.querySelector('#statusText')?.textContent?.startsWith('PCB SVG saved'));
+  assert.match(await readFile(svgPath, 'utf8'), /id="isolation"[^>]+><path d="M[^"]+Z"/);
 
   const savedPath = path.join(temporary, 'routed-board.json');
   await app.evaluate(({ dialog }, filePath) => {
@@ -98,6 +123,8 @@ try {
   const saved = JSON.parse(await readFile(savedPath, 'utf8'));
   assert.equal(saved.pcb.traces.length, 1);
   assert.equal(saved.pcb.traces[0].width, 1.1);
+  assert.equal(saved.pcb.traces[0].isolation, .45);
+  assert.equal(saved.pcb.options.gridSize, 1);
   assert.equal(saved.pcb.traces[0].color, '#336699');
   assert.equal(saved.pcb.traces[0].layer, 'B.Cu');
   assert.equal(saved.pcb.options.boardThickness, 2);

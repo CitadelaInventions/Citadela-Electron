@@ -931,6 +931,25 @@ ipcMain.handle('cad:save', async (event, filename, bytes) => {
   return { canceled: false, path: result.filePath };
 });
 
+ipcMain.handle('pcb:save-svg', async (event, filename, contents) => {
+  if (!window || event.sender !== window.webContents) {
+    throw new Error('PCB SVG export is available in the main window.');
+  }
+  if (typeof filename !== 'string' || filename.length > 120 || !/^[^\\/]+\.svg$/i.test(filename) ||
+      typeof contents !== 'string' || contents.length > 30_000_000 ||
+      !contents.startsWith('<?xml') || !contents.endsWith('</svg>')) {
+    throw new Error('PCB SVG is invalid or too large.');
+  }
+  const result = await dialog.showSaveDialog(window, {
+    title: 'Export PCB SVG',
+    defaultPath: filename,
+    filters: [{ name: 'PCB SVG', extensions: ['svg'] }],
+  });
+  if (result.canceled || !result.filePath) return { canceled: true };
+  await fs.writeFile(result.filePath, contents, 'utf8');
+  return { canceled: false, path: result.filePath };
+});
+
 ipcMain.handle('library:export', async (event, library) => {
   if (!window || event.sender !== window.webContents) {
     throw new Error('The component library is available in the main window.');

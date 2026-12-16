@@ -5,11 +5,11 @@ import {
 import { addPcbFeature, updatePcbFeature } from './pcbFeatures.js';
 import { getRemainingPcbAirwires, movePcbTraceVertex, normalizePcbRouting,
   routePcbPads, updatePcbOptions, validatePcbRouting } from './pcbRouting.js';
+import { getPcbLayerGeometry, pcbPolygonPath } from './pcbIsolation.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const MIN_VIEW_WIDTH = 18;
 const MAX_VIEW_WIDTH = 1200;
-const GRID_MM = 5;
 
 function svgNode(parent, tag, attributes = {}, content) {
   const element = document.createElementNS(SVG_NS, tag);
@@ -62,12 +62,14 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     componentCount: document.getElementById('pcbComponentCount'),
     airwireCount: document.getElementById('pcbAirwireCount'),
     routeHint: document.getElementById('pcbRouteHint'),
+    workspaceGrid: document.getElementById('pcbWorkspaceGrid'),
     propertiesTab: document.getElementById('pcbPropertiesTab'),
     optionsTab: document.getElementById('pcbOptionsTab'),
     optionsPanel: document.getElementById('pcbOptionsPanel'),
     inspectorSection: document.querySelector('.inspector-section'),
     optionInputs: {
       traceWidth: document.getElementById('pcbTraceWidth'),
+      isolationWidth: document.getElementById('pcbIsolationWidth'),
       bendAngle: document.getElementById('pcbBendAngle'),
       gridSize: document.getElementById('pcbGridSize'),
       clearance: document.getElementById('pcbClearance'),
@@ -84,15 +86,16 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   });
   const defs = svgNode(svg, 'defs');
   const gridId = `pcb-grid-${Math.random().toString(36).slice(2)}`;
-  const gridPattern = svgNode(defs, 'pattern', {
-    id: gridId, patternUnits: 'userSpaceOnUse', width: GRID_MM, height: GRID_MM,
-  });
-  svgNode(gridPattern, 'circle', { cx: 0, cy: 0, r: .13, fill: '#9ccbc5' });
-  const grid = svgNode(svg, 'rect', {
-    class: 'pcb-grid', x: -2000, y: -2000, width: 4000, height: 4000,
-    fill: `url(#${gridId})`,
-  });
   const boardLayer = svgNode(svg, 'g', { class: 'pcb-board-layer' });
+  const gridPatterns = [1, 5].map((multiple) => {
+    const pattern = svgNode(defs, 'pattern', { id: `${gridId}-${multiple}`, patternUnits: 'userSpaceOnUse' });
+    const line = svgNode(pattern, 'path', { fill: 'none', stroke: '#94bbb1',
+      'stroke-opacity': multiple === 1 ? .35 : .65 });
+    const overlay = svgNode(svg, 'rect', { class: 'pcb-grid', x: -2000, y: -2000,
+      width: 4000, height: 4000, fill: `url(#${gridId}-${multiple})` });
+    return { pattern, line, overlay, multiple };
+  });
+  const isolationLayer = svgNode(svg, 'g', { class: 'pcb-isolation-layer' });
   const airwiresLayer = svgNode(svg, 'g', { class: 'pcb-airwires-layer' });
   const tracesLayer = svgNode(svg, 'g', { class: 'pcb-traces-layer' });
   const featuresLayer = svgNode(svg, 'g', { class: 'pcb-features-layer' });
@@ -112,6 +115,8 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   let currentPcb = null;
   let viewBox = null;
   let initialized = false;
+  let bareBoard = false;
+  let showIsolation = false;
   const listeners = [];
 
   function listen(element, type, callback, options) {
@@ -139,6 +144,21 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   function setView(next) {
     viewBox = next;
     svg.setAttribute('viewBox', `${next.x} ${next.y} ${next.width} ${next.height}`);
+    renderGrid();
+  }
+
+  function renderGrid() {
+    const step = currentPcb?.options.gridSize ?? 0.5;
+    svg.dataset.gridMm = String(step);
+    const pixelsPerMm = container.clientWidth / (viewBox?.width ?? 120);
+    for (const { pattern, line, overlay, multiple } of gridPatterns) {
+      const pitch = step * multiple;
+      pattern.setAttribute('width', pitch);
+      pattern.setAttribute('height', pitch);
+      line.setAttribute('d', `M0 ${pitch}V0H${pitch}`);
+      line.setAttribute('stroke-width', Math.min(pitch * .12, 0.85 / Math.max(0.01, pixelsPerMm)));
+      overlay.style.display = pitch * pixelsPerMm >= 2.4 ? '' : 'none';
+    }
   }
 
   function resetView() {
@@ -247,6 +267,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       const style = trace.layer === 'B.Cu' ? 'pcb-trace pcb-trace-back' : 'pcb-trace';
       svgNode(group, 'polyline', {
         class: style, points: path, fill: 'none', stroke: trace.color,
+        'data-default-finish': trace.color === '#27a3a8' ? 'true' : 'false',
         'stroke-width': trace.width, 'stroke-linecap': 'round',
         'stroke-linejoin': 'round',
       });
@@ -408,7 +429,16 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     const documentValue = circuit();
     const footprints = getPcbFootprints(documentValue, pcb);
     const airwires = getRemainingPcbAirwires(documentValue, pcb);
+    svg.dataset.bare = String(bareBoard);
+    svg.style.setProperty('--pcb-mask', pcb.options.solderMaskColor);
     renderBoard(pcb.board);
+    renderGrid();
+    isolationLayer.replaceChildren();
+    if (showIsolation) {
+      const { isolation } = getPcbLayerGeometry(pcb, footprints, pcb.options.copperLayer);
+      const d = pcbPolygonPath(isolation);
+      if (d) svgNode(isolationLayer, 'path', { class: 'pcb-isolation', d, 'fill-rule': 'evenodd' });
+    }
     renderAirwires(airwires);
     renderTraces(pcb.traces);
     renderFeatures(pcb);
@@ -422,6 +452,12 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     if (controls.rotate) controls.rotate.disabled = selected?.kind !== 'component';
     for (const [name, input] of Object.entries(controls.optionInputs)) {
       if (input && document.activeElement !== input) input.value = String(pcb.options[name]);
+    }
+    for (const input of [controls.workspaceGrid, controls.optionInputs.gridSize]) {
+      if (!input) continue;
+      const value = String(pcb.options.gridSize);
+      if (![...input.options].some((option) => option.value === value)) input.add(new Option(`${value} mm`, value));
+      input.value = value;
     }
     const traceColorValue = document.getElementById('pcbTraceColorValue');
     const maskColorValue = document.getElementById('pcbMaskColorValue');
@@ -900,6 +936,11 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       render(next);
     });
   }
+  listen(controls.workspaceGrid, 'change', () => {
+    const next = updatePcbOptions(circuit(), currentPcb || layout(), { gridSize: Number(controls.workspaceGrid.value) });
+    propose(next);
+    render(next);
+  });
   listen(controls.fit, 'click', resetView);
   listen(controls.width, 'change', resizeFromInputs);
   listen(controls.height, 'change', resizeFromInputs);
@@ -908,6 +949,10 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   update();
   return {
     update, resetView, setSelection: select, showSidebar,
+    setPresentation(presentation) {
+      ({ bareBoard, showIsolation } = presentation);
+      if (currentPcb) render(currentPcb);
+    },
     destroy() {
       for (const remove of listeners) remove();
       svg.remove();
