@@ -107,4 +107,7 @@ export async function checkPcbTransfer(page) {
   assert.equal(await page.getByLabel('Include in toolpath').isChecked(), false);
   const group = objects.getByText(/^PCB drills/).first();
   assert.ok(await group.count());
+  await page.getByRole('button', { name: 'Preview PCB isolation', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.stage').dataset.view === 'cnc');
+  assert.match(await page.locator('#cncJobNotice').textContent(), /PCB isolation · 0\.\d{3} mm cutting width/);
 }

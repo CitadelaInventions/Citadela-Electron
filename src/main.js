@@ -2309,6 +2309,10 @@ function start() {
         openPreview: () => switchView('cnc'), save: saveGcode });
       cncDesigner = createCncDesigner({
         getPcb: () => doc.pcb, openPreview: (job) => cnc.previewDesign(job), save: saveGcode,
+        getPcbMillingSettings: () => {
+          if (!$('pcbMillingSettings').checkValidity()) throw new Error('Review the bit and pass settings in PCB → CNC Manufacturing.');
+          return cnc.readMillingSettings();
+        },
         async saveSvg(file, text) {
           if (window.circuitFiles?.savePcbSvg) return window.circuitFiles.savePcbSvg(file, text);
           const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
@@ -2640,8 +2644,7 @@ $('pcbExportSvg').addEventListener('click', exportSvg);
 $('pcbSendToDesigner').addEventListener('click', () => {
   const form = $('pcbMillingSettings');
   if (!form.reportValidity()) return;
-  const values = Object.fromEntries([...form.elements].filter((field) => field.name).map((field) =>
-    [field.name, field.type === 'checkbox' ? field.checked : field.type === 'number' ? field.valueAsNumber : field.value]));
+  const values = cnc.readMillingSettings();
   try {
     const design = createPcbCncDesign(doc, values);
     const diameter = effectiveCutDiameter(values);

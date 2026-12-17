@@ -321,6 +321,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   showLive();
   return {
     refreshBoard,
+    readMillingSettings: readSettings,
     isDesignerJob: () => Boolean(source?.designer),
     previewDesign(job) {
       startInputs.forEach((field, index) => { field.value = [0, 0, job.startZ, job.surface][index]; });

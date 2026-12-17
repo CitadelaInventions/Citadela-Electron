@@ -26,7 +26,8 @@ export function createPcbCncDesign(document, { mirrorBack, depth }) {
     };
   }
   const items = [];
-  if (geometry.isolation.length) items.push(item(`${prefix} isolation`, 'pocket', allRings(geometry.isolation), depth, true));
+  if (geometry.isolation.length) items.push(item(`${prefix} isolation`, 'pocket', allRings(geometry.isolation), depth, true,
+    { pcbRole: 'isolation', pcbThickness: thickness }));
   if (geometry.copper.length) items.push(item(`${prefix} copper reference`, 'path', allRings(geometry.copper), depth, false));
   items.push(item('PCB outline', 'outside', [board.points], thickness, false));
   const holes = new Map();

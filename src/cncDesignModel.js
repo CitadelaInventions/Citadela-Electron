@@ -43,13 +43,30 @@ function offset(paths, distance) {
   return result;
 }
 
+function estimatedPocketWidth(rings, diameter) {
+  if (rings.reduce((count, ring) => count + ring.length, 0) > 5000) return null;
+  let low = 0;
+  let high = diameter;
+  for (let pass = 0; pass < 12 && high - low > .001; pass += 1) {
+    const midpoint = (low + high) / 2;
+    if (offset(rings, -midpoint / 2).length) low = midpoint;
+    else high = midpoint;
+  }
+  return Math.floor(low * 1000) / 1000;
+}
+
 function compensated(layer, operation, diameter, limit) {
-  if (operation === 'path' || operation === 'drill') return layer.paths;
+  if (operation === 'path' || operation === 'drill') return { paths: layer.paths };
   if (!layer.closed) throw new Error('Choose Mill on path or Drill for open geometry.');
   const paths = layer.paths.map((path) => path.map(({ x, y }) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) })));
   const rings = ClipperLib.Clipper.SimplifyPolygons(paths, ClipperLib.PolyFillType.pftEvenOdd);
   const sign = operation === 'outside' ? 1 : -1;
   let adjusted = offset(rings, sign * diameter / 2);
+  if (!adjusted.length) return {
+    paths: [],
+    narrow: rings.length > 0 && sign < 0,
+    maxWidth: rings.length && sign < 0 ? estimatedPocketWidth(rings, diameter) : null,
+  };
   const results = [];
   let vertices = 0;
   for (let pass = 0; adjusted.length; pass += 1) {
@@ -59,7 +76,7 @@ function compensated(layer, operation, diameter, limit) {
     if (operation !== 'pocket') break;
     adjusted = offset(adjusted, -diameter * .45);
   }
-  return results;
+  return { paths: results };
 }
 
 function tracePath(output, path, layer, cut, item, settings) {
@@ -127,11 +144,16 @@ export function planCncDesign(settings, items) {
     }
     output.push(`; ${item.name.replace(/[^\p{L}\p{N} ._+-]+/gu, ' ')}`);
     let hasCut = false;
+    let narrow = false;
+    let maxWidth = 0;
     for (const layer of layers) {
       const depth = item.depth * layer.fraction;
       const passes = Math.max(1, Math.ceil(depth / settings.stepDown - 1e-10));
       if (passes > MAX_LINES / 4) throw new Error('The depth and step-down produce too many passes.');
-      const paths = compensated(layer, item.operation, settings.diameter, MAX_LINES - output.length);
+      const { paths, narrow: tooNarrow, maxWidth: layerWidth } =
+        compensated(layer, item.operation, settings.diameter, MAX_LINES - output.length);
+      narrow ||= Boolean(tooNarrow);
+      maxWidth = Math.max(maxWidth, layerWidth ?? 0);
       for (let pass = 1; pass <= passes; pass += 1) {
         const cut = -Math.min(depth, pass * settings.stepDown);
         for (const path of paths) {
@@ -141,9 +163,17 @@ export function planCncDesign(settings, items) {
         }
       }
     }
-    if (!hasCut) skipped.push(item.name);
+    if (!hasCut) {
+      const operation = { pocket: 'Mill pocket', inside: 'Inside profile', outside: 'Outside profile',
+        path: 'Mill on path', drill: 'Drill' }[item.operation];
+      const reason = narrow
+        ? `the ${fmt(settings.diameter)} mm cutting width does not fit inside this geometry.${maxWidth
+          ? ` The widest region starts to fit a cutter around ${maxWidth} mm wide.` : ''}`
+        : 'this object has no usable geometry for the selected operation.';
+      skipped.push(`${item.name} (${operation}) — ${reason}`);
+    }
   }
-  if (skipped.length) throw new Error(`The cutter cannot make these objects at their current size: ${skipped.join(', ')}.`);
+  if (skipped.length) throw new Error(skipped.join('\n'));
   output.push('M5', 'M30', '');
   return { file: 'Citadela-CNC-Design.nc', text: output.join('\n'), outline, surface: 0, startZ: settings.clearance,
     notice: overcut ? `${overcut} object(s) cut deeper than the stock thickness.` : '' };

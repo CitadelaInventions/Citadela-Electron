@@ -14,7 +14,12 @@ assert.match(job.text, /G1 Z-3 F80/);
 assert.ok(parseGcode(job.text, { start: { x: 0, y: 0, z: job.startZ } }).moves.length > 100);
 assert.throws(() => planCncDesign(DEFAULT_STOCK, [{ ...profile, tabCount: 100 }]), /Holding tabs overlap/);
 assert.throws(() => planCncDesign(DEFAULT_STOCK, [{ ...profile, x: 2 }]), /extends outside/);
-assert.throws(() => planCncDesign(DEFAULT_STOCK, [{ ...profile, width: 1, tabs: false, operation: 'pocket' }]), /cannot make/);
+assert.throws(() => planCncDesign(DEFAULT_STOCK, [{ ...profile, width: 1, tabs: false, operation: 'pocket' }]),
+  /Board cutout \(Mill pocket\).*1\.5 mm cutting width.*around (?:0\.99\d|1) mm/);
+assert.throws(() => planCncDesign(DEFAULT_STOCK, [{ ...profile, width: 1, tabs: false, operation: 'inside' }]),
+  /Board cutout \(Inside profile\).*1\.5 mm cutting width/);
+assert.throws(() => planCncDesign(DEFAULT_STOCK, [{ ...profile, type: 'image', tabs: false, operation: 'pocket',
+  art: { layers: [] } }]), /no usable geometry/);
 const angled = designGeometry({ ...profile, rotation: 90 })[0].paths[0][0];
 assert.ok(Math.abs(angled.x - 35) < 1e-8 && Math.abs(angled.y - 20) < 1e-8);
 

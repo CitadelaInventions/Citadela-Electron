@@ -1,6 +1,7 @@
 import { DEFAULT_STOCK, designGeometry, planCncDesign } from './cncDesignModel.js';
 import { svgArtworkPaths, traceImage, traceText } from './cncArtwork.js';
 import { createCncDesignView3d } from './cncDesignView3d.js';
+import { effectiveCutDiameter } from './pcbMilling.js';
 
 const STORAGE = 'citadela-cnc-design';
 const SVG = 'http://www.w3.org/2000/svg';
@@ -101,7 +102,7 @@ function installImageConverter(place, saveSvg) {
   lookup('cncDesignImage').addEventListener('click', () => dialog.showModal());
 }
 
-export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
+export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, save, saveSvg }) {
   const svg = lookup('cncDesignPlan');
   const perspective = lookup('cncDesignPerspective');
   const stockForm = lookup('cncDesignStock');
@@ -111,6 +112,7 @@ export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
   const pane = lookup('cncDesignerPanel');
   const hint = lookup('cncDesignHint');
   const status = lookup('cncDesignStatus');
+  const pcbPreview = lookup('cncDesignPcbPreview');
   const textCache = new WeakMap();
   let scene;
   let is3d = false;
@@ -222,6 +224,12 @@ export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
   function refresh() {
     inspector();
     draw();
+    pcbPreview.hidden = !pcbIsolationItems().length;
+  }
+
+  function pcbIsolationItems() {
+    return items.filter((item) => item.pcbImport && item.operation === 'pocket' && item.enabled !== false &&
+      (!item.pcbRole || item.pcbRole === 'isolation'));
   }
 
   function place(type, extra = {}) {
@@ -341,6 +349,7 @@ export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
     selected[target.name] = fieldValue(target);
     if (target.name === 'operation' && ['drill', 'pocket'].includes(selected.operation)) selected.tabs = false;
     if (['operation', 'tabs', 'name'].includes(target.name)) inspector();
+    pcbPreview.hidden = !pcbIsolationItems().length;
     draw();
     persist();
   });
@@ -373,9 +382,29 @@ export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
         const job = planCncDesign(stock, items.map((item) => ({ ...item, renderArt: geometry(item) })));
         status.textContent = job.notice;
         await output(job);
-      } catch (error) { status.textContent = error.message; }
+      } catch (error) {
+        const pcbBlocked = pcbIsolationItems().some((item) => error.message.includes(`${item.name} (Mill pocket)`));
+        status.textContent = error.message + (pcbBlocked ? '\nUse Preview PCB isolation to run the isolation with the PCB milling bit.' : '');
+      }
     });
   }
+  pcbPreview.addEventListener('click', async () => {
+    try {
+      const isolation = pcbIsolationItems();
+      if (!isolation.length) return;
+      const tool = getPcbMillingSettings();
+      const depth = Math.max(...isolation.map((item) => item.depth));
+      const diameter = effectiveCutDiameter({ ...tool, depth });
+      if (!(diameter >= .01) || !Number.isFinite(diameter)) throw new Error('Enter a valid bit in PCB → CNC Manufacturing.');
+      const settings = { ...stock, thickness: isolation[0].pcbThickness ?? stock.thickness,
+        diameter, stepDown: tool.stepDown, clearance: tool.clearance,
+        feed: tool.feed, plunge: tool.plunge, spindle: tool.spindle };
+      const job = planCncDesign(settings, isolation);
+      const bit = `PCB isolation · ${diameter.toFixed(3)} mm cutting width at ${depth} mm depth`;
+      status.textContent = bit;
+      await openPreview({ ...job, notice: [bit, job.notice].filter(Boolean).join(' · ') });
+    } catch (error) { status.textContent = error.message; }
+  });
   installImageConverter(place, saveSvg);
   fields(stockForm, stock);
   refresh();
