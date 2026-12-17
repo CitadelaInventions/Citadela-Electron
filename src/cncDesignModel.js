@@ -17,11 +17,11 @@ export function designGeometry(item, art = item.art) {
   const radians = rotation * Math.PI / 180;
   const sin = Math.sin(radians), cos = Math.cos(radians);
   const world = (point) => ({ x: x + point.x * cos - point.y * sin, y: y + point.x * sin + point.y * cos });
-  if (item.operation === 'drill' || type === 'point') {
+  if ((item.operation === 'drill' && !item.requiredDiameter) || type === 'point') {
     return [{ fraction: 1, paths: [[{ x, y }]], closed: false }];
   }
   if (art) return art.layers.map(({ fraction, paths }) => ({
-    fraction, closed: true,
+    fraction, closed: item.operation !== 'drill',
     paths: paths.map((path) => path.map((point) => world({
       x: (point.x - .5) * (type === 'text' ? art.width : item.width),
       y: (.5 - point.y) * (type === 'text' ? art.height : item.height),
@@ -101,7 +101,8 @@ function tracePath(output, path, layer, cut, item, settings) {
 }
 
 export function planCncDesign(settings, items) {
-  if (!items.length) throw new Error('Place at least one object on the board.');
+  items = items.filter((item) => item.enabled !== false);
+  if (!items.length) throw new Error('Include at least one object in the toolpath.');
   const outline = [{ x: 0, y: 0 }, { x: settings.width, y: 0 },
     { x: settings.width, y: settings.height }, { x: 0, y: settings.height }];
   const output = ['; Citadela CNC Designer', '; G54 X0 Y0 at lower left, Z0 on stock surface',
@@ -112,6 +113,9 @@ export function planCncDesign(settings, items) {
   let overcut = 0;
   const skipped = [];
   for (const item of ordered) {
+    if (item.operation === 'drill' && item.requiredDiameter && Math.abs(settings.diameter - item.requiredDiameter) > .005) {
+      throw new Error(`${item.name} requires a ${item.requiredDiameter} mm drill bit. Export drill sizes as separate jobs.`);
+    }
     if (item.depth > settings.thickness) overcut += 1;
     const layers = designGeometry(item, item.renderArt || item.art);
     if (layers.some(({ paths }) => paths.some((path) => path.some(({ x, y }) =>

@@ -28,6 +28,7 @@ export function createCncScene(container, onContext) {
   let completed;
   let partial;
   let tip;
+  let liveMode = false;
   let focus = new THREE.Vector3();
   let span = 15;
   let visible = false;
@@ -137,6 +138,7 @@ export function createCncScene(container, onContext) {
     tip = new THREE.Mesh(cutter, new THREE.MeshBasicMaterial({ color: '#ab5207', depthTest: false }));
     tip.renderOrder = 4;
     tip.position.copy(start.set(program.start.x, program.start.y, program.start.z));
+    tip.visible = !liveMode;
     root.add(tip);
     fit();
   }
@@ -195,11 +197,33 @@ export function createCncScene(container, onContext) {
     render();
   }
 
+  function displayLive(progress, program) {
+    liveMode = Boolean(progress);
+    if (!tip) return;
+    tip.visible = !liveMode;
+    const color = liveMode ? '#08769e' : '#de791c';
+    completed.material.color.set(color);
+    if (progress && program) {
+      completed.geometry.setDrawRange(0, progress.cursor * 2);
+      const move = program.moves[progress.cursor];
+      partial.visible = Boolean(move && progress.part);
+      if (partial.visible) {
+        const attribute = partial.geometry.attributes.position;
+        const { from, to } = move;
+        attribute.setXYZ(0, from.x, from.y, from.z);
+        attribute.setXYZ(1, from.x + (to.x - from.x) * progress.part,
+          from.y + (to.y - from.y) * progress.part, from.z + (to.z - from.z) * progress.part);
+        attribute.needsUpdate = true;
+      }
+    } else partial.visible = true;
+    render();
+  }
+
   const observer = new ResizeObserver(() => { if (visible && resize()) render(); });
   observer.observe(container);
   controls.addEventListener('change', render);
   return {
-    setProgram, setPosition, fit,
+    setProgram, setPosition, displayLive, fit,
     setSurface(value) {
       if (!Number.isFinite(value)) return;
       surfaceZ = value;

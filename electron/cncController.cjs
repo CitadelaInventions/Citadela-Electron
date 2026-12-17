@@ -1,5 +1,7 @@
 'use strict';
 
+const { createJobSender, prepareJob } = require('./cncJob.cjs');
+const { isIP } = require('node:net');
 const AXES = ['x', 'y', 'z'];
 const FIRMWARE = new Set(['grbl', 'grblhal']);
 const BAUD_RATES = new Set([9600, 19200, 38400, 57600, 115200, 230400, 250000, 460800, 921600]);
@@ -34,7 +36,12 @@ function statusReport(line, previousOffset, scale, previousRates = {}) {
   const rate = (text) => /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text ?? '') ? Number(text) : null;
   const rawFeed = rate(feed) ?? previousRates?.rawFeed ?? null;
   const workSystem = fields.get('WCS');
+  const sourceLine = fields.get('Ln');
+  const buffer = fields.get('Bf')?.split(',')[1];
   return { state, machine: inMm(machine), work: inMm(work), offset, rawFeed,
+    line: /^\d+$/.test(sourceLine ?? '') ? Number(sourceLine) : null,
+    buffer: /^\d+$/.test(buffer ?? '') ? Number(buffer) : null,
+    stopped: stateText === 'Hold:0' || stateText === 'Door:0' || stateText === 'Door:1',
     workSystem: /^G5[4-9](?:\.[123])?$/.test(workSystem ?? '') ? workSystem : null,
     feed: rawFeed !== null && scale !== null ? rawFeed * scale : null,
     spindle: rate(spindle) ?? previousRates?.spindle ?? null };
@@ -71,20 +78,25 @@ function jogCommand(request) {
   return `$J=G90 G21 X${fmt(request.x)} Y${fmt(request.y)} F${fmt(feed)}`;
 }
 
-function createCncController({ listPorts, makePort, emit, now = Date.now }) {
+function createCncController({ listPorts, makePort, makeNetwork, emit, now = Date.now }) {
   let connection = null;
   let closing = false;
+  let lastJob = null;
+  let positionUnverified = false;
+  let sender = { polling: true, interval: REPORT_INTERVAL, single: false, step: false };
   const ports = async () => (await listPorts()).map(({ path, manufacturer }) =>
     ({ path, manufacturer: manufacturer || '' }));
 
   function snapshot() {
     const c = connection;
-    if (!c) return { connected: false, state: 'Disconnected', settings: [] };
-    const fresh = c.reportAt !== null && now() - c.reportAt <= MAX_REPORT_AGE && !c.fault;
+    if (!c) return { connected: false, state: 'Disconnected', settings: [], job: lastJob, sender };
+    const fresh = c.reportAt !== null && now() - c.reportAt <= Math.max(MAX_REPORT_AGE, sender.interval * 3) && !c.fault;
     return {
-      connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing || awaitingHome(c)),
+      connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing || c.configuringWifi || c.job.active() || awaitingHome(c)),
       state: c.fault ? 'Connection error' : fresh ? c.report.state : 'Waiting for status',
-      path: c.path, firmware: c.firmware, identity: c.identity,
+      path: c.path, firmware: c.firmware, identity: c.identity, driver: c.driver, sender,
+      wifi: c.firmware === 'grblhal' && c.driver === 'serial' && c.settings.has('73') && c.settings.has('70'),
+      job: c.job.view() ?? lastJob, positionUnverified,
       work: fresh ? c.report.work : null, machine: fresh ? c.report.machine : null,
       feed: fresh ? c.report.feed : null, spindle: fresh ? c.report.spindle : null,
       homeId: c.homeId, homed: Boolean(c.homePosition), workArea: workArea(c, fresh ? c.report : null),
@@ -106,9 +118,11 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
       c.homeId += 1;
       c.homeCompletedAt = now();
       c.offset = null;
+      positionUnverified = false;
     }
     if (error) pending.reject(new Error(error));
     else pending.resolve();
+    if (pending.motion && !sender.polling && connection === c && !c.fault && c.port.isOpen) write(c, '?');
     publish();
   }
 
@@ -116,6 +130,7 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     if (connection !== c) return;
     c.fault = error?.message || String(error);
     c.reportAt = null;
+    c.job.lost('The connection failed while sending. Check the machine locally.');
     settle(c, c.fault);
     log(c.fault);
     publish();
@@ -126,13 +141,13 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     c.port.write(data, (error) => { if (error) fault(c, error); });
   }
 
-  function send(c, command, { timeout = 7000, motion = false } = {}) {
+  function send(c, command, { timeout = 7000, motion = false, privateSetting = false } = {}) {
     if (connection !== c || c.fault) throw new Error('Reconnect the CNC controller.');
     if (c.pending) throw new Error('Wait for the controller to finish the current command.');
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => fault(c, new Error('Controller acknowledgment timed out. Reconnect before sending more commands.')), timeout);
       c.pending = { timer, resolve, reject, motion, command };
-      log(`› ${command}`);
+      log(privateSetting ? '› Writing Wi-Fi credentials' : `› ${command}`);
       publish();
       try { write(c, `${command}\n`); } catch (error) { fault(c, error); }
     });
@@ -147,7 +162,13 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
       await send(c, '$G');
     } catch (error) {
       if (connection === c) log(error.message);
-    } finally { c.syncing = false; if (connection === c) publish(); }
+    } finally {
+      c.syncing = false;
+      if (connection === c) {
+        if (!sender.polling && !c.fault) write(c, '?');
+        publish();
+      }
+    }
   }
 
   function receive(c, data) {
@@ -173,16 +194,20 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
           c.homePosition = report.machine;
           c.homeCompletedAt = null;
         }
+        c.job.report(report);
         publish();
-        if (c.needsSync && !c.pending && !c.syncing && !c.fault && ['Idle', 'Alarm'].includes(report.state)) {
+        if (c.needsSync && !c.job.active() && !c.pending && !c.syncing && !c.configuringWifi &&
+            !c.fault && ['Idle', 'Alarm'].includes(report.state)) {
           void synchronize(c);
         }
         continue;
       }
-      log(line);
+      if (!c.configuringWifi && !/^\$(?:74|75|76|77|330|331)\s*=/i.test(line) &&
+          !(c.job.active() && /^ok$/i.test(line))) log(line);
       if (/^(?:Grbl(?=\s|HAL)|\[(?:VER|FIRMWARE):)/i.test(line)) {
         c.identity = line;
         if (/^Grbl/i.test(line)) {
+          if (!c.job.finishStopped()) c.job.lost('The controller restarted during the program. Verify the machine position.');
           c.scale = null;
           c.offset = null;
           c.workSystem = null;
@@ -196,7 +221,7 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
         }
       }
       const setting = line.match(/^\$(\d{1,5})=([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s|$)/);
-      if (setting) {
+      if (setting && !['74', '75', '76', '77', '330', '331'].includes(setting[1])) {
         c.settings.set(setting[1], setting[2]);
         if (setting[1] === '13') {
           const scale = Number(setting[2]) ? 25.4 : 1;
@@ -205,10 +230,14 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
         }
       }
       if (/^\[GC:/i.test(line)) c.workSystem = line.match(/\bG(?:5[4-9](?:\.[123])?)\b/)?.[0] ?? null;
-      if (/^ok$/i.test(line)) settle(c);
+      if (/^ok$/i.test(line)) {
+        if (c.job.active()) c.job.acknowledge();
+        else settle(c);
+      }
       else if (/^(?:error:|alarm:)/i.test(line)) {
         c.reportAt = null;
-        settle(c, line);
+        if (c.job.active()) c.job.rejection(line);
+        else settle(c, c.configuringWifi ? line.split(/\s/, 1)[0] : line);
       }
       publish();
     }
@@ -217,6 +246,8 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
   async function disconnect() {
     const c = connection;
     if (!c) return;
+    if (c.job.active()) throw new Error('Stop the program before disconnecting.');
+    lastJob = c.job.view() ?? lastJob;
     connection = null;
     closing = true;
     clearInterval(c.poll);
@@ -228,20 +259,50 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     } finally { closing = false; }
   }
 
-  async function connect({ path, baud, firmware }) {
+  function poll(c) {
+    if (connection !== c || c.fault) return;
+    try {
+      if (c.job.tick(sender.interval, c.report)) {
+        fault(c, new Error('Controller reset was not confirmed. Reconnect after checking the machine.'));
+        return;
+      }
+      if (sender.polling || c.job.active() || c.needsSync || c.pending?.motion || awaitingHome(c)) write(c, '?');
+      publish();
+    } catch (error) { fault(c, error); }
+  }
+
+  function setPollingTimer(c) {
+    clearInterval(c.poll);
+    c.poll = setInterval(() => poll(c), sender.interval);
+    c.poll.unref?.();
+  }
+
+  async function connect({ path, baud, firmware, driver = 'serial', host, networkPort }) {
     if (connection || closing) throw new Error('Disconnect the current CNC controller first.');
-    if (!FIRMWARE.has(firmware) || !BAUD_RATES.has(baud) || typeof path !== 'string' ||
+    if (!FIRMWARE.has(firmware)) throw new Error('Choose a supported firmware.');
+    if (driver === 'tcp') {
+      if (!makeNetwork || typeof host !== 'string' || !(isIP(host) || /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(host)) ||
+          !Number.isInteger(networkPort) || networkPort < 1 || networkPort > 65535) throw new Error('Enter the controller hostname and TCP port.');
+      path = isIP(host) === 6 ? `[${host}]:${networkPort}` : `${host}:${networkPort}`;
+    } else if (driver !== 'serial' || !BAUD_RATES.has(baud) || typeof path !== 'string' ||
         !(await ports()).some((port) => port.path === path)) throw new Error('Choose an available port, firmware and baud rate.');
     if (connection || closing) throw new Error('A CNC connection is already opening.');
-    const port = makePort({ path, baudRate: baud, autoOpen: false, dataBits: 8, stopBits: 1, parity: 'none' });
-    const c = connection = { port, path, firmware, buffer: '', pending: null, report: null, reportAt: null,
+    const port = driver === 'tcp' ? makeNetwork({ host, port: networkPort })
+      : makePort({ path, baudRate: baud, autoOpen: false, dataBits: 8, stopBits: 1, parity: 'none' });
+    const c = connection = { port, path, firmware, driver, buffer: '', pending: null, report: null, reportAt: null,
       scale: null, offset: null, workSystem: null, identity: '', settings: new Map(), fault: null, needsSync: true,
       homeId: 0, homePosition: null, homeCompletedAt: null };
+    c.job = createJobSender({ write: (data) => write(c, data), now, changed: () => {
+      if (['stopping', 'failed'].includes(c.job.view()?.phase)) positionUnverified = true;
+      publish();
+    } });
     port.on('data', (data) => receive(c, data));
     port.on('error', (error) => fault(c, error));
     port.on('close', () => {
       if (connection !== c) return;
       clearInterval(c.poll);
+      c.job.lost('Connection closed while sending. Check the machine locally.');
+      lastJob = c.job.view() ?? lastJob;
       connection = null;
       settle(c, 'The CNC serial port closed.');
       publish();
@@ -252,11 +313,7 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
         if (port.isOpen) await new Promise((resolve) => port.close(() => resolve()));
         return;
       }
-      c.poll = setInterval(() => {
-        if (connection !== c) return;
-        try { write(c, '?'); publish(); } catch (error) { fault(c, error); }
-      }, REPORT_INTERVAL);
-      c.poll.unref?.();
+      setPollingTimer(c);
       publish();
     } catch (error) {
       if (connection === c) await disconnect();
@@ -267,10 +324,31 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
   async function command(action, request = {}) {
     if (action === 'list') return ports();
     if (action === 'snapshot') return snapshot();
+    if (action === 'sender-options') {
+      if (connection?.job.active()) throw new Error('Finish or stop the program before changing sender options.');
+      const { polling, interval, single, step = false } = request;
+      if (typeof polling !== 'boolean' || typeof single !== 'boolean' || typeof step !== 'boolean' ||
+          !Number.isInteger(interval) || interval < 100 || interval > 2000) throw new Error('Use a status interval of 100–2000 ms.');
+      sender = { polling, interval, single, step };
+      if (connection?.port.isOpen) setPollingTimer(connection);
+      publish();
+      return;
+    }
     if (action === 'connect') return connect(request);
     if (action === 'disconnect') return disconnect();
     const c = connection;
     if (!c?.port.isOpen) throw new Error('Connect a CNC controller first.');
+    if (action === 'status') { write(c, '?'); return; }
+    if (action === 'stop-job') {
+      if (!c.job.active()) throw new Error('There is no active program.');
+      c.job.stop();
+      return;
+    }
+    if (c.job.active()) {
+      if (action === 'pause-job' || action === 'hold') return c.job.pause();
+      if (action === 'resume-job' || action === 'resume') return c.job.resume();
+      throw new Error('Pause, resume or stop the running program before sending other commands.');
+    }
     if (action === 'hold' || action === 'cancel-jog') {
       write(c, action === 'hold' ? '!' : Buffer.from([0x85]));
       return;
@@ -283,6 +361,50 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     }
     if (c.fault || live.state === 'Waiting for status') throw new Error('Wait for a live controller status.');
     if (live.busy) throw new Error('Wait for the current CNC command to finish.');
+    if (action === 'start-job') {
+      if (live.state !== 'Idle' || live.workSystem !== 'G54' || !live.work || positionUnverified) {
+        throw new Error('Start requires Idle, a verified position and active G54 work coordinates.');
+      }
+      if (typeof request.key !== 'string' || request.key.length > 80) throw new Error('Load a G-code program first.');
+      if (!request.start || AXES.some((axis) => !Number.isFinite(request.start[axis]) ||
+          Math.abs(request.start[axis] - live.work[axis]) > .05)) throw new Error('The confirmed start position changed. Review it before starting.');
+      const blocks = prepareJob(request.text);
+      if (c.report.buffer && blocks.some((block) => block.text.length + 1 > c.report.buffer)) {
+        throw new Error('A G-code block exceeds the controller’s reported receive buffer.');
+      }
+      const { parseGcode } = await import('../src/gcodePreview.js');
+      parseGcode(request.text, { start: live.work });
+      const current = snapshot();
+      if (c !== connection || c.job.active() || current.state !== 'Idle' || current.busy ||
+          current.positionUnverified || current.workSystem !== 'G54' || !current.work ||
+          AXES.some((axis) => Math.abs(current.work[axis] - live.work[axis]) > .05)) {
+        throw new Error('The active machine position changed. Review it before starting.');
+      }
+      c.job.start(blocks, request.key, { ...sender, buffer: c.report.buffer });
+      return;
+    }
+    if (action === 'wifi') {
+      if (!live.wifi || live.state !== 'Idle') throw new Error('Connect an idle Wi-Fi-capable grblHAL controller by USB.');
+      const { ssid, password } = request;
+      const safe = (value) => typeof value === 'string' && /^[\x20-\x7e]*$/.test(value) &&
+        value === value.trim() && !/[?!~();]/.test(value);
+      if (!safe(ssid) || !ssid.length || ssid.length > 32 || !safe(password) ||
+          (password.length && (password.length < 8 || password.length > 32))) {
+        throw new Error('Use a 1–32 character SSID and either an empty or 8–32 character password. Use the controller web interface for credentials with reserved serial characters.');
+      }
+      c.configuringWifi = true;
+      publish();
+      try {
+        await send(c, `$74=${ssid}`, { privateSetting: true });
+        await send(c, `$75=${password}`, { privateSetting: true });
+        await send(c, '$73=1');
+        const services = Number(c.settings.get('70'));
+        if (!(services & 1)) await send(c, `$70=${services | 1}`);
+        c.needsSync = true;
+        write(c, '?');
+      } finally { c.configuringWifi = false; publish(); }
+      return;
+    }
     if (action === 'home') {
       if (!['Idle', 'Alarm'].includes(live.state)) throw new Error('Homing requires Idle or Alarm state.');
       c.offset = null;
@@ -295,6 +417,7 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     if (action === 'console') {
       const line = typeof request.line === 'string' ? request.line.trim() : '';
       if (!/^[\x20-\x7e]{1,79}$/.test(line)) throw new Error('Enter one command of up to 79 printable characters.');
+      if (/^\$(?:74|75|76|77|330|331)\s*=/i.test(line)) throw new Error('Use Sender Options to write Wi-Fi credentials.');
       if (!['Idle', 'Alarm', 'Check'].includes(live.state)) throw new Error('The controller is moving or paused. Use the dedicated motion controls.');
       if (line.toUpperCase() === '$H') return command('home');
       const readOnly = /^\$(?:\$|G|#|I|N|\d+)?$/i.test(line);
@@ -341,7 +464,7 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     throw new Error('Unknown CNC operation.');
   }
 
-  return { command, disconnect };
+  return { command, disconnect, isSending: () => Boolean(connection?.job.active()) };
 }
 
 module.exports = { createCncController, statusReport, jogCommand };

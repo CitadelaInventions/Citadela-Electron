@@ -46,6 +46,7 @@ def run_tests(npm, node, suite):
         run_step("model, AI pipeline and PCB logic tests", [npm, "run", "test:models"])
         run_step("CNC toolpath and G-code tests", [node, "tools/cnc.test.mjs"])
         run_step("CNC controller protocol tests", [node, "tools/cnc-controller.test.cjs"])
+        run_step("CNC live sender protocol tests", [node, "tools/cnc-job.test.cjs"])
         run_step("CNC designer and artwork tests", [node, "tools/cnc-design.test.mjs"])
         run_step("electromagnetism tests", [npm, "run", "test:field"])
     elif suite in ("packaged", "ai"):

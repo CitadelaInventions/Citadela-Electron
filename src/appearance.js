@@ -39,6 +39,13 @@ export function installAppearance(update) {
   const panels = document.getElementById('workspaceColorPanels');
   const inputs = new Map();
   const rootStyle = document.documentElement.style;
+  function chooseTab(tab) {
+    for (const item of tabs.children) {
+      const selected = item === tab;
+      item.setAttribute('aria-selected', String(selected));
+      document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
+    }
+  }
 
   function apply(key, hex) {
     if (/^#[0-9a-f]{6}$/i.test(hex ?? '')) {
@@ -98,13 +105,17 @@ export function installAppearance(update) {
       save();
     });
     panel.append(reset);
-    tab.addEventListener('click', () => {
-      for (const item of tabs.children) {
-        const selected = item === tab;
-        item.setAttribute('aria-selected', String(selected));
-        document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
-      }
-    });
+    tab.addEventListener('click', () => chooseTab(tab));
+  }
+  if (!document.body.classList.contains('popout-preview')) {
+    const sender = document.createElement('button');
+    sender.type = 'button';
+    sender.id = 'workspaceSenderTab';
+    sender.textContent = 'Sender Options';
+    sender.setAttribute('role', 'tab');
+    sender.setAttribute('aria-controls', 'workspaceSenderPanel');
+    tabs.append(sender);
+    sender.addEventListener('click', () => chooseTab(sender));
   }
   tabs.firstElementChild.click();
   read();

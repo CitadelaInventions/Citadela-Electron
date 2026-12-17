@@ -17,6 +17,7 @@ const { normalizeAiCatalog, promptCatalog } = require('./aiCatalog.cjs');
 const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase.cjs');
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 const { createCncController } = require('./cncController.cjs');
+const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
 
 if (process.platform === 'win32') app.commandLine.appendSwitch('force_high_performance_gpu');
 
@@ -709,14 +710,22 @@ const assetPath = (...parts) => path.join(__dirname, '..', 'assets', ...parts);
 const cncController = createCncController({
   listPorts: () => require('serialport').SerialPort.list(),
   makePort: (options) => new (require('serialport').SerialPort)(options),
+  makeNetwork: (options) => new CncTcpPort(options),
   emit: (event) => {
     if (window && !window.isDestroyed()) window.webContents.send('cnc:event', event);
   },
 });
+const cncPendant = createPendant(() => cncController.command('snapshot'));
 
 app.setName('Citadela Electron');
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  if (cncController.isSending()) {
+    event.preventDefault();
+    if (window && !window.isDestroyed()) window.focus();
+    return;
+  }
   cncController.disconnect().catch((error) => console.error(error));
+  cncPendant.stop();
   repairSessions.clear();
   bundledAiProcess?.kill('SIGTERM');
   bundledAiProcess = null;
@@ -782,6 +791,11 @@ function createWindow() {
 
   window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   window.once('ready-to-show', () => window.show());
+  window.on('close', (event) => {
+    if (!cncController.isSending()) return;
+    event.preventDefault();
+    dialog.showMessageBox(window, { type: 'info', message: 'Stop the CNC program before closing Citadela.' });
+  });
   window.once('closed', () => cncController.disconnect().catch((error) => console.error(error)));
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url);
@@ -962,6 +976,8 @@ ipcMain.handle('pcb:save-svg', async (event, filename, contents) => {
 
 ipcMain.handle('cnc:command', (event, action, request) => {
   if (!window || event.sender !== window.webContents) throw new Error('Open CNC in the main window.');
+  if (action === 'pendant-start') return cncPendant.start(request?.port, request?.lan === true);
+  if (action === 'pendant-stop') return cncPendant.stop();
   return cncController.command(action, request);
 });
 

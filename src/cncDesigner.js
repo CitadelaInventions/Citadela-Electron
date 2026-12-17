@@ -5,7 +5,7 @@ import { createCncDesignView3d } from './cncDesignView3d.js';
 const STORAGE = 'citadela-cnc-design';
 const SVG = 'http://www.w3.org/2000/svg';
 const SHAPES = { rectangle: 'Rectangle', circle: 'Ellipse', triangle: 'Triangle', line: 'Line',
-  point: 'Drill point', text: 'Text', image: 'Image' };
+  point: 'Drill point', text: 'Text', image: 'Image', pcb: 'PCB geometry' };
 const lookup = (id) => document.getElementById(id);
 const cap = (value, min, max) => Math.min(max, Math.max(min, value));
 const rounded = (number) => Number(number.toFixed(3));
@@ -152,8 +152,10 @@ export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
     itemForm.hidden = !selected;
     if (!selected) return;
     fields(itemForm, selected);
+    itemForm.elements.enabled.checked = selected.enabled !== false;
     const drill = selected.operation === 'drill';
-    const fixedOperations = selected.type === 'line' ? ['path', 'drill'] : selected.type === 'point' ? ['drill'] : null;
+    const fixedOperations = selected.type === 'line' ? ['path', 'drill']
+      : selected.type === 'point' || selected.requiredDiameter ? ['drill'] : null;
     for (const option of itemForm.elements.operation.options) {
       option.disabled = Boolean(fixedOperations && !fixedOperations.includes(option.value));
     }
@@ -202,10 +204,11 @@ export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
     svgNode(svg, 'circle', { cx: 0, cy: 0, r: Math.max(.18, margin * .082), fill: '#177d7d' });
     for (const { item, layers, selected } of drawings) {
       const group = svgNode(svg, 'g', { 'data-cnc-object': item.id,
-        class: selected ? 'cnc-drawing is-selected' : 'cnc-drawing' });
+        class: `cnc-drawing${selected ? ' is-selected' : ''}${item.enabled === false ? ' is-reference' : ''}` });
       for (const layer of layers) {
         if (layer.paths[0]?.length === 1) {
-          svgNode(group, 'circle', { cx: item.x, cy: -item.y, r: Math.max(.25, margin * .12), class: 'cnc-drill-point' });
+          for (const [point] of layer.paths) svgNode(group, 'circle',
+            { cx: point.x, cy: -point.y, r: Math.max(.25, margin * .065), class: 'cnc-drill-point' });
           continue;
         }
         const d = layer.paths.map((path) => path.map(({ x, y }, i) =>
@@ -241,7 +244,7 @@ export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
     const height = Math.max(.1, size * Math.min(1, 1 / ratio));
     const item = { id: crypto.randomUUID(), name: SHAPES[type], type, x: point.x, y: point.y,
       width, height, rotation: 0, depth: type === 'point' ? stock.thickness : .5,
-      operation: type === 'point' ? 'drill' : type === 'image' ? 'pocket' : 'path',
+      operation: type === 'point' ? 'drill' : type === 'image' ? 'pocket' : 'path', enabled: true,
       text: 'Text', font: 'Arial', align: 'center', textSize: Math.min(5, size / 3),
       tabs: false, tabCount: 2, tabWidth: 3, tabHeight: .3, ...extra };
     const art = type === 'text' ? geometry(item) : null;
@@ -378,6 +381,25 @@ export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
   refresh();
   finishPlacement();
   return {
+    importPcb(design, tool) {
+      if (items.some((item) => item.pcbImport) && !window.confirm('Replace the previous PCB import in this design?')) return false;
+      const manual = items.filter((item) => !item.pcbImport);
+      if (manual.length + design.items.length > 100) throw new Error('The layout has too many objects to add this PCB.');
+      if (!manual.length) Object.assign(stock, design.stock, tool);
+      else {
+        stock.width = Math.max(stock.width, design.stock.width);
+        stock.height = Math.max(stock.height, design.stock.height);
+      }
+      const imported = design.items.map((item) => ({ ...item, id: crypto.randomUUID() }));
+      items = [...manual, ...imported];
+      selected = imported[0];
+      fields(stockForm, stock);
+      finishPlacement();
+      refresh();
+      persist();
+      status.textContent = 'PCB imported. Enable the outline or a drill group when ready for that operation.';
+      return true;
+    },
     setVisible(visible) {
       pane.hidden = !visible;
       if (visible && is3d) scene.resize();

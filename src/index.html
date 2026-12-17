@@ -232,6 +232,7 @@
               <div class="cnc-buttons">
                 <button id="pcbPreviewGcode" type="button" class="pcb-tool">Preview toolpath</button>
                 <button id="pcbExportGcode" type="button" class="pcb-tool" disabled>Export G-code</button>
+                <button id="pcbSendToDesigner" type="button" class="pcb-tool">Open in CNC Designer</button>
               </div>
               <p id="pcbMillingStatus" class="cnc-status" role="status"></p>
             </section>
@@ -256,6 +257,7 @@
               <label class="cnc-design-item-picker">Objects <select id="cncDesignItems" aria-label="CNC design objects"></select></label>
               <form id="cncDesignItem" class="cnc-setup" hidden>
                 <label class="cnc-full">Name<input name="name" maxlength="60" required /></label>
+                <label class="cnc-check cnc-full"><input name="enabled" type="checkbox" /> Include in toolpath</label>
                 <label class="cnc-full">Operation<select name="operation">
                   <option value="path">Mill on path</option><option value="pocket">Mill pocket</option><option value="outside">Outside profile</option>
                   <option value="inside">Inside profile</option><option value="drill">Drill</option>
@@ -288,6 +290,20 @@
                 <button id="cncSimulationTab" type="button" role="tab" aria-controls="cncSimulationPanel" aria-selected="true">Simulation</button>
                 <button id="cncMachineTab" type="button" role="tab" aria-controls="cncMachinePanel" aria-selected="false">Machine</button>
               </div>
+              <section class="cnc-live-job" aria-label="Run G-code on machine">
+                <h2>Run on machine</h2>
+                <p id="cncRunFile" class="cnc-status">Load a program in Simulation.</p>
+                <div class="cnc-buttons">
+                  <button id="cncRunStart" type="button" class="pcb-tool pcb-route-tool" disabled>Start</button>
+                  <button id="cncRunPause" type="button" class="pcb-tool" disabled>Pause</button>
+                  <button id="cncRunResume" type="button" class="pcb-tool" disabled>Resume</button>
+                  <button id="cncRunStop" type="button" class="pcb-tool cnc-stop" disabled>Stop</button>
+                </div>
+                <div class="cnc-progress"><label for="cncRunProgress">Live cutting progress</label><output id="cncRunPercent">—</output></div>
+                <progress id="cncRunProgress" max="100" value="0"></progress>
+                <p id="cncRunStatus" class="cnc-status" role="status">Connect a controller in Machine.</p>
+                <p id="cncRunError" class="cnc-error" role="alert"></p>
+              </section>
               <div id="cncSimulationPanel" role="tabpanel" aria-labelledby="cncSimulationTab">
               <h2>CNC preview</h2>
               <label class="cnc-file-picker">Load G-code<input id="cncLoadFile" type="file" accept=".nc,.ngc,.gcode,.tap,.txt" /></label>
@@ -318,20 +334,22 @@
               <div id="cncMachinePanel" role="tabpanel" aria-labelledby="cncMachineTab" hidden>
                 <h2>Machine connection</h2>
                 <div class="cnc-setup">
-                  <label class="cnc-full">Serial port <select id="cncMachinePort"></select></label>
+                  <label class="cnc-full" id="cncMachineDeviceField">Serial port <select id="cncMachinePort"></select></label>
+                  <p class="cnc-full cnc-status" id="cncMachineEndpoint" hidden></p>
                   <label>Firmware <select id="cncFirmware"><option value="grbl">Grbl 1.1</option><option value="grblhal">grblHAL</option></select></label>
-                  <label>Baud <select id="cncBaud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option selected>115200</option><option>230400</option><option>250000</option><option>460800</option><option>921600</option></select></label>
+                  <label id="cncMachineBaudField">Baud <select id="cncBaud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option selected>115200</option><option>230400</option><option>250000</option><option>460800</option><option>921600</option></select></label>
                 </div>
                 <div class="cnc-buttons">
                   <button id="cncConnect" class="pcb-tool" type="button" disabled>Connect</button>
                   <button id="cncRefreshPorts" class="pcb-tool" type="button">Refresh ports</button>
+                  <button id="cncRefreshStatus" class="pcb-tool" type="button" disabled>Refresh status</button>
                 </div>
                 <p id="cncMachineState" class="cnc-status" role="status">Disconnected</p>
                 <p id="cncMachineCoordinates" class="cnc-machine-coordinates">Machine XYZ —</p>
                 <div class="cnc-buttons">
                   <button id="cncHome" class="pcb-tool" type="button" disabled>Home machine</button>
                   <button id="cncHold" class="pcb-tool" type="button" disabled>Feed hold</button>
-                  <button id="cncResume" class="pcb-tool" type="button" disabled>Resume</button>
+                  <button id="cncResume" class="pcb-tool" type="button" disabled>Resume feed</button>
                 </div>
                 <div class="cnc-setup cnc-zero-row">
                   <label>Zero work axes <select id="cncZeroAxes"><option value="xyz">XYZ</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
@@ -448,6 +466,38 @@
         <header><h2 id="workspaceOptionsTitle">Options</h2><form method="dialog"><button class="pcb-tool" aria-label="Close options">Close</button></form></header>
         <div class="cnc-panel-tabs" role="tablist" aria-label="Color settings"></div>
         <div id="workspaceColorPanels"></div>
+        <section id="workspaceSenderPanel" role="tabpanel" aria-labelledby="workspaceSenderTab" hidden>
+          <form id="cncSenderForm" class="cnc-setup">
+            <label class="cnc-check"><input name="single" type="checkbox" /> Single step mode</label>
+            <label class="cnc-check"><input name="polling" type="checkbox" /> Status polling</label>
+            <label class="cnc-check cnc-full"><input name="step" type="checkbox" /> Pause after each program block</label>
+            <label>Status interval · ms<input name="interval" type="number" min="100" max="2000" step="1" required /></label>
+            <label>Connection driver <select name="driver"><option value="serial">USB serial</option><option value="tcp">Network TCP / Telnet</option></select></label>
+            <label data-cnc-network>Controller host or IP <input name="host" maxlength="253" spellcheck="false" /></label>
+            <label data-cnc-network>Controller TCP port <input name="networkPort" type="number" min="1" max="65535" step="1" required /></label>
+            <button type="submit" class="pcb-tool">Save sender options</button>
+            <p class="cnc-full cnc-status" id="cncSenderStatus" role="status"></p>
+          </form>
+          <form id="cncWifiForm" class="cnc-setup">
+            <h3>Controller Wi-Fi</h3>
+            <p id="cncWifiHint" class="cnc-full cnc-status">Connect a Wi-Fi-capable grblHAL controller by USB.</p>
+            <label>Network name · SSID <input name="ssid" autocomplete="off" maxlength="32" required /></label>
+            <label>Network password <input name="password" type="password" autocomplete="new-password" maxlength="32" /></label>
+            <button id="cncWifiSave" type="submit" class="pcb-tool" disabled>Save controller Wi-Fi</button>
+            <p class="cnc-full cnc-status" id="cncWifiStatus" role="status"></p>
+          </form>
+          <form id="cncPendantForm" class="cnc-setup">
+            <h3>Web pendant</h3>
+            <label>Pendant web port <input name="port" type="number" min="1024" max="65535" step="1" required /></label>
+            <label class="cnc-check"><input name="lan" type="checkbox" /> Allow viewing on the local network</label>
+            <div class="cnc-full cnc-buttons">
+              <button id="cncPendantStart" type="submit" class="pcb-tool">Start pendant</button>
+              <button id="cncPendantStop" type="button" class="pcb-tool" disabled>Stop pendant</button>
+              <button id="cncPendantCopy" type="button" class="pcb-tool" disabled>Copy pendant link</button>
+            </div>
+            <p id="cncPendantStatus" class="cnc-full cnc-status" role="status">Read-only machine status.</p>
+          </form>
+        </section>
       </dialog>
       <dialog id="cncImageDialog" class="workspace-modal" aria-labelledby="cncImageTitle">
         <header><h2 id="cncImageTitle">Convert image to SVG</h2><form method="dialog"><button class="pcb-tool" aria-label="Close image converter">Close</button></form></header>

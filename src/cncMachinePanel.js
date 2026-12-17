@@ -9,7 +9,7 @@ const SETTING_NAMES = {
   130: 'X travel', 131: 'Y travel', 132: 'Z travel',
 };
 
-export function createCncMachinePanel({ onLiveState, getSurface }) {
+export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
   const node = (id) => document.getElementById(id);
   const api = window.cncMachine;
   const port = node('cncMachinePort');
@@ -66,16 +66,26 @@ export function createCncMachinePanel({ onLiveState, getSurface }) {
   }
 
   function paint() {
+    const options = getSender();
+    const tcp = options.driver === 'tcp';
+    const job = live.job?.active;
     const idle = live.connected && !live.busy && live.state === 'Idle';
     const idleOrAlarm = idle || (live.connected && !live.busy && live.state === 'Alarm');
     connect.textContent = live.connected ? 'Disconnect' : 'Connect';
-    connect.disabled = switching || (!live.connected && !port.value);
-    refresh.disabled = switching || live.connected;
+    connect.disabled = switching || job || (!live.connected && !(tcp ? options.host : port.value));
+    refresh.disabled = switching || live.connected || tcp;
+    refresh.hidden = tcp;
+    node('cncMachineDeviceField').hidden = tcp;
+    node('cncMachineBaudField').hidden = tcp;
+    node('cncMachineEndpoint').hidden = !tcp;
+    node('cncMachineEndpoint').textContent = options.host
+      ? `Network · ${options.host}:${options.networkPort}` : 'Set the controller address in Options → Sender Options.';
+    node('cncRefreshStatus').disabled = !live.connected;
     for (const field of [port, baud, firmware]) field.disabled = live.connected || switching;
     node('cncHome').disabled = !idleOrAlarm;
-    node('cncHold').disabled = !live.connected;
-    node('cncResume').disabled = !live.connected || live.state !== 'Hold';
-    node('cncCancelJog').disabled = !live.connected;
+    node('cncHold').disabled = !live.connected || job;
+    node('cncResume').disabled = !live.connected || job || live.state !== 'Hold';
+    node('cncCancelJog').disabled = !live.connected || job;
     node('cncZeroWork').disabled = !idle || live.workSystem !== 'G54' || !live.work;
     node('cncReadSettings').disabled = !idleOrAlarm;
     node('cncWriteSetting').disabled = !idle || !settings.value;
@@ -146,18 +156,19 @@ export function createCncMachinePanel({ onLiveState, getSurface }) {
       node(`cnc${kind}Tab`).setAttribute('aria-selected', String(selected));
       node(`cnc${kind}Panel`).hidden = !selected;
     }
-    if (machine && !live.connected) void list();
+    if (machine && !live.connected && getSender().driver === 'serial') void list();
   }
   node('cncSimulationTab').addEventListener('click', () => chooseTab(false));
   node('cncMachineTab').addEventListener('click', () => chooseTab(true));
   refresh.addEventListener('click', list);
+  node('cncRefreshStatus').addEventListener('click', () => act('status'));
   port.addEventListener('change', paint);
   connect.addEventListener('click', async () => {
     switching = true;
     paint();
     try {
       if (live.connected) await act('disconnect');
-      else await act('connect', { path: port.value, firmware: firmware.value, baud: Number(baud.value) });
+      else await act('connect', { ...getSender(), path: port.value, firmware: firmware.value, baud: Number(baud.value) });
     } finally { switching = false; paint(); }
   });
   node('cncHome').addEventListener('click', () => {
@@ -216,6 +227,10 @@ export function createCncMachinePanel({ onLiveState, getSurface }) {
   document.addEventListener('keydown', escapeMenu);
   return {
     closeMenu,
+    refreshTransport() {
+      paint();
+      if (!live.connected && getSender().driver === 'serial' && !node('cncMachinePanel').hidden) void list();
+    },
     openMenu(event, point) {
       target = point;
       node('cncContextCoordinates').textContent = formatAxes(point);

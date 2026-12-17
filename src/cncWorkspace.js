@@ -2,6 +2,8 @@ import { DEFAULT_MILLING_SETTINGS, effectiveCutDiameter, planPcbMilling } from '
 import { gcodePositionAt, parseGcode } from './gcodePreview.js';
 import { createCncScene } from './cncScene.js';
 import { createCncMachinePanel } from './cncMachinePanel.js';
+import { createCncSenderOptions } from './cncSenderOptions.js';
+import { trackLiveProgress } from './cncLiveProgress.js';
 
 const STORAGE_KEY = 'citadela-cnc-tool-settings';
 
@@ -25,13 +27,25 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let lastFrame;
   let animationId;
   let liveState;
+  let sender;
+  let jobKey;
+  let liveProgram;
+  let progressFor;
+  let liveJobId;
+  let liveDisplay = false;
+  let starting = false;
+  const command = (action, data) => window.cncMachine?.command(action, data);
   const machine = createCncMachinePanel({
     onLiveState: (state) => {
       liveState = state;
-      scene?.setMachineState(state);
+      sender?.state(state);
+      if (scene) scene.setMachineState(state);
+      updateLiveJob();
     },
     getSurface: () => previewSurface,
+    getSender: () => sender.settings,
   });
+  sender = createCncSenderOptions(() => machine.refreshTransport());
   function getScene() {
     if (!scene) {
       scene = createCncScene(element('cncViewport'), machine.openMenu);
@@ -67,6 +81,55 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     previewExport.disabled = !source?.designer && (!valid || source !== generated);
     element('cncBackToSetup').textContent = source?.designer ? 'Back to CNC Designer' : 'PCB setup';
     if (generated && !valid) element('pcbMillingStatus').textContent = 'Preview again to include the latest board or tool settings.';
+  }
+
+  function showLive() {
+    const state = liveState;
+    const job = state?.job && state.job.key === jobKey ? state.job : null;
+    const running = Boolean(state?.job?.active);
+    const connectionReady = state?.connected && !state.busy && !state.positionUnverified &&
+      state.state === 'Idle' && state.workSystem === 'G54' && state.work;
+    element('cncRunStart').disabled = starting || !source || !connectionReady;
+    element('cncRunPause').disabled = !job?.active || job.phase !== 'streaming';
+    const resume = element('cncRunResume');
+    resume.disabled = !job?.canResume;
+    resume.textContent = job?.phase === 'step' ? 'Next step' : 'Resume';
+    element('cncRunStop').disabled = !state?.connected || !running || ['stopping', 'resetting'].includes(state.job.phase);
+    element('cncLoadFile').disabled = running || starting;
+    element('cncApplyStart').disabled = running || starting;
+    play.disabled = seek.disabled = element('cncRestart').disabled = !program || running || starting;
+    element('cncRunFile').textContent = source?.file ?? 'Load a program in Simulation.';
+    let status = 'Connect a controller in Machine.';
+    if (state?.connected) {
+      status = connectionReady ? 'Ready in G54.' : state.positionUnverified
+        ? 'Home the machine to verify its position before restarting.'
+        : state.state === 'Waiting for status' ? 'Use Refresh status in Machine for a fresh position.'
+          : 'Wait for Idle and active G54 work coordinates.';
+    }
+    if (job) {
+      const description = { streaming: 'Running', pausing: 'Requesting feed hold', paused: 'Paused',
+        step: 'Waiting for next step', stopping: 'Stopping', resetting: 'Resetting controller',
+        complete: 'Complete', stopped: 'Stopped', failed: 'Failed' }[job.phase];
+      status = `${description} · ${job.accepted}/${job.total} blocks accepted`;
+      if (job.message) status += ` · ${job.message}`;
+    }
+    element('cncRunStatus').textContent = status;
+    return job;
+  }
+
+  function updateLiveJob() {
+    const job = showLive();
+    if (!job || !liveProgram || !scene) return;
+    if (job.id !== liveJobId) {
+      liveJobId = job.id;
+      liveDisplay = true;
+      progressFor = trackLiveProgress(liveProgram);
+      scene.setProgram(liveProgram, { surface: previewSurface, outline: source.outline });
+    }
+    const progress = progressFor(job, liveState.work);
+    if (liveDisplay) scene.displayLive(progress, liveProgram);
+    element('cncRunProgress').value = progress.percent;
+    element('cncRunPercent').textContent = `${progress.percent}%${progress.estimated && job.active ? ' estimated' : ''}${progress.line ? ` · Line ${progress.line}` : ''}`;
   }
 
   function shapeChanged() {
@@ -111,14 +174,21 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   }
 
   function load(job) {
+    if (liveState?.job?.active || starting) throw new Error('Stop the live CNC job before replacing the program.');
     const [x, y, z, surface] = startInputs.map((input) => input.valueAsNumber);
     if (!Number.isFinite(surface) || Math.abs(surface) > 500) throw new Error('Enter a PCB surface Z between −500 and 500 mm.');
     const parsed = parseGcode(job.text, { start: { x, y, z } });
     previewSurface = surface;
     const view = getScene();
     view.setProgram(parsed, { surface, outline: job.outline });
+    view.displayLive(null);
     stop();
     source = job;
+    jobKey = crypto.randomUUID();
+    liveProgram = null;
+    progressFor = null;
+    liveJobId = null;
+    liveDisplay = false;
     program = parsed;
     elapsed = 0;
     element('cncFileName').textContent = job.file;
@@ -126,8 +196,11 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     element('cncJobSummary').textContent = `${parsed.moves.length.toLocaleString()} moves · ${Math.floor(duration / 60)}m ${duration % 60}s estimated`;
     element('cncError').textContent = '';
     seek.disabled = play.disabled = element('cncRestart').disabled = false;
+    element('cncRunProgress').value = 0;
+    element('cncRunPercent').textContent = '—';
     refreshBoard();
     paint();
+    showLive();
   }
 
   form.addEventListener('input', shapeChanged);
@@ -193,6 +266,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   play.addEventListener('click', () => {
     if (!program) return;
     if (playing) { stop(); return; }
+    showSimulation();
     if (elapsed >= program.seconds) elapsed = 0;
     playing = true;
     play.textContent = 'Pause';
@@ -200,17 +274,51 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   });
   element('cncRestart').addEventListener('click', () => {
     stop();
+    showSimulation();
     elapsed = 0;
     paint();
   });
   seek.addEventListener('input', () => {
     if (!program) return;
     stop();
+    showSimulation();
     elapsed = Number(seek.value) / 1000 * program.seconds;
     paint();
   });
 
+  function showSimulation() {
+    if (!liveDisplay) return;
+    liveDisplay = false;
+    scene.displayLive(null);
+    scene.setProgram(program, { surface: previewSurface, outline: source.outline });
+  }
+
+  element('cncRunStart').addEventListener('click', async () => {
+    if (element('cncRunStart').disabled || !source) return;
+    const state = liveState;
+    const file = source.file;
+    if (!window.confirm(`Run ${file} on ${state.path} in G54? Verify work zero, cutter clearance and spindle setup. The machine may move immediately.`)) return;
+    starting = true;
+    stop();
+    showLive();
+    element('cncRunError').textContent = '';
+    try {
+      liveProgram = parseGcode(source.text, { start: state.work });
+      await command('start-job', { key: jobKey, text: source.text, start: state.work });
+    } catch (error) {
+      liveProgram = null;
+      element('cncRunError').textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, '');
+    } finally { starting = false; showLive(); }
+  });
+  for (const [id, action] of [['cncRunPause', 'pause-job'], ['cncRunResume', 'resume-job'], ['cncRunStop', 'stop-job']]) {
+    element(id).addEventListener('click', async () => {
+      try { await command(action); element('cncRunError').textContent = ''; }
+      catch (error) { element('cncRunError').textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
+    });
+  }
+
   shapeChanged();
+  showLive();
   return {
     refreshBoard,
     isDesignerJob: () => Boolean(source?.designer),

@@ -799,6 +799,15 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .cnc-panel-tabs { display: flex; padding: 4px; gap: 4px; margin-bottom: 12px; background: #e7f2ef; border: 1px solid #d5e8e4; border-radius: 9px; }
 .cnc-panel-tabs button { flex: 1; padding: 6px; border: 0; border-radius: 6px; background: transparent; color: #30595f; font-size: 11px; font-weight: 700; }
 .cnc-panel-tabs button[aria-selected="true"] { background: white; color: #146f79; }
+.cnc-live-job { padding: 11px; margin-bottom: 14px; border: 1px solid #cfe4df; border-radius: 9px; background: #f0f8f6; }
+.cnc-live-job h2 { font-size: 15px; }
+.cnc-live-job progress { width: 100%; height: 7px; accent-color: #08769e; }
+.cnc-live-job .cnc-status { margin: 6px 0 0; }
+.cnc-stop:not(:disabled) { color: #9c2a2a; border-color: #d7aaaa; }
+#cncMachineEndpoint[hidden], #cncRefreshPorts[hidden] { display: none; }
+#workspaceSenderPanel .cnc-setup { padding-block: 8px; border-bottom: 1px solid #d5e8e4; }
+#workspaceSenderPanel .cnc-status { margin: 0; }
+.cnc-drawing.is-reference { opacity: .53; }
 .cnc-machine-coordinates { margin: 4px 0 11px; color: #30595f; font: 11px Consolas, monospace; }
 .cnc-machine-heading { margin: 13px 0 0; color: var(--brand-dark); font-size: 13px; }
 .cnc-zero-row, .cnc-jog-values { margin-block: 9px; align-items: end; }

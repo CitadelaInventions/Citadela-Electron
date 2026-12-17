@@ -93,7 +93,34 @@ async function exerciseConnection() {
   assert.equal((await machine.command('snapshot')).connected, false);
 }
 
-exerciseConnection().then(() => console.log('CNC controller protocol tests passed with a mock serial port.')).catch((error) => {
+async function exerciseWifi() {
+  const port = new MockPort();
+  const emitted = [];
+  const baseWrite = port.write.bind(port);
+  port.write = (text, callback) => {
+    baseWrite(text, callback);
+    if (text === '$$\n') queueMicrotask(() => port.report('$70=4\r\n$73=0\r\n$75=ProtectedValue'));
+    if (typeof text === 'string' && /^\$(?:70|73|74|75)=/.test(text)) {
+      queueMicrotask(() => port.report(text.trim() + '\r\nok'));
+    }
+  };
+  const machine = createCncController({
+    listPorts: async () => [{ path: 'COM4' }], makePort: () => port, emit: (event) => emitted.push(event),
+  });
+  await machine.command('connect', { path: 'COM4', baud: 115200, firmware: 'grblhal' });
+  port.report('<Idle|WPos:0,0,3|WCO:0,0,0>');
+  await new Promise((resolve) => setImmediate(resolve));
+  port.report('<Idle|WPos:0,0,3>');
+  assert.equal((await machine.command('snapshot')).wifi, true);
+  await assert.rejects(machine.command('wifi', { ssid: 'Mill', password: 'Bad!Password' }), /reserved serial/);
+  await machine.command('wifi', { ssid: 'Mill', password: 'FixtureOnly123' });
+  assert.deepEqual(port.writes.filter((text) => typeof text === 'string' && /^\$(?:70|73|74|75)=/.test(text)),
+    ['$74=Mill\n', '$75=FixtureOnly123\n', '$73=1\n', '$70=5\n']);
+  assert.doesNotMatch(JSON.stringify(emitted), /ProtectedValue|FixtureOnly123/);
+  await machine.command('disconnect');
+}
+
+exerciseConnection().then(exerciseWifi).then(() => console.log('CNC controller protocol and Wi-Fi writes passed with a mock serial port.')).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

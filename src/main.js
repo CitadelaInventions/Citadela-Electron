@@ -29,6 +29,8 @@ import { exportKiCadProject } from './cadExport.js';
 import { exportPcbSvg } from './pcbIsolation.js';
 import { createCncWorkspace } from './cncWorkspace.js';
 import { createCncDesigner } from './cncDesigner.js';
+import { createPcbCncDesign } from './pcbCncDesign.js';
+import { effectiveCutDiameter } from './pcbMilling.js';
 import { installAppearance } from './appearance.js';
 import { createExampleCircuit } from './examples.js';
 import { buildPromptScheme, missingSchemeRequirements } from './aiSchemePipeline.js';
@@ -2635,6 +2637,19 @@ $('pcbSelectedIsolation').addEventListener('change', (event) => {
   }
 });
 $('pcbExportSvg').addEventListener('click', exportSvg);
+$('pcbSendToDesigner').addEventListener('click', () => {
+  const form = $('pcbMillingSettings');
+  if (!form.reportValidity()) return;
+  const values = Object.fromEntries([...form.elements].filter((field) => field.name).map((field) =>
+    [field.name, field.type === 'checkbox' ? field.checked : field.type === 'number' ? field.valueAsNumber : field.value]));
+  try {
+    const design = createPcbCncDesign(doc, values);
+    const diameter = effectiveCutDiameter(values);
+    if (!Number.isFinite(diameter) || diameter < .05) throw new Error('Use an effective bit diameter of at least 0.05 mm for the designer.');
+    if (cncDesigner.importPcb(design, { diameter, stepDown: values.stepDown, clearance: values.clearance,
+      feed: values.feed, plunge: values.plunge, spindle: values.spindle })) switchView('designer');
+  } catch (error) { status(error.message, true); }
+});
 $('popoutPreview').addEventListener('click', async () => {
   if (!window.previewSync?.open) {
     status('Separate preview requires the desktop app', true);

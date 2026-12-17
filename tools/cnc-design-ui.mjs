@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { checkCncSender, checkPcbTransfer } from './cnc-sender-ui.mjs';
 
 export async function checkCncDesigner(app, page, profile) {
   await page.getByRole('button', { name: 'Options', exact: true }).click();
@@ -115,6 +116,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await checkCncDesigner(app, page, profile);
+    await checkCncSender(page);
+    await checkPcbTransfer(page);
     assert.deepEqual(errors, []);
     console.log('CNC design, artwork export, visualizer colors and digital readout passed.');
   } finally {

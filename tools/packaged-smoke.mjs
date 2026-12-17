@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { _electron as electron } from 'playwright-core';
 import { checkCncDesigner } from './cnc-design-ui.mjs';
+import { checkCncSender, checkPcbTransfer } from './cnc-sender-ui.mjs';
 
 const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
 if (!executable) throw new Error('Pass the packaged Electron executable path');
@@ -366,6 +367,8 @@ try {
       .some((part) => part.type === 'arduino_uno' && part.firmware?.hex));
   }
   await checkCncDesigner(app, page, profile);
+  await checkCncSender(page);
+  await checkPcbTransfer(page);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ version, packaged: true, pcb: true, cncMachine: true, mosfetPicker: true, bjtPicker: true,
     electricalPartsPicker: true,
