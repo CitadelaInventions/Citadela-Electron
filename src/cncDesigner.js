@@ -2,6 +2,7 @@ import { DEFAULT_STOCK, designGeometry, planCncDesign } from './cncDesignModel.j
 import { svgArtworkPaths, traceImage, traceText } from './cncArtwork.js';
 import { createCncDesignView3d } from './cncDesignView3d.js';
 import { effectiveCutDiameter } from './pcbMilling.js';
+import { installCncBoardImport } from './cncBoardImportDialog.js';
 
 const STORAGE = 'citadela-cnc-design';
 const SVG = 'http://www.w3.org/2000/svg';
@@ -155,16 +156,17 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
     if (!selected) return;
     fields(itemForm, selected);
     itemForm.elements.enabled.checked = selected.enabled !== false;
+    itemForm.elements.enabled.disabled = Boolean(selected.referenceOnly);
     const drill = selected.operation === 'drill';
-    const fixedOperations = selected.type === 'line' ? ['path', 'drill']
+    const fixedOperations = selected.openGeometry ? ['path'] : selected.type === 'line' ? ['path', 'drill']
       : selected.type === 'point' || selected.requiredDiameter ? ['drill'] : null;
     for (const option of itemForm.elements.operation.options) {
       option.disabled = Boolean(fixedOperations && !fixedOperations.includes(option.value));
     }
     for (const [group, enabled] of [
       ['shape', !drill && selected.type !== 'text'], ['text', !drill && selected.type === 'text'],
-      ['tabs', !drill && selected.type !== 'line' && selected.operation !== 'pocket'],
-      ['tab-size', !drill && selected.type !== 'line' && selected.operation !== 'pocket' && selected.tabs],
+      ['tabs', !drill && !selected.openGeometry && selected.type !== 'line' && selected.operation !== 'pocket'],
+      ['tab-size', !drill && !selected.openGeometry && selected.type !== 'line' && selected.operation !== 'pocket' && selected.tabs],
     ]) {
       for (const label of itemForm.querySelectorAll(`[data-cnc-${group}]`)) {
         label.hidden = !enabled;
@@ -406,29 +408,31 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
     } catch (error) { status.textContent = error.message; }
   });
   installImageConverter(place, saveSvg);
+  function importPcb(design, tool, notice = 'PCB imported. Enable the outline or a drill group when ready for that operation.') {
+    if (items.some((item) => item.pcbImport) && !window.confirm('Replace the previous PCB import in this design?')) return false;
+    const manual = items.filter((item) => !item.pcbImport);
+    if (manual.length + design.items.length > 100) throw new Error('The layout has too many objects to add this PCB.');
+    if (!manual.length) Object.assign(stock, design.stock, tool);
+    else {
+      stock.width = Math.max(stock.width, design.stock.width);
+      stock.height = Math.max(stock.height, design.stock.height);
+    }
+    const imported = design.items.map((item) => ({ ...item, id: crypto.randomUUID() }));
+    items = [...manual, ...imported];
+    selected = imported[0];
+    fields(stockForm, stock);
+    finishPlacement();
+    refresh();
+    persist();
+    status.textContent = notice;
+    return true;
+  }
+  installCncBoardImport(importPcb, getPcbMillingSettings);
   fields(stockForm, stock);
   refresh();
   finishPlacement();
   return {
-    importPcb(design, tool) {
-      if (items.some((item) => item.pcbImport) && !window.confirm('Replace the previous PCB import in this design?')) return false;
-      const manual = items.filter((item) => !item.pcbImport);
-      if (manual.length + design.items.length > 100) throw new Error('The layout has too many objects to add this PCB.');
-      if (!manual.length) Object.assign(stock, design.stock, tool);
-      else {
-        stock.width = Math.max(stock.width, design.stock.width);
-        stock.height = Math.max(stock.height, design.stock.height);
-      }
-      const imported = design.items.map((item) => ({ ...item, id: crypto.randomUUID() }));
-      items = [...manual, ...imported];
-      selected = imported[0];
-      fields(stockForm, stock);
-      finishPlacement();
-      refresh();
-      persist();
-      status.textContent = 'PCB imported. Enable the outline or a drill group when ready for that operation.';
-      return true;
-    },
+    importPcb,
     setVisible(visible) {
       pane.hidden = !visible;
       if (visible && is3d) scene.resize();

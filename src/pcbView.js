@@ -1,5 +1,5 @@
 import {
-  autoArrangePcb, getPcbFootprints, movePcbComponent,
+  autoArrangePcb, fitPcbBoardToContents, getPcbFootprints, movePcbComponent,
   resizePcbBoard, rotatePcbComponent, setPcbPolygon,
 } from './pcbLayout.js';
 import { addPcbFeature, updatePcbFeature } from './pcbFeatures.js';
@@ -57,6 +57,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     check: document.getElementById('pcbCheckBoard'),
     drcReport: document.getElementById('pcbDrcReport'),
     fit: document.getElementById('pcbFitView'),
+    fitBoard: document.getElementById('pcbFitToParts'),
     width: document.getElementById('pcbBoardWidth'),
     height: document.getElementById('pcbBoardHeight'),
     boardText: document.getElementById('pcbBoardSizeText'),
@@ -1030,6 +1031,17 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     if (propose(next)) render(next);
   });
   listen(controls.fit, 'click', resetView);
+  listen(controls.fitBoard, 'click', () => {
+    const pcb = layout();
+    if (pcb.board.shape === 'polygon' && !window.confirm('Replace the custom board outline with a rectangle fitted around its contents?')) return;
+    try {
+      const fitted = fitPcbBoardToContents(circuit(), pcb);
+      if (propose(fitted)) {
+        resetView();
+        routeHint(`Board fitted to ${fitted.board.width} × ${fitted.board.height} mm.`, false, true);
+      }
+    } catch (error) { routeHint(error.message, true, true); }
+  });
   listen(controls.width, 'change', resizeFromInputs);
   listen(controls.height, 'change', resizeFromInputs);
 

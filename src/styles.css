@@ -1055,6 +1055,54 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .custom-part-actions button[type="submit"] { border-color: #167f88; background: #248f98; color: white; }
 .custom-part-actions button[type="submit"]:hover { background: #147982; }
 body[data-startup="waiting"] .app-shell { opacity: 0; }
+.pcb-toolbar .pcb-fit-parts { width: auto; padding-inline: 10px; }
+.cnc-board-import { width: min(660px, calc(100vw - 32px)); }
+.cnc-board-import-form, .cnc-board-import-form label { display: grid; gap: 7px; }
+.cnc-board-import-form label { font-size: 11px; font-weight: 700; color: var(--brand-dark); }
+.cnc-board-import-form p { margin: 0 0 5px; font-size: 11px; color: var(--muted); line-height: 1.55; }
+.cnc-board-import-form [hidden] { display: none; }
+.cnc-board-import-form input:not([type="checkbox"]), .cnc-board-import-form select {
+  width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; color: var(--text); font: inherit;
+}
+.cnc-board-import-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 13px; }
+.cnc-board-import-fields label:first-child, .cnc-board-import-fields label:nth-child(2) { grid-column: 1 / -1; }
+.cnc-board-import-fields .cnc-board-mirror { grid-column: 1 / -1; display: flex; align-items: center; }
+.cnc-board-import-preview { display: block; width: 100%; height: clamp(115px, 30vh, 300px); border: 1px solid var(--line); border-radius: 11px; background: #eef7f4; }
+.cnc-board-import-preview .cam-preview-stock { fill: #fff; stroke: #749d93; stroke-width: 1.25; }
+.cnc-board-import-preview .cam-preview-copper { fill: #288782; stroke: #1b6865; stroke-width: .8; }
+.cnc-board-import-preview .cam-preview-edge { fill: none; stroke: #9c603e; stroke-width: 1.25; stroke-dasharray: 4 2; }
+.cnc-board-import-preview .cam-preview-drill { fill: #143b39; }
+.cnc-board-import-form .cnc-status { white-space: pre-line; max-height: 8em; overflow-y: auto; }
+.cnc-board-import-form > button { justify-self: end; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.view-tab, .pcb-tool, .top-action, [role="tab"]) {
+    transition: background-color 155ms ease-out, border-color 155ms ease-out, color 155ms ease-out, box-shadow 180ms ease-out;
+  }
+  :is(
+    .stage[data-view="preview"] #viewport,
+    .stage[data-view="schematic"] #schematicViewport,
+    .stage[data-view="pcb"]:not([data-pcb-view="3d"]) #pcbViewport,
+    .stage[data-view="pcb"][data-pcb-view="3d"] #pcb3dViewport,
+    .stage[data-view="designer"] #cncDesignerViewport,
+    .stage[data-view="cnc"] #cncViewport,
+    [role="tabpanel"]:not([hidden])
+  ) { animation: citadela-panel-in 180ms ease-out; }
+  dialog {
+    opacity: 0; translate: 0 5px; scale: .992;
+    transition: opacity 160ms ease, translate 180ms ease, scale 180ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete;
+  }
+  dialog[open] { opacity: 1; translate: none; scale: none; }
+  dialog:not([open]) { pointer-events: none; }
+  dialog::backdrop { opacity: 0; transition: opacity 165ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete; }
+  dialog[open]::backdrop { opacity: 1; }
+  @starting-style {
+    dialog[open] { opacity: 0; translate: 0 5px; scale: .992; }
+    dialog[open]::backdrop { opacity: 0; }
+  }
+}
+@keyframes citadela-panel-in { from { opacity: .7; } to { opacity: 1; } }
 body[data-startup="revealing"] .app-shell { animation: citadela-workspace-in 230ms ease-out both; }
 @keyframes citadela-workspace-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {

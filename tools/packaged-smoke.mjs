@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { _electron as electron } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
-import { checkCncDesigner } from './cnc-design-ui.mjs';
+import { checkCncDesigner, checkExternalPcbImport } from './cnc-design-ui.mjs';
 import { checkCncSender, checkPcbTransfer } from './cnc-sender-ui.mjs';
 
 const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
@@ -380,11 +380,17 @@ try {
   await checkCncDesigner(app, page, profile);
   await checkCncSender(page);
   await checkPcbTransfer(page);
+  await checkExternalPcbImport(page);
   await page.locator('#exampleCircuit').selectOption('led');
   await page.locator('#pcbTab').click();
   assert.ok(Number(await page.locator('#pcbAirwireCount').textContent()) > 0);
   await page.getByRole('button', { name: 'Auto Route All', exact: true }).click();
   await page.waitForFunction(() => document.getElementById('pcbRouteHint').textContent.includes('0 still unrouted'));
+  assert.equal(await page.locator('#pcbAirwireCount').textContent(), '0');
+  const traceCount = await page.locator('#pcbViewport .pcb-trace-group').count();
+  await page.getByRole('button', { name: 'Fit Board to Parts' }).click();
+  await page.waitForFunction(() => document.getElementById('pcbRouteHint').textContent.includes('Board fitted to'));
+  assert.equal(await page.locator('#pcbViewport .pcb-trace-group').count(), traceCount);
   assert.equal(await page.locator('#pcbAirwireCount').textContent(), '0');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ version, packaged: true, pcb: true, cncMachine: true, mosfetPicker: true, bjtPicker: true,

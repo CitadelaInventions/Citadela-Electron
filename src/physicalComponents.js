@@ -69,7 +69,7 @@ function pairLeads(parent, inner = 0.40, z = 0.55) {
   const length = 0.65 - inner;
   for (const sign of [-1, 1]) {
     cylinder(parent, 0.035, length, sign * (inner + length / 2), 0, z,
-      STEEL, 'x', { metalness: 0.82, roughness: 0.26 });
+      STEEL, 'x', { metalness: 0.82, roughness: 0.26 }).userData.previewLead = true;
   }
 }
 
@@ -78,10 +78,10 @@ function boardPins(parent, pins) {
     const outerX = Math.abs(pin.x) >= 0.58;
     if (outerX) {
       box(parent, 0.14, 0.08, 0.10, Math.sign(pin.x) * 0.55,
-        pin.y, 0.50, STEEL, { metalness: 0.75 }, 0.01);
+        pin.y, 0.50, STEEL, { metalness: 0.75 }, 0.01).userData.previewLead = true;
     } else if (Math.abs(pin.y) >= 0.58) {
       box(parent, 0.08, 0.14, 0.10, pin.x,
-        Math.sign(pin.y) * 0.55, 0.50, STEEL, { metalness: 0.75 }, 0.01);
+        Math.sign(pin.y) * 0.55, 0.50, STEEL, { metalness: 0.75 }, 0.01).userData.previewLead = true;
     }
   }
 }
@@ -197,7 +197,7 @@ function chip(parent, component, size = 'small') {
     const y = (index - (count - 1) / 2) * (large ? 0.18 : 0.16);
     for (const sign of [-1, 1]) {
       box(parent, 0.18, 0.05, 0.07, sign * (width / 2 + 0.075), y,
-        0.44, STEEL, { metalness: 0.82 }, 0.01);
+        0.44, STEEL, { metalness: 0.82 }, 0.01).userData.previewLead = true;
     }
   }
   text(parent, definition?.symbol || component.type.toUpperCase(),
@@ -205,6 +205,48 @@ function chip(parent, component, size = 'small') {
 }
 
 /** Geometric package approximations, not manufacturer-specific CAD models. */
+export function physicalPcbPackage(component) {
+  const type = getComponentDefinition(component.type)?.visualModel ?? component.type;
+  if (type !== 'arduino_nano') return physicalComponentModel(component);
+  const group = new THREE.Group();
+  const blue = 0x226685;
+  box(group, 45, 18, 1.55, 0, 0, .775, blue, { roughness: .61 }, .24);
+  for (const sign of [-1, 1]) {
+    box(group, 38, 2.45, 1.9, 0, sign * 7.45, 2.45, 0x1e252a, {}, .13);
+    for (let index = 0; index < 15; index += 1) {
+      const x = (index - 7) * 2.54;
+      box(group, .65, .65, 1.1, x, sign * 7.45, 3.78, 0xc59b53, { metalness: .81 }, .03);
+    }
+  }
+  box(group, 8.3, 5.65, 3.45, -18.35, 0, 3.24, STEEL, { metalness: .86, roughness: .26 }, .24);
+  box(group, .17, 4.9, 2.5, -22.54, 0, 3.25, 0x12191e, {}, .07);
+  box(group, .22, 3.7, .32, -22.58, 0, 2.79, 0xcfccbd, {}, .035);
+  box(group, 6.7, 6.7, 1.15, -.5, .15, 2.5, CASE, {}, .16);
+  for (let index = 0; index < 8; index += 1) {
+    const position = (index - 3.5) * .8;
+    for (const direction of [-1, 1]) {
+      box(group, .30, .95, .18, position - .5, .15 + 3.75 * direction, 1.82, STEEL, { metalness: .79 }, .03);
+      box(group, .95, .30, .18, -.5 + 3.75 * direction, position + .15, 1.82, STEEL, { metalness: .79 }, .03);
+    }
+  }
+  cylinder(group, .34, .045, -2.94, 2.68, 3.10, 0x89969a, 'z');
+  text(group, 'ATMEGA328P', -.56, .12, 3.14, 5.15, .81, '#c2cacc');
+  box(group, 3.15, 1.35, .63, -6.5, -.8, 1.92, STEEL, { metalness: .78 }, .16);
+  box(group, 3.2, 2.6, .72, 10.1, .2, 1.95, STEEL, { metalness: .61 }, .11);
+  cylinder(group, .72, .6, 10.1, .2, 2.6, 0x2d3035, 'z');
+  for (let index = 0; index < 14; index += 1) {
+    const location = index < 7 ? -13 + index * 1.13 : 4.8 + (index - 7) * 1.55;
+    box(group, .95, .5, .35, location, index % 2 ? 4.45 : -4.5, 1.77,
+      index % 3 ? 0xdbc69e : CASE, {}, .06);
+  }
+  for (let index = 0; index < 4; index += 1) {
+    const x = 14.6 + index * 1.22;
+    box(group, 1.0, .6, .45, x, 3.45, 1.80, index % 2 ? 0xe7bd43 : 0x91ce85, { roughness: .32 }, .07);
+  }
+  text(group, 'NANO', 15.5, -2.8, 1.64, 5.6, 1.1);
+  return group;
+}
+
 export function physicalComponentModel(component) {
   const group = new THREE.Group();
   group.name = `${component.type} exterior`;
@@ -227,7 +269,7 @@ export function physicalComponentModel(component) {
       for (const pin of pins) {
         const sign = Math.sign(pin.x);
         cylinder(group, 0.025, 0.36, sign * 0.48, pin.y, 0.48,
-          STEEL, 'x', { metalness: 0.8, roughness: 0.24 });
+          STEEL, 'x', { metalness: 0.8, roughness: 0.24 }).userData.previewLead = true;
       }
     } else pairLeads(group, 0.38);
     const ledColor = type === 'led' && /^#[0-9a-f]{6}$/i.test(component.params?.color || '')

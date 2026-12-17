@@ -88,6 +88,7 @@
             <label class="pcb-size-field">H <input id="pcbBoardHeight" type="number" min="10" max="500" step="1" inputmode="decimal" aria-label="PCB height in millimetres" /> <span>mm</span></label>
             <span class="pcb-toolbar-divider" aria-hidden="true"></span>
             <button id="pcbAutoArrange" class="pcb-tool" type="button" title="Arrange components within the board outline">✦ <span>Arrange</span></button>
+            <button id="pcbFitToParts" class="pcb-tool pcb-fit-parts" type="button" title="Resize the board around the components, routing and features">Fit Board to Parts</button>
             <button id="pcbRotateFootprint" class="pcb-tool" type="button" title="Rotate selected footprint by 90 degrees">↻ <span>Rotate</span></button>
             <button id="pcbRouteTrace" class="pcb-tool pcb-route-tool" type="button" aria-pressed="false" title="Click two pads to auto-route; click the board between them to place manual bends">⌁ <span>Route trace</span></button>
             <button id="pcbAutoRouteAll" class="pcb-tool pcb-route-tool" type="button" title="Route all unconnected pads, switching layers with vias when necessary">Auto Route All</button>
@@ -108,6 +109,7 @@
             </select></label>
             <button type="button" class="pcb-tool" id="cncDesignText">＋ Text</button>
             <button type="button" class="pcb-tool" id="cncDesignImage" aria-haspopup="dialog">＋ Image</button>
+            <button type="button" class="pcb-tool pcb-fit-parts" id="cncDesignImport" aria-haspopup="dialog" aria-controls="cncBoardImportDialog">Import PCB</button>
             <span class="pcb-toolbar-spacer"></span>
             <div class="pcb-view-switch" role="group" aria-label="CNC design view">
               <button type="button" id="cncDesign2D" class="is-active" aria-pressed="true">2D</button>
@@ -500,6 +502,23 @@
             <p id="cncPendantStatus" class="cnc-full cnc-status" role="status">Read-only machine status.</p>
           </form>
         </section>
+      </dialog>
+      <dialog id="cncBoardImportDialog" class="workspace-modal cnc-board-import" aria-labelledby="cncBoardImportTitle">
+        <header><h2 id="cncBoardImportTitle">Import PCB for milling</h2><form method="dialog"><button class="pcb-tool">Close</button></form></header>
+        <form id="cncBoardImportForm" class="cnc-board-import-form">
+          <label>PCB files<input id="cncBoardImportFiles" type="file" multiple /></label>
+          <p>Gerber ZIP or separate copper, outline and drill files · KiCad boards · EasyEDA Standard JSON and Pro projects</p>
+          <div class="cnc-board-import-fields" id="cncBoardImportFields" hidden>
+            <label id="cncBoardImportSourceField">Board<select id="cncBoardImportSource"></select></label>
+            <label>Copper layer<select id="cncBoardImportLayer"></select></label>
+            <label>Stock thickness · mm<input id="cncBoardImportThickness" type="number" min=".05" max="200" step="any" value="1.6" required /></label>
+            <label>Isolation width · mm<input id="cncBoardImportWidth" type="number" min=".05" max="8" step="any" value=".55" required /></label>
+            <label class="cnc-board-mirror"><input id="cncBoardImportMirror" type="checkbox" /> Mirror horizontally for milling the back</label>
+          </div>
+          <svg id="cncBoardImportPreview" class="cnc-board-import-preview" role="img" aria-label="Imported board geometry in millimetres" hidden></svg>
+          <p id="cncBoardImportStatus" class="cnc-status" role="status" aria-live="polite"></p>
+          <button class="pcb-tool pcb-route-tool" id="cncBoardImportAdd" disabled>Add to CNC Designer</button>
+        </form>
       </dialog>
       <dialog id="cncImageDialog" class="workspace-modal" aria-labelledby="cncImageTitle">
         <header><h2 id="cncImageTitle">Convert image to SVG</h2><form method="dialog"><button class="pcb-tool" aria-label="Close image converter">Close</button></form></header>

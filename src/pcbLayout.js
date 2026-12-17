@@ -394,6 +394,44 @@ export function resizePcbBoard(document, pcb, width, height) {
     board: { shape: 'rectangle', width, height } });
 }
 
+export function fitPcbBoardToContents(document, pcb) {
+  const footprints = getPcbFootprints(document, pcb);
+  if (!footprints.length) throw new Error('Place a component before fitting the board.');
+  const gap = Math.max(EDGE_GAP + .1, (pcb.options?.clearance ?? .25) + .1);
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  const include = ({ x, y }, radius = 0) => {
+    bounds.minX = Math.min(bounds.minX, x - radius);
+    bounds.minY = Math.min(bounds.minY, y - radius);
+    bounds.maxX = Math.max(bounds.maxX, x + radius);
+    bounds.maxY = Math.max(bounds.maxY, y + radius);
+  };
+  for (const footprint of footprints) {
+    bodyCorners(footprint.x, footprint.y, footprint.width, footprint.height, footprint.rotation)
+      .forEach((corner) => include(corner));
+    for (const pad of footprint.pads) include(pad, pad.diameter / 2);
+  }
+  for (const trace of pcb.traces ?? []) for (const point of trace.points) include(point, trace.width / 2);
+  for (const via of pcb.vias ?? []) include(via, via.diameter / 2);
+  for (const hole of pcb.holes ?? []) include(hole, hole.diameter / 2 + (hole.plated ? .6 : 0));
+  for (const text of pcb.texts ?? []) {
+    bodyCorners(text.x, text.y, Math.min(42, Math.max(text.size, text.text.length * text.size * .62)),
+      text.size * 1.5, text.rotation).forEach((corner) => include(corner));
+  }
+  const left = Math.floor((bounds.minX - gap) * 100) / 100;
+  const top = Math.floor((bounds.minY - gap) * 100) / 100;
+  const width = Math.max(MIN_SIZE, Math.ceil((bounds.maxX + gap - left) * 100) / 100);
+  const height = Math.max(MIN_SIZE, Math.ceil((bounds.maxY + gap - top) * 100) / 100);
+  if (width > MAX_SIZE || height > MAX_SIZE) throw new Error('The board contents need more than the maximum 500 mm board size.');
+  const shift = (point) => ({ ...point, x: Math.round((point.x - left) * 1000) / 1000,
+    y: Math.round((point.y - top) * 1000) / 1000 });
+  return {
+    ...pcb, board: { shape: 'rectangle', width, height },
+    placements: pcb.placements.map(shift),
+    vias: pcb.vias.map(shift), holes: pcb.holes.map(shift), texts: pcb.texts.map(shift),
+    traces: pcb.traces.map((trace) => ({ ...trace, waypoints: trace.waypoints.map(shift), points: trace.points.map(shift) })),
+  };
+}
+
 export function setPcbPolygon(document, pcb, points) {
   if (!validPolygon(points)) throw new Error('The board outline needs 3–64 non-intersecting points and at least 100 mm² of area.');
   return normalizePcbLayout(document, { ...normalizePcbLayout(document, pcb),

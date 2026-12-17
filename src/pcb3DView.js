@@ -3,8 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { getPcbFootprints, movePcbComponent } from './pcbLayout.js';
 import { getRemainingPcbAirwires, normalizePcbRouting } from './pcbRouting.js';
 import { getPcbLayerGeometry } from './pcbIsolation.js';
-import { physicalComponentModel } from './physicalComponents.js';
-import { UNO_BOARD } from './arduinoUno.js';
+import { createPcbComponentModel } from './pcbComponentModel.js';
 import { workspaceColor } from './appearance.js';
 
 const COPPER = 0xc98b54;
@@ -296,13 +295,7 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
         movableMeshes.set(footprint.componentId, movable);
         continue;
       }
-      const model = physicalComponentModel(component);
-      const uno = component.type === 'arduino_uno';
-      const scaleX = Math.max(1, footprint.width / (uno ? UNO_BOARD.width : 1.35));
-      const scaleY = Math.max(1, footprint.height / (uno ? UNO_BOARD.height : 1.12));
-      model.scale.set(scaleX, scaleY, uno ? scaleX : Math.min(6, Math.max(2, Math.min(scaleX, scaleY) * 0.75)));
-      model.position.set(footprint.x, footprint.y, 0.15);
-      model.rotation.z = footprint.rotation * Math.PI / 180;
+      const model = createPcbComponentModel(component, footprint, thickness);
       model.userData.pcbSelection = { kind: 'component', componentId: footprint.componentId };
       geometryRoot.add(model);
       movable.push(model);

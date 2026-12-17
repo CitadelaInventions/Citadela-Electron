@@ -21,7 +21,7 @@ export function designGeometry(item, art = item.art) {
     return [{ fraction: 1, paths: [[{ x, y }]], closed: false }];
   }
   if (art) return art.layers.map(({ fraction, paths }) => ({
-    fraction, closed: item.operation !== 'drill',
+    fraction, closed: item.operation !== 'drill' && !item.openGeometry,
     paths: paths.map((path) => path.map((point) => world({
       x: (point.x - .5) * (type === 'text' ? art.width : item.width),
       y: (.5 - point.y) * (type === 'text' ? art.height : item.height),
@@ -118,7 +118,7 @@ function tracePath(output, path, layer, cut, item, settings) {
 }
 
 export function planCncDesign(settings, items) {
-  items = items.filter((item) => item.enabled !== false);
+  items = items.filter((item) => item.enabled !== false && !item.referenceOnly);
   if (!items.length) throw new Error('Include at least one object in the toolpath.');
   const outline = [{ x: 0, y: 0 }, { x: settings.width, y: 0 },
     { x: settings.width, y: settings.height }, { x: 0, y: settings.height }];
@@ -130,8 +130,8 @@ export function planCncDesign(settings, items) {
   let overcut = 0;
   const skipped = [];
   for (const item of ordered) {
-    if (item.operation === 'drill' && item.requiredDiameter && Math.abs(settings.diameter - item.requiredDiameter) > .005) {
-      throw new Error(`${item.name} requires a ${item.requiredDiameter} mm drill bit. Export drill sizes as separate jobs.`);
+    if ((item.operation === 'drill' || item.openGeometry) && item.requiredDiameter && Math.abs(settings.diameter - item.requiredDiameter) > .005) {
+      throw new Error(`${item.name} requires a ${item.requiredDiameter} mm bit. Export each cutter size as a separate job.`);
     }
     if (item.depth > settings.thickness) overcut += 1;
     const layers = designGeometry(item, item.renderArt || item.art);

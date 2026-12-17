@@ -135,6 +135,14 @@ try {
   assert.equal(await width.inputValue(), '80');
   assert.equal(await height.inputValue(), '55');
   assert.deepEqual(await placement(), afterArrange);
+  const previousSize = [Number(await width.inputValue()), Number(await height.inputValue())];
+  await page.getByRole('button', { name: 'Fit Board to Parts' }).click();
+  assert.match(await page.locator('#pcbRouteHint').textContent(), /Board fitted to/);
+  assert.ok(Number(await width.inputValue()) <= previousSize[0]);
+  assert.ok(Number(await height.inputValue()) < previousSize[1]);
+  assert.equal(await page.locator('#pcbViewport .pcb-footprint').count(), 2);
+  await page.locator('#undoButton').click();
+  assert.deepEqual([Number(await width.inputValue()), Number(await height.inputValue())], previousSize);
   assert.deepEqual(errors, [], 'The PCB editor should not raise renderer errors.');
   console.log('PCB placement, board editing, undo/redo, CAD ZIP export, and JSON persistence passed.');
 } finally {

@@ -105,6 +105,33 @@ export async function checkCncDesigner(app, page, profile) {
   assert.equal(await page.locator('#cncTravelLegend').isVisible(), true);
 }
 
+export async function checkExternalPcbImport(page) {
+  await page.getByRole('tab', { name: 'CNC Designer' }).click();
+  await page.getByRole('button', { name: 'Import PCB' }).click();
+  const modal = page.getByRole('dialog', { name: 'Import PCB for milling' });
+  assert.equal(await modal.evaluate((dialog) => getComputedStyle(dialog).transitionProperty.includes('opacity')), true);
+  await modal.getByLabel('PCB files').setInputFiles([
+    { name: 'test-Edge_Cuts.gbr', mimeType: 'text/plain', buffer: Buffer.from(
+      '%FSLAX24Y24*%%MOMM*%%ADD10C,0.05*%D10*X0Y0D02*X200000Y0D01*X200000Y170000D01*X0Y170000D01*X0Y0D01*M02*') },
+    { name: 'test-F_Cu.gbr', mimeType: 'text/plain', buffer: Buffer.from(
+      '%FSLAX24Y24*%%MOMM*%%ADD10C,2*%D10*X100000Y100000D03*M02*') },
+  ]);
+  await modal.locator('.cam-preview-copper').waitFor();
+  assert.match(await modal.locator('#cncBoardImportStatus').textContent(), /20 × 17 mm/);
+  await modal.getByLabel('Mirror horizontally for milling the back').check();
+  page.once('dialog', (confirmation) => confirmation.accept());
+  await modal.getByRole('button', { name: 'Add to CNC Designer' }).click();
+  await modal.waitFor({ state: 'hidden' });
+  assert.match(await page.locator('#cncDesignStatus').textContent(), /PCB imported/);
+  await page.locator('#cncDesignPcbPreview').click();
+  await page.waitForFunction(() => document.querySelector('.stage').dataset.view === 'cnc');
+  assert.match(await page.locator('#cncJobNotice').textContent(), /PCB isolation · 0\.\d{3} mm cutting width/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('tab', { name: 'PCB', exact: true }).click();
+  assert.equal(await page.locator('#pcbViewport').evaluate((view) => getComputedStyle(view).animationName), 'none');
+  await page.emulateMedia({ reducedMotion: null });
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-designer-check-'));
   let app;
@@ -119,6 +146,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     await checkCncDesigner(app, page, profile);
     await checkCncSender(page);
     await checkPcbTransfer(page);
+    await checkExternalPcbImport(page);
     assert.deepEqual(errors, []);
     console.log('CNC design, artwork export, visualizer colors and digital readout passed.');
   } finally {

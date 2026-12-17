@@ -1,6 +1,6 @@
 {
   "name": "citadela-electron",
-  "version": "0.35.0",
+  "version": "0.36.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -27,6 +27,9 @@
   },
   "dependencies": {
     "@codemirror/lang-cpp": "6.0.3",
+    "@tracespace/identify-layers": "5.0.0-alpha.0",
+    "@tracespace/parser": "5.0.0-alpha.0",
+    "@tracespace/plotter": "5.0.0-alpha.0",
     "avr8js": "0.21.1",
     "clipper-lib": "6.4.2",
     "codemirror": "6.0.2",
@@ -44,7 +47,9 @@
     "appId": "com.citadela.electron",
     "productName": "Citadela Electron",
     "npmRebuild": false,
-    "asarUnpack": ["node_modules/@serialport/bindings-cpp/prebuilds/**/*.node"],
+    "asarUnpack": [
+      "node_modules/@serialport/bindings-cpp/prebuilds/**/*.node"
+    ],
     "directories": {
       "output": "release"
     },
