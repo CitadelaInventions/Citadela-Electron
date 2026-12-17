@@ -26,6 +26,7 @@
             <option value="motor">Motor and magnetic field</option>
             <option value="arduino">Arduino I/O, LED, and servo</option>
           </select>
+          <button id="openWorkspaceOptions" class="top-action" type="button" aria-haspopup="dialog" aria-controls="workspaceOptions">Options</button>
           <button id="openSchemeAssistant" class="top-action top-action-ai" type="button" aria-haspopup="dialog" aria-controls="schemeAssistantDialog" title="Build a circuit from a prompt, offline"><span class="action-symbol" aria-hidden="true">✦</span> Ask AI</button>
           <button id="newCircuit" class="top-action" type="button" title="Create a new circuit"><span class="action-symbol" aria-hidden="true">＋</span> New</button>
           <button id="loadCircuit" class="top-action" type="button" title="Open a saved circuit"><span class="action-symbol" aria-hidden="true">↥</span> Open</button>
@@ -62,6 +63,7 @@
               <button id="previewTab" class="view-tab is-active" type="button" role="tab" aria-label="3D Physics Preview" aria-selected="true" aria-controls="viewport"><span class="view-tab-icon" aria-hidden="true">◈</span> 3D view</button>
               <button id="schematicTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="schematicViewport"><span class="view-tab-icon" aria-hidden="true">⌁</span> Schematic</button>
               <button id="pcbTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="pcbViewport"><span class="view-tab-icon" aria-hidden="true">▣</span> PCB</button>
+              <button id="cncDesignerTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncDesignerViewport">CNC Designer</button>
               <button id="cncTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncViewport"><span class="view-tab-icon" aria-hidden="true">⌖</span> CNC</button>
             </div>
             <button id="inspectElectrons" class="view-inspect" type="button" aria-controls="electronMicroscopePanel" aria-expanded="false" title="Inspect the selected wire, or automatically choose a live wire"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5M8 11h5m-2.5-2.5v5"/></svg> Inspect electrons</button>
@@ -98,17 +100,42 @@
             <span id="pcbBoardSizeText" class="pcb-board-size-label" aria-live="polite">Board</span>
           </div>
 
+          <div id="cncDesignerToolbar" class="pcb-toolbar cnc-design-toolbar" role="toolbar" aria-label="CNC design tools" hidden>
+            <label class="pcb-place-field"><span>＋ Shape</span><select id="cncDesignShape" aria-label="Place shape">
+              <option value="">Choose shape…</option><option value="rectangle">Rectangle</option><option value="circle">Ellipse</option>
+              <option value="triangle">Triangle</option><option value="line">Line</option><option value="point">Drill point</option>
+            </select></label>
+            <button type="button" class="pcb-tool" id="cncDesignText">＋ Text</button>
+            <button type="button" class="pcb-tool" id="cncDesignImage" aria-haspopup="dialog">＋ Image</button>
+            <span class="pcb-toolbar-spacer"></span>
+            <div class="pcb-view-switch" role="group" aria-label="CNC design view">
+              <button type="button" id="cncDesign2D" class="is-active" aria-pressed="true">2D</button>
+              <button type="button" id="cncDesign3D" aria-pressed="false">3D</button>
+            </div>
+          </div>
           <div class="stage" data-view="preview">
             <div id="viewport" class="viewport" role="region" aria-label="Interactive 3D circuit editor"></div>
             <div id="schematicViewport" class="schematic-viewport" role="region" aria-label="Interactive 2D circuit schematic"></div>
             <div id="pcbViewport" class="pcb-viewport" role="region" aria-label="Interactive PCB component placement"></div>
             <div id="pcb3dViewport" class="pcb-3d-viewport" role="region" aria-label="Interactive 3D PCB layout"></div>
-            <div id="cncViewport" class="cnc-viewport cnc-only" role="region" aria-label="G-code simulation"></div>
-            <div class="cnc-position cnc-only">
-              <span>Simulated tip · mm</span><output id="cncPosition">X 0.000   Y 0.000   Z 0.000</output>
-              <div id="cncLiveTip" hidden><span>Live work position · mm</span><output id="cncLivePosition"></output></div>
+            <div id="cncDesignerViewport" class="cnc-design-viewport" role="region" aria-label="CNC design board">
+              <svg id="cncDesignPlan" xmlns="http://www.w3.org/2000/svg" aria-label="2D CNC design"></svg>
+              <div id="cncDesignPerspective" hidden></div>
+              <p id="cncDesignHint">Choose a shape, text, or image to place it on the stock.</p>
             </div>
-            <div class="cnc-legend cnc-only"><span><i></i>Planned cut</span><span><i></i>Rapid travel</span><span><i></i>Completed</span></div>
+            <div id="cncViewport" class="cnc-viewport cnc-only" role="region" aria-label="G-code simulation"></div>
+            <div class="cnc-position cnc-only" role="group" aria-label="CNC digital readout">
+              <div class="cnc-dro-title" id="cncDroFrame">Live machine</div>
+              <div class="cnc-dro-axes">
+                <span>Xpos <output id="cncDro-x">—</output></span><span>Ypos <output id="cncDro-y">—</output></span><span>Zpos <output id="cncDro-z">—</output></span>
+              </div>
+              <div class="cnc-dro-line"><span>MPos</span><output id="cncDroMachine">XYZ —</output></div>
+              <div class="cnc-dro-line"><span>WPos</span><output id="cncDroWork">XYZ —</output></div>
+              <div class="cnc-dro-line"><span>Feed rate</span><output id="cncDroFeed">—</output></div>
+              <div class="cnc-dro-line"><span>Spindle</span><output id="cncDroSpindle">—</output></div>
+              <span>Simulated tip · mm</span><output id="cncPosition">X 0.000   Y 0.000   Z 0.000</output>
+            </div>
+            <div class="cnc-legend cnc-only"><span><i></i>Planned cut</span><span><i></i>Rapid travel</span><span><i></i>Completed</span><span id="cncTravelLegend" hidden><i></i>Machine travel</span></div>
             <div id="cncContextMenu" class="cnc-context-menu" role="menu" aria-label="CNC work position" hidden>
               <span id="cncContextCoordinates"></span>
               <button id="cncCopyCoordinates" type="button" role="menuitem">Copy coordinates</button>
@@ -209,6 +236,53 @@
               <p id="pcbMillingStatus" class="cnc-status" role="status"></p>
             </section>
 
+            <section id="cncDesignerPanel" class="detail-section cnc-design-panel" aria-label="CNC design properties">
+              <h2>CNC Designer</h2>
+              <details class="cnc-machine-details" open>
+                <summary>Stock and cutting tool</summary>
+                <form id="cncDesignStock" class="cnc-setup">
+                  <label>Stock width · mm<input name="width" type="number" min="5" max="2000" step="any" required /></label>
+                  <label>Stock height · mm<input name="height" type="number" min="5" max="2000" step="any" required /></label>
+                  <label>Stock thickness · mm<input name="thickness" type="number" min=".05" max="100" step="any" required /></label>
+                  <label>Bit diameter · mm<input name="diameter" type="number" min=".05" max="30" step="any" required /></label>
+                  <label>Step-down · mm<input name="stepDown" type="number" min=".01" max="25" step="any" required /></label>
+                  <label>Clearance Z · mm<input name="clearance" type="number" min=".1" max="100" step="any" required /></label>
+                  <label>Cut feed · mm/min<input name="feed" type="number" min="1" max="20000" step="1" required /></label>
+                  <label>Plunge feed · mm/min<input name="plunge" type="number" min="1" max="10000" step="1" required /></label>
+                  <label>Spindle · rpm<input name="spindle" type="number" min="0" max="100000" step="1" required /></label>
+                  <button type="button" id="cncDesignPcb" class="pcb-tool">Use PCB size</button>
+                </form>
+              </details>
+              <label class="cnc-design-item-picker">Objects <select id="cncDesignItems" aria-label="CNC design objects"></select></label>
+              <form id="cncDesignItem" class="cnc-setup" hidden>
+                <label class="cnc-full">Name<input name="name" maxlength="60" required /></label>
+                <label class="cnc-full">Operation<select name="operation">
+                  <option value="path">Mill on path</option><option value="pocket">Mill pocket</option><option value="outside">Outside profile</option>
+                  <option value="inside">Inside profile</option><option value="drill">Drill</option>
+                </select></label>
+                <label>X position · mm<input name="x" type="number" step="any" required /></label>
+                <label>Y position · mm<input name="y" type="number" step="any" required /></label>
+                <label data-cnc-shape>Width · mm<input name="width" type="number" min=".1" max="2000" step="any" required /></label>
+                <label data-cnc-shape>Height · mm<input name="height" type="number" min=".1" max="2000" step="any" required /></label>
+                <label>Rotation · °<input name="rotation" type="number" min="-360" max="360" step="any" required /></label>
+                <label>Cut depth · mm<input name="depth" type="number" min=".001" max="100" step="any" required /></label>
+                <label class="cnc-full" data-cnc-text>Text<textarea name="text" rows="2" maxlength="100"></textarea></label>
+                <label data-cnc-text>Font<input name="font" list="cncDesignFonts" maxlength="60" required /></label>
+                <label data-cnc-text>Alignment<select name="align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+                <label class="cnc-full" data-cnc-text>Text height · mm<input name="textSize" type="number" min="1" max="200" step="any" required /></label>
+                <label class="cnc-check cnc-full" data-cnc-tabs><input name="tabs" type="checkbox" /> Holding tabs</label>
+                <label data-cnc-tab-size>Tab count<input name="tabCount" type="number" min="2" max="100" step="1" required /></label>
+                <label data-cnc-tab-size>Tab width · mm<input name="tabWidth" type="number" min=".1" max="100" step="any" required /></label>
+                <label data-cnc-tab-size>Tab height · mm<input name="tabHeight" type="number" min=".05" max="100" step="any" required /></label>
+                <button type="button" id="cncDesignDelete" class="pcb-tool">Remove object</button>
+              </form>
+              <datalist id="cncDesignFonts"><option value="Arial"></option><option value="Segoe UI"></option><option value="Georgia"></option><option value="Times New Roman"></option><option value="Consolas"></option><option value="Verdana"></option><option value="Impact"></option></datalist>
+              <div class="cnc-buttons">
+                <button type="button" class="pcb-tool pcb-route-tool" id="cncDesignPreview">Preview toolpath</button>
+                <button type="button" class="pcb-tool" id="cncDesignExport">Export G-code</button>
+              </div>
+              <p id="cncDesignStatus" class="cnc-status" role="status"></p>
+            </section>
             <section id="cncPanel" class="detail-section cnc-panel" aria-label="CNC playback">
               <div class="cnc-panel-tabs" role="tablist" aria-label="CNC tools">
                 <button id="cncSimulationTab" type="button" role="tab" aria-controls="cncSimulationPanel" aria-selected="true">Simulation</button>
@@ -370,6 +444,30 @@
           </div>
         </aside>
       </main>
+      <dialog id="workspaceOptions" class="workspace-modal" aria-labelledby="workspaceOptionsTitle">
+        <header><h2 id="workspaceOptionsTitle">Options</h2><form method="dialog"><button class="pcb-tool" aria-label="Close options">Close</button></form></header>
+        <div class="cnc-panel-tabs" role="tablist" aria-label="Color settings"></div>
+        <div id="workspaceColorPanels"></div>
+      </dialog>
+      <dialog id="cncImageDialog" class="workspace-modal" aria-labelledby="cncImageTitle">
+        <header><h2 id="cncImageTitle">Convert image to SVG</h2><form method="dialog"><button class="pcb-tool" aria-label="Close image converter">Close</button></form></header>
+        <label class="cnc-file-picker">Image <input id="cncImageFile" type="file" accept="image/*,.svg" /></label>
+        <div class="cnc-image-layout">
+          <svg id="cncImagePreview" xmlns="http://www.w3.org/2000/svg" aria-label="Traced SVG preview"></svg>
+          <div class="cnc-setup cnc-image-settings">
+            <label class="cnc-full">Black and white threshold <input id="cncImageThreshold" type="range" min="0" max="255" value="160" /></label>
+            <label class="cnc-full">Smoothness <input id="cncImageSmooth" type="range" min="0" max="10" value="3" /></label>
+            <label>Depth layers<input id="cncImageLayers" type="number" min="1" max="8" value="1" /></label>
+            <label>Trace resolution<input id="cncImageResolution" type="number" min="32" max="512" value="224" /></label>
+            <label class="cnc-check"><input id="cncImageInvert" type="checkbox" /> Invert</label>
+          </div>
+        </div>
+        <p id="cncImageStatus" class="cnc-status" role="status"></p>
+        <div class="cnc-buttons">
+          <button type="button" class="pcb-tool" id="cncImageSave" disabled>Save SVG</button>
+          <button type="button" class="pcb-tool pcb-route-tool" id="cncImagePlace" disabled>Place on board</button>
+        </div>
+      </dialog>
       <dialog id="unoEditor" class="uno-editor" aria-labelledby="unoCodeTitle">
         <div class="uno-editor-body">
           <div class="uno-editor-header">

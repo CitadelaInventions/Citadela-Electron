@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright-core';
+
+export async function checkCncDesigner(app, page, profile) {
+  await page.getByRole('button', { name: 'Options', exact: true }).click();
+  const options = page.getByRole('dialog', { name: 'Options' });
+  for (const [tab, field] of [['PCB Designer', 'Copper and pads'], ['Simulation Colors', 'Wire copper'],
+    ['Schematic Colors', 'Wires']]) {
+    await options.getByRole('tab', { name: tab }).click();
+    const palette = options.getByRole('tabpanel', { name: tab });
+    await palette.getByLabel(field, { exact: true }).fill('#964221');
+    assert.equal(await palette.getByLabel(field, { exact: true }).inputValue(), '#964221');
+  }
+  await options.getByRole('button', { name: 'Close options' }).click();
+  await page.locator('#schematicTab').click();
+  assert.equal(await page.locator('.schematic-wire').first().evaluate((trace) =>
+    getComputedStyle(trace).getPropertyValue('--view-schematic-wire')), '#964221');
+  await page.getByRole('tab', { name: 'CNC Designer' }).click();
+  const design = page.getByRole('region', { name: 'CNC design board' });
+  const inspector = page.getByRole('region', { name: 'CNC design properties' });
+  const plan = design.locator('svg');
+  const clickAt = async (x, y) => {
+    const point = await plan.evaluate((surface, { x, y }) => {
+      const { x: clientX, y: clientY } = new DOMPoint(x, -y).matrixTransform(surface.getScreenCTM());
+      return { x: clientX, y: clientY };
+    }, { x, y });
+    await page.mouse.click(point.x, point.y);
+  };
+  await page.getByLabel('Place shape').selectOption('rectangle');
+  await clickAt(30, 30);
+  await inspector.getByLabel('Operation').selectOption('outside');
+  await inspector.getByLabel('Cut depth').fill('3');
+  await inspector.getByLabel('Holding tabs').check();
+  await inspector.getByLabel('Tab count').fill('3');
+  await inspector.getByLabel('Tab width').fill('2');
+  assert.equal(await design.locator('[data-cnc-object]').count(), 1);
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await page.getByLabel('Place shape').selectOption('point');
+  await design.getByLabel('3D CNC design').click();
+  assert.equal(await inspector.getByLabel('Operation').inputValue(), 'drill');
+  await page.getByRole('button', { name: '2D', exact: true }).click();
+  await page.getByRole('button', { name: '＋ Text' }).click();
+  await clickAt(73, 52);
+  await inspector.getByLabel('Font').fill('Georgia');
+  await inspector.getByLabel('Alignment').selectOption('right');
+  await inspector.getByLabel('Text', { exact: true }).fill('CNC\n32');
+  assert.equal(await design.locator('[data-cnc-object]').count(), 3);
+
+  await page.getByRole('button', { name: '＋ Image' }).click();
+  const converter = page.getByRole('dialog', { name: 'Convert image to SVG' });
+  await converter.getByLabel('Image', { exact: true }).setInputFiles({
+    name: 'art.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect x="2" y="2" width="28" height="28" fill="#777"/><circle cx="16" cy="16" r="8" fill="#000"/></svg>'),
+  });
+  await converter.getByLabel('Depth layers').fill('2');
+  await converter.locator('path[data-depth-fraction="0.5"]').waitFor();
+  assert.equal(await converter.locator('path').count(), 2);
+  const svgPath = path.join(profile, 'art-result.svg');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, svgPath);
+  await converter.getByRole('button', { name: 'Save SVG' }).click();
+  for (let retry = 0; retry < 20; retry += 1) {
+    try { assert.match(readFileSync(svgPath, 'utf8'), /data-depth-fraction="0\.5"/); break; }
+    catch (error) {
+      if (retry === 19 || error.code !== 'ENOENT') throw error;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  await converter.getByRole('button', { name: 'Place on board' }).click();
+  await clickAt(79, 24);
+  assert.equal(await design.locator('[data-cnc-object]').count(), 4);
+  await inspector.getByLabel('Operation').selectOption('path');
+  await inspector.getByRole('button', { name: 'Preview toolpath' }).click();
+  await page.waitForFunction(() => document.getElementById('cncFileName').textContent === 'Citadela-CNC-Design.nc', null, { timeout: 8000 });
+  const gcodePath = path.join(profile, 'design-job.nc');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, gcodePath);
+  await page.locator('#cncExportJob').click();
+  await page.waitForFunction(() => document.getElementById('statusText').textContent.includes('design-job.nc'));
+  const contents = readFileSync(gcodePath, 'utf8');
+  assert.match(contents, /Drill point[\s\S]+G1 Z-3/);
+  assert.match(contents, /Rectangle[\s\S]+G1 Z-2\.7 F80/);
+
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].webContents.send('cnc:event', {
+      type: 'state', connected: true, busy: false, state: 'Idle', path: 'COM4', workSystem: 'G54', settings: [],
+      work: { x: 8, y: 7, z: 3 }, machine: { x: -40, y: -50, z: -5 }, feed: 420, spindle: 8500, homeId: 1, homed: true,
+      workArea: { x: { min: -40, max: 160 }, y: { min: -50, max: 70 }, z: { min: -55, max: 5 } },
+    });
+  });
+  await page.waitForFunction(() => document.getElementById('cncDroSpindle').textContent === '8500 rpm');
+  assert.equal(await page.locator('#cncDro-x').textContent(), '8.000');
+  assert.match(await page.locator('#cncDroMachine').textContent(), /Y -50\.000/);
+  assert.match(await page.locator('#cncDroWork').textContent(), /Z 3\.000/);
+  assert.equal(await page.locator('#cncDroFeed').textContent(), '420.0 mm/min');
+  assert.equal(await page.locator('#cncTravelLegend').isVisible(), true);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-designer-check-'));
+  let app;
+  try {
+    app = await electron.launch({
+      executablePath: path.resolve('node_modules/electron/dist/electron.exe'),
+      args: ['.', `--user-data-dir=${profile}`],
+    });
+    const page = await app.firstWindow();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await checkCncDesigner(app, page, profile);
+    assert.deepEqual(errors, []);
+    console.log('CNC design, artwork export, visualizer colors and digital readout passed.');
+  } finally {
+    try { await app?.close(); }
+    finally { await rm(profile, { recursive: true, force: true, maxRetries: 5 }); }
+  }
+}

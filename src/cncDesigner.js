@@ -1,0 +1,394 @@
+import { DEFAULT_STOCK, designGeometry, planCncDesign } from './cncDesignModel.js';
+import { svgArtworkPaths, traceImage, traceText } from './cncArtwork.js';
+import { createCncDesignView3d } from './cncDesignView3d.js';
+
+const STORAGE = 'citadela-cnc-design';
+const SVG = 'http://www.w3.org/2000/svg';
+const SHAPES = { rectangle: 'Rectangle', circle: 'Ellipse', triangle: 'Triangle', line: 'Line',
+  point: 'Drill point', text: 'Text', image: 'Image' };
+const lookup = (id) => document.getElementById(id);
+const cap = (value, min, max) => Math.min(max, Math.max(min, value));
+const rounded = (number) => Number(number.toFixed(3));
+
+function svgNode(parent, tag, attributes) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  parent.append(node);
+  return node;
+}
+
+function installImageConverter(place, saveSvg) {
+  const dialog = lookup('cncImageDialog');
+  const fileInput = lookup('cncImageFile');
+  const preview = lookup('cncImagePreview');
+  const save = lookup('cncImageSave');
+  const add = lookup('cncImagePlace');
+  const status = lookup('cncImageStatus');
+  const fields = ['Threshold', 'Smooth', 'Layers', 'Resolution', 'Invert'].map((name) => lookup('cncImage' + name));
+  let source;
+  let artwork;
+  let filename = 'Image';
+  let timer;
+  let loadId = 0;
+
+  function draw() {
+    artwork = null;
+    preview.replaceChildren();
+    save.disabled = add.disabled = true;
+    if (!source) return;
+    try {
+      if (!fields.every((input) => input.checkValidity())) throw new Error('Use 1–8 layers and a trace resolution of 32–512 pixels.');
+      const [threshold, smooth, layers, resolution] = fields.map((input) => input.valueAsNumber);
+      artwork = traceImage(source, { threshold, smooth, layers, resolution, invert: fields[4].checked });
+      preview.setAttribute('viewBox', `0 0 ${artwork.width} ${artwork.height}`);
+      for (const { fraction, d } of svgArtworkPaths(artwork)) {
+        const gray = Math.round(200 * (1 - fraction));
+        svgNode(preview, 'path', { d, fill: `rgb(${gray},${gray},${gray})`,
+          'fill-rule': 'evenodd', 'data-depth-fraction': fraction });
+      }
+      const count = artwork.layers.reduce((sum, layer) => sum + layer.paths.length, 0);
+      save.disabled = add.disabled = !count;
+      status.textContent = count ? `${count.toLocaleString()} contours · ${artwork.layers.length} depth layers`
+        : 'No contours at this threshold.';
+    } catch (error) { status.textContent = error.message; }
+  }
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    const id = ++loadId;
+    source = null;
+    draw();
+    if (file.size > 20_000_000) { status.textContent = 'Choose an image up to 20 MB.'; return; }
+    status.textContent = 'Reading image…';
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (id !== loadId) return;
+      if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 40_000_000) {
+        throw new Error('Choose an image smaller than 40 megapixels.');
+      }
+      source = image;
+      filename = file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Image';
+      draw();
+    } catch (error) {
+      if (id === loadId) status.textContent = error.name === 'EncodingError'
+        ? 'This image could not be decoded. Try PNG, JPEG, WebP, GIF, BMP, or SVG.' : error.message;
+    } finally { URL.revokeObjectURL(url); fileInput.value = ''; }
+  });
+  for (const input of fields) input.addEventListener('input', () => {
+    save.disabled = add.disabled = true;
+    clearTimeout(timer);
+    timer = setTimeout(draw, 120);
+  });
+  add.addEventListener('click', () => {
+    if (!artwork?.layers.length) return;
+    place('image', { name: filename, art: artwork });
+    dialog.close();
+  });
+  save.addEventListener('click', async () => {
+    if (!artwork?.layers.length) return;
+    const output = preview.cloneNode(true);
+    output.removeAttribute('id');
+    output.removeAttribute('aria-label');
+    output.setAttribute('width', artwork.width);
+    output.setAttribute('height', artwork.height);
+    try { await saveSvg(`${filename}.svg`, `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(output)}`); }
+    catch (error) { status.textContent = error.message; }
+  });
+  lookup('cncDesignImage').addEventListener('click', () => dialog.showModal());
+}
+
+export function createCncDesigner({ getPcb, openPreview, save, saveSvg }) {
+  const svg = lookup('cncDesignPlan');
+  const perspective = lookup('cncDesignPerspective');
+  const stockForm = lookup('cncDesignStock');
+  const itemForm = lookup('cncDesignItem');
+  const itemPicker = lookup('cncDesignItems');
+  const shapePicker = lookup('cncDesignShape');
+  const pane = lookup('cncDesignerPanel');
+  const hint = lookup('cncDesignHint');
+  const status = lookup('cncDesignStatus');
+  const textCache = new WeakMap();
+  let scene;
+  let is3d = false;
+  let selected;
+  let pending;
+  let gesture;
+  let drawings = [];
+  let items = [];
+  let stock = { ...DEFAULT_STOCK };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE));
+    if (saved?.stock && Array.isArray(saved.items)) {
+      for (const key of Object.keys(stock)) if (Number.isFinite(saved.stock[key])) stock[key] = saved.stock[key];
+      items = saved.items.filter((item) => SHAPES[item.type]);
+    }
+  } catch { /* start with blank stock */ }
+
+  function persist() {
+    try { localStorage.setItem(STORAGE, JSON.stringify({ stock, items })); }
+    catch { status.textContent = 'Storage is full. Export the toolpath before closing the app.'; }
+  }
+
+  function fields(form, values) {
+    for (const field of form.elements) {
+      if (!field.name) continue;
+      if (field.type === 'checkbox') field.checked = values[field.name];
+      else field.value = values[field.name] ?? '';
+    }
+  }
+
+  function fieldValue(field) {
+    return field.type === 'checkbox' ? field.checked : field.type === 'number' ? field.valueAsNumber : field.value;
+  }
+
+  function inspector() {
+    itemPicker.replaceChildren(new Option(items.length ? 'Select an object' : 'No objects placed', ''),
+      ...items.map((item) => new Option(item.name, item.id)));
+    itemPicker.value = selected?.id ?? '';
+    itemForm.hidden = !selected;
+    if (!selected) return;
+    fields(itemForm, selected);
+    const drill = selected.operation === 'drill';
+    const fixedOperations = selected.type === 'line' ? ['path', 'drill'] : selected.type === 'point' ? ['drill'] : null;
+    for (const option of itemForm.elements.operation.options) {
+      option.disabled = Boolean(fixedOperations && !fixedOperations.includes(option.value));
+    }
+    for (const [group, enabled] of [
+      ['shape', !drill && selected.type !== 'text'], ['text', !drill && selected.type === 'text'],
+      ['tabs', !drill && selected.type !== 'line' && selected.operation !== 'pocket'],
+      ['tab-size', !drill && selected.type !== 'line' && selected.operation !== 'pocket' && selected.tabs],
+    ]) {
+      for (const label of itemForm.querySelectorAll(`[data-cnc-${group}]`)) {
+        label.hidden = !enabled;
+        label.querySelector('input, select, textarea').disabled = !enabled;
+      }
+    }
+    itemForm.elements.height.disabled ||= selected.type === 'line';
+    itemForm.elements.height.closest('label').hidden ||= selected.type === 'line';
+  }
+
+  function geometry(item) {
+    if (item.type !== 'text' || item.operation === 'drill') return item.art;
+    const key = JSON.stringify([item.text, item.font, item.align, item.textSize]);
+    if (textCache.get(item)?.key !== key) textCache.set(item, { key, art: traceText(item) });
+    return textCache.get(item).art;
+  }
+
+  function draw() {
+    drawings = items.map((item) => {
+      const layers = designGeometry(item, geometry(item));
+      const points = layers.flatMap(({ paths }) => paths.flat());
+      const bounds = points.reduce((rect, { x, y }) => ({
+        left: Math.min(rect.left, x), right: Math.max(rect.right, x),
+        bottom: Math.min(rect.bottom, y), top: Math.max(rect.top, y),
+      }), { left: Infinity, right: -Infinity, bottom: Infinity, top: -Infinity });
+      return { item, layers, bounds, selected: item === selected };
+    });
+    if (is3d && scene) { scene.update(stock, drawings); return; }
+    const margin = Math.max(stock.width, stock.height) * .085;
+    svg.setAttribute('viewBox', [-margin, -stock.height - margin, stock.width + margin * 2, stock.height + margin * 2].join(' '));
+    svg.replaceChildren();
+    const step = stock.width > 350 || stock.height > 350 ? 20 : 5;
+    const defs = svgNode(svg, 'defs', {});
+    const pattern = svgNode(defs, 'pattern', { id: 'cnc-design-grid', width: step, height: step, patternUnits: 'userSpaceOnUse' });
+    svgNode(pattern, 'path', { d: `M0 ${step} V0 H${step}`, fill: 'none', stroke: '#c0d8d1', 'stroke-width': '.38' });
+    const board = { x: 0, y: -stock.height, width: stock.width, height: stock.height };
+    svgNode(svg, 'rect', { ...board, class: 'cnc-design-stock' });
+    svgNode(svg, 'rect', { ...board, fill: 'url(#cnc-design-grid)' });
+    svgNode(svg, 'circle', { cx: 0, cy: 0, r: Math.max(.18, margin * .082), fill: '#177d7d' });
+    for (const { item, layers, selected } of drawings) {
+      const group = svgNode(svg, 'g', { 'data-cnc-object': item.id,
+        class: selected ? 'cnc-drawing is-selected' : 'cnc-drawing' });
+      for (const layer of layers) {
+        if (layer.paths[0]?.length === 1) {
+          svgNode(group, 'circle', { cx: item.x, cy: -item.y, r: Math.max(.25, margin * .12), class: 'cnc-drill-point' });
+          continue;
+        }
+        const d = layer.paths.map((path) => path.map(({ x, y }, i) =>
+          `${i ? 'L' : 'M'}${rounded(x)} ${rounded(-y)}`).join(' ') + (layer.closed ? ' Z' : '')).join(' ');
+        svgNode(group, 'path', { d, class: layer.closed ? 'cnc-closed-shape' : 'cnc-open-shape',
+          'fill-rule': 'evenodd', 'fill-opacity': .12 + .25 * layer.fraction, 'vector-effect': 'non-scaling-stroke' });
+      }
+    }
+  }
+
+  function refresh() {
+    inspector();
+    draw();
+  }
+
+  function place(type, extra = {}) {
+    pending = { type, extra };
+    hint.textContent = `Click the stock to place ${extra.name || SHAPES[type]}. Press Esc to cancel.`;
+    lookup('cncDesignerViewport').classList.add('is-placing');
+  }
+  function finishPlacement() {
+    pending = null;
+    lookup('cncDesignerViewport').classList.remove('is-placing');
+    hint.textContent = is3d ? 'Right-drag to orbit · scroll to zoom' : 'Drag objects to move them · dimensions in mm';
+  }
+
+  function add(point) {
+    if (items.length >= 100) { status.textContent = 'This design already has 100 objects.'; return; }
+    const { type, extra } = pending;
+    const size = Math.min(20, stock.width * .55, stock.height * .55);
+    const ratio = extra.art ? extra.art.width / extra.art.height : 1.4;
+    const width = Math.max(.1, size * Math.min(1, ratio));
+    const height = Math.max(.1, size * Math.min(1, 1 / ratio));
+    const item = { id: crypto.randomUUID(), name: SHAPES[type], type, x: point.x, y: point.y,
+      width, height, rotation: 0, depth: type === 'point' ? stock.thickness : .5,
+      operation: type === 'point' ? 'drill' : type === 'image' ? 'pocket' : 'path',
+      text: 'Text', font: 'Arial', align: 'center', textSize: Math.min(5, size / 3),
+      tabs: false, tabCount: 2, tabWidth: 3, tabHeight: .3, ...extra };
+    const art = type === 'text' ? geometry(item) : null;
+    const halfW = type === 'point' ? 0 : (art?.width ?? width) / 2;
+    const halfH = ['point', 'line'].includes(type) ? 0 : (art?.height ?? height) / 2;
+    item.x = rounded(cap(point.x, halfW, stock.width - halfW));
+    item.y = rounded(cap(point.y, halfH, stock.height - halfH));
+    items.push(item);
+    selected = item;
+    status.textContent = '';
+    finishPlacement();
+    refresh();
+    persist();
+  }
+
+  function planPoint(event) {
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return null;
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    return { x: point.x, y: -point.y };
+  }
+
+  function bindPointer(canvas, cursor) {
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      const point = cursor(event);
+      if (!point) return;
+      if (pending) {
+        if (point.x >= 0 && point.x <= stock.width && point.y >= 0 && point.y <= stock.height) add(point);
+        return;
+      }
+      const id = event.target.closest('[data-cnc-object]')?.dataset.cncObject;
+      const pad = Math.max(.55, Math.max(stock.width, stock.height) * .009);
+      const picked = id ? items.find((item) => item.id === id) : drawings.findLast(({ bounds }) =>
+        point.x >= bounds.left - pad && point.x <= bounds.right + pad &&
+        point.y >= bounds.bottom - pad && point.y <= bounds.top + pad)?.item;
+      selected = picked;
+      if (picked) {
+        gesture = { id: event.pointerId, item: picked, x: picked.x, y: picked.y, point };
+        canvas.setPointerCapture(event.pointerId);
+      }
+      refresh();
+    });
+    canvas.addEventListener('pointermove', (event) => {
+      if (gesture?.id !== event.pointerId) return;
+      const point = cursor(event);
+      if (!point) return;
+      gesture.item.x = rounded(cap(gesture.x + point.x - gesture.point.x, 0, stock.width));
+      gesture.item.y = rounded(cap(gesture.y + point.y - gesture.point.y, 0, stock.height));
+      itemForm.elements.x.value = gesture.item.x;
+      itemForm.elements.y.value = gesture.item.y;
+      draw();
+    });
+    function finish(event) {
+      if (gesture?.id !== event.pointerId) return;
+      gesture = null;
+      persist();
+    }
+    canvas.addEventListener('pointerup', finish);
+    canvas.addEventListener('pointercancel', finish);
+  }
+  bindPointer(svg, planPoint);
+
+  function choose3d(enabled) {
+    is3d = enabled;
+    svg.toggleAttribute('hidden', enabled);
+    perspective.hidden = !enabled;
+    for (const dim of [2, 3]) {
+      const button = lookup(`cncDesign${dim}D`);
+      const active = (dim === 3) === enabled;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    if (enabled && !scene) {
+      scene = createCncDesignView3d(perspective);
+      bindPointer(scene.canvas, scene.point);
+    }
+    if (!pending) finishPlacement();
+    draw();
+    if (enabled) scene.resize();
+  }
+  lookup('cncDesign2D').addEventListener('click', () => choose3d(false));
+  lookup('cncDesign3D').addEventListener('click', () => choose3d(true));
+
+  for (const form of [stockForm, itemForm]) form.addEventListener('submit', (event) => event.preventDefault());
+  stockForm.addEventListener('change', ({ target }) => {
+    if (!target.name || !target.checkValidity()) return;
+    stock[target.name] = fieldValue(target);
+    draw();
+    persist();
+  });
+  itemForm.addEventListener('input', ({ target }) => {
+    if (!selected || !target.name || !target.checkValidity()) return;
+    selected[target.name] = fieldValue(target);
+    if (target.name === 'operation' && ['drill', 'pocket'].includes(selected.operation)) selected.tabs = false;
+    if (['operation', 'tabs', 'name'].includes(target.name)) inspector();
+    draw();
+    persist();
+  });
+  itemPicker.addEventListener('change', () => {
+    selected = items.find((item) => item.id === itemPicker.value);
+    refresh();
+  });
+  shapePicker.addEventListener('change', () => {
+    if (shapePicker.value) place(shapePicker.value);
+    shapePicker.value = '';
+  });
+  lookup('cncDesignText').addEventListener('click', () => place('text'));
+  lookup('cncDesignDelete').addEventListener('click', () => {
+    items = items.filter((item) => item !== selected);
+    selected = null;
+    refresh();
+    persist();
+  });
+  lookup('cncDesignPcb').addEventListener('click', () => {
+    const pcb = getPcb();
+    Object.assign(stock, { width: pcb.board.width, height: pcb.board.height, thickness: pcb.options.boardThickness });
+    fields(stockForm, stock);
+    draw();
+    persist();
+  });
+  for (const [id, output] of [['cncDesignPreview', openPreview], ['cncDesignExport', save]]) {
+    lookup(id).addEventListener('click', async () => {
+      if (!stockForm.reportValidity() || (selected && !itemForm.reportValidity())) return;
+      try {
+        const job = planCncDesign(stock, items.map((item) => ({ ...item, renderArt: geometry(item) })));
+        status.textContent = job.notice;
+        await output(job);
+      } catch (error) { status.textContent = error.message; }
+    });
+  }
+  installImageConverter(place, saveSvg);
+  fields(stockForm, stock);
+  refresh();
+  finishPlacement();
+  return {
+    setVisible(visible) {
+      pane.hidden = !visible;
+      if (visible && is3d) scene.resize();
+    },
+    fit: () => { if (is3d) scene.fit(); },
+    keyboard(event) {
+      if (event.key === 'Escape' && pending) finishPlacement();
+      if (event.key === 'Delete' && selected && !event.target.matches('input, select, textarea, dialog *')) {
+        lookup('cncDesignDelete').click();
+      }
+    },
+    dispose: () => scene?.dispose(),
+  };
+}

@@ -9,7 +9,7 @@ const SETTING_NAMES = {
   130: 'X travel', 131: 'Y travel', 132: 'Z travel',
 };
 
-export function createCncMachinePanel({ onLivePosition, getSurface }) {
+export function createCncMachinePanel({ onLiveState, getSurface }) {
   const node = (id) => document.getElementById(id);
   const api = window.cncMachine;
   const port = node('cncMachinePort');
@@ -85,13 +85,19 @@ export function createCncMachinePanel({ onLivePosition, getSurface }) {
       ? `${live.path} · ${live.state}${live.workSystem ? ` · ${live.workSystem}` : ''}${live.identity ? ` · ${live.identity}` : ''}`
       : 'Disconnected';
     node('cncMachineCoordinates').textContent = `Machine · ${formatAxes(live.machine)}`;
-    node('cncLiveTip').hidden = !live.connected;
-    node('cncLivePosition').textContent = formatAxes(live.work);
+    const activePosition = live.work ?? live.machine;
+    for (const axis of ['x', 'y', 'z']) node(`cncDro-${axis}`).textContent = activePosition?.[axis].toFixed(3) ?? '—';
+    const frame = live.work ? (live.workSystem || 'Work') : live.machine ? 'Machine' : 'Live machine';
+    node('cncDroFrame').textContent = `${frame} · mm`;
+    node('cncDroMachine').textContent = formatAxes(live.machine);
+    node('cncDroWork').textContent = formatAxes(live.work);
+    node('cncDroFeed').textContent = Number.isFinite(live.feed) ? `${live.feed.toFixed(1)} mm/min` : '—';
+    node('cncDroSpindle').textContent = Number.isFinite(live.spindle) ? `${live.spindle.toFixed(0)} rpm` : '—';
+    if (live.workArea || !live.homed) node('cncTravelLegend').hidden = !live.workArea;
     const block = currentJogBlock();
     jogHere.disabled = Boolean(block);
     jogHere.title = block;
     if (live.fault) showError(live.fault);
-    onLivePosition(live.work ?? null);
   }
 
   function event(message) {
@@ -115,6 +121,7 @@ export function createCncMachinePanel({ onLivePosition, getSurface }) {
       refreshSettingValue();
     }
     paint();
+    onLiveState(live);
   }
   const unsubscribe = api?.onEvent(event);
 

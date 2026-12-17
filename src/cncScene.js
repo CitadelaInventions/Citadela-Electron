@@ -18,7 +18,8 @@ export function createCncScene(container, onContext) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = false;
   const root = new THREE.Group();
-  scene.add(root);
+  const machineEnvelope = new THREE.Group();
+  scene.add(root, machineEnvelope);
   const liveTip = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10),
     new THREE.MeshBasicMaterial({ color: '#0864bf', depthTest: false }));
   liveTip.renderOrder = 5;
@@ -32,6 +33,11 @@ export function createCncScene(container, onContext) {
   let visible = false;
   let surfaceZ = 0;
   let grid;
+  let programBounds;
+  let areaBounds;
+  let areaKey;
+  let fittedHome;
+  let machineArea;
 
   function resize() {
     const { width, height } = container.getBoundingClientRect();
@@ -47,6 +53,13 @@ export function createCncScene(container, onContext) {
   }
 
   function fit() {
+    const bounds = programBounds?.clone() ?? new THREE.Box3();
+    if (areaBounds) bounds.union(areaBounds);
+    if (!bounds.isEmpty()) {
+      focus = bounds.getCenter(new THREE.Vector3());
+      const { x, y, z } = bounds.getSize(new THREE.Vector3());
+      span = Math.max(6, x, y, z);
+    }
     controls.target.copy(focus);
     camera.position.copy(focus).add(new THREE.Vector3(0.65, -0.8, 1.65)
       .multiplyScalar(span / Math.min(1, camera.aspect)));
@@ -99,6 +112,7 @@ export function createCncScene(container, onContext) {
       root.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(border),
         new THREE.LineBasicMaterial({ color: '#365e5c' })));
     }
+    programBounds = bounds.isEmpty() ? null : bounds.clone();
     if (bounds.isEmpty()) {
       bounds.expandByPoint(new THREE.Vector3(-15, -15, surface));
       bounds.expandByPoint(new THREE.Vector3(35, 35, surface));
@@ -111,6 +125,7 @@ export function createCncScene(container, onContext) {
     grid.rotation.x = Math.PI / 2;
     grid.position.set(focus.x, focus.y, surface - Math.max(.002, span / 100000));
     root.add(grid);
+    updateEnvelope();
 
     const radius = Math.max(.22, span * .008);
     liveTip.scale.setScalar(radius);
@@ -124,6 +139,26 @@ export function createCncScene(container, onContext) {
     tip.position.copy(start.set(program.start.x, program.start.y, program.start.z));
     root.add(tip);
     fit();
+  }
+
+  function updateEnvelope() {
+    const key = machineArea && [machineArea.x.min, machineArea.x.max,
+      machineArea.y.min, machineArea.y.max, surfaceZ].map((number) => number.toFixed(3)).join(',');
+    if (key === areaKey) return;
+    areaKey = key;
+    disposeRoot(machineEnvelope);
+    areaBounds = null;
+    if (!machineArea) return;
+    const { x, y } = machineArea;
+    const corner = (a, b) => new THREE.Vector3(a, b, surfaceZ);
+    const points = [corner(x.min, y.min), corner(x.max, y.min), corner(x.max, y.max), corner(x.min, y.max)];
+    areaBounds = new THREE.Box3().setFromPoints(points);
+    const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points),
+      new THREE.LineDashedMaterial({ color: '#0864bf', dashSize: Math.max(x.max - x.min, y.max - y.min) / 75,
+        gapSize: Math.max(x.max - x.min, y.max - y.min) / 125, depthTest: false }));
+    outline.computeLineDistances();
+    machineEnvelope.add(outline);
+    liveTip.scale.setScalar(Math.max(.22, Math.min(3, Math.max(x.max - x.min, y.max - y.min) * .007)));
   }
 
   let rightClick;
@@ -169,11 +204,20 @@ export function createCncScene(container, onContext) {
       if (!Number.isFinite(value)) return;
       surfaceZ = value;
       if (grid) grid.position.z = surfaceZ - Math.max(.002, span / 100000);
+      updateEnvelope();
       render();
     },
-    setMachinePosition(position) {
+    setMachineState(state) {
+      const position = state.work;
       liveTip.visible = Boolean(position);
       if (position) liveTip.position.set(position.x, position.y, position.z);
+      if (!state.connected) fittedHome = null;
+      if (state.workArea || !state.homed) machineArea = state.workArea;
+      updateEnvelope();
+      if (state.workArea && fittedHome !== state.homeId) {
+        fittedHome = state.homeId;
+        fit();
+      }
       render();
     },
     setVisible(value) { visible = value; if (visible && resize()) render(); },
@@ -183,6 +227,7 @@ export function createCncScene(container, onContext) {
       canvas.removeEventListener('pointerdown', rememberRightClick);
       canvas.removeEventListener('contextmenu', context);
       disposeRoot(root);
+      disposeRoot(machineEnvelope);
       liveTip.geometry.dispose();
       liveTip.material.dispose();
       renderer.dispose();

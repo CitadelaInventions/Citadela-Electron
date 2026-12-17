@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COPPER_ATOMS_PER_M3, electronDriftMetersPerSecond } from './electronPhysics.js';
 import { DEFAULT_METERS_PER_UNIT } from './timePhysics.js';
 import { attachElectronScattering } from './electronScattering.js';
+import { workspaceRgb } from './appearance.js';
 import { advancePulseOffset, forEachPulse, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
 import { DEFAULT_PARTICLE_SIZE_SCALE, opacityForParticleSize,
   validParticleSizeScale } from './particleSize.js';
@@ -40,8 +41,9 @@ function colorForWire(wire, chargeColorEnabled) {
     capacitorActive ? 0.65 : 0,
   ) : 0;
   const target = wire.capacitorAdjacent && wire.chargingState === 'discharging'
-    ? DISCHARGING_RGB : voltage < 0 ? NEGATIVE_RGB : POSITIVE_RGB;
-  const rgb = NEUTRAL_RGB.map((neutral, index) =>
+    ? workspaceRgb('sim-discharge', DISCHARGING_RGB)
+    : voltage < 0 ? workspaceRgb('sim-negative', NEGATIVE_RGB) : workspaceRgb('sim-positive', POSITIVE_RGB);
+  const rgb = workspaceRgb('sim-neutral', NEUTRAL_RGB).map((neutral, index) =>
     neutral + (target[index] - neutral) * intensity);
   const colorHex = `#${rgb.map((channel) => Math.round(channel * 255)
     .toString(16).padStart(2, '0')).join('')}`;

@@ -6,6 +6,9 @@ const { createCncController, statusReport, jogCommand } = require('../electron/c
 assert.deepEqual(statusReport('<Idle|MPos:1,2,3|WCO:0,1,2>', null, 25.4).work,
   { x: 25.4, y: 25.4, z: 25.4 });
 assert.equal(statusReport('<Idle|MPos:1,2,3>', null, 1).work, null);
+assert.equal(statusReport('<Run|FS:4,1800>', null, 25.4).feed, 101.6);
+assert.equal(statusReport('<Run|FS:4,1800>', null, 25.4).spindle, 1800);
+assert.equal(statusReport('<Idle|F:0>', null, 1).spindle, null);
 assert.equal(jogCommand({ mode: 'step', axis: 'y', distance: -.5, feed: 120 }), '$J=G91 G21 Y-0.5 F120');
 assert.throws(() => jogCommand({ mode: 'step', axis: 'z', distance: 30, feed: 120 }), /step/);
 
@@ -22,7 +25,7 @@ class MockPort extends EventEmitter {
     callback();
     for (const [command, response] of [
       ['$I\n', '[VER:1.1h]\r\nok\r\n'],
-      ['$$\n', '$13=0\r\n$100=250.000\r\nok\r\n'],
+      ['$$\n', '$13=0\r\n$23=2\r\n$27=1\r\n$100=250.000\r\n$130=200\r\n$131=120\r\n$132=80\r\nok\r\n'],
       ['$G\n', '[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\r\nok\r\n'],
     ]) {
       if (text === command) queueMicrotask(() => this.emit('data', response));
@@ -58,8 +61,21 @@ async function exerciseConnection() {
   port.report('<Alarm|MPos:1,2,3>');
   const homing = machine.command('home');
   assert.equal(port.writes.at(-1), '$H\n');
+  port.report('<Home|MPos:-20,-100,-5|WCO:10,20,30>');
+  assert.equal((await machine.command('snapshot')).workArea, null);
   port.report('ok');
   await homing;
+  assert.equal(port.writes.at(-1), '?');
+  port.report('<Idle|MPos:-1,-119,-1|WCO:-100,-50,-6|FS:0,0>');
+  let live = await machine.command('snapshot');
+  assert.equal(live.homeId, 1);
+  assert.deepEqual(live.workArea, {
+    x: { min: -100, max: 100 }, y: { min: -70, max: 50 }, z: { min: -74, max: 6 },
+  });
+  assert.equal(live.spindle, 0);
+  port.report('<Idle|MPos:-1,-119,-1|WCO:-101,-50,-6>');
+  live = await machine.command('snapshot');
+  assert.deepEqual(live.workArea.x, { min: -99, max: 101 });
   port.report('<Idle|WPos:0,0,3|WCO:0,0,0>');
   const zeroing = machine.command('zero', { axes: 'z' });
   assert.equal(port.writes.at(-1), 'G10 L20 P1 Z0\n');

@@ -21,6 +21,7 @@ import { createCarrierCloud } from './carrierCloud.js';
 import { scatteringTime } from './electronScattering.js';
 import { signalPreviewSpeed } from './signalFlow.js';
 import { UNO_BOARD } from './arduinoUno.js';
+import { workspaceColor } from './appearance.js';
 
 const PIN_Z = 0.55;
 const WIRE_Z = 0.16;
@@ -975,10 +976,10 @@ export function createEditorScene(container) {
     const centerY = (boardExtent.minY + boardExtent.maxY) / 2;
     box(board, width + 0.2, height + 0.2, 0.24,
       centerX, centerY, -0.69,
-      makeMaterial(COLORS.boardRim, { metalness: 0.7, roughness: 0.33 }), 0.28);
+      makeMaterial(workspaceColor('sim-rim', COLORS.boardRim), { metalness: 0.7, roughness: 0.33 }), 0.28);
     box(board, width, height, 0.18,
       centerX, centerY, -0.54,
-      makeMaterial(COLORS.board, { metalness: 0.12, roughness: 0.83 }), 0.25);
+      makeMaterial(workspaceColor('sim-board', COLORS.board), { metalness: 0.12, roughness: 0.83 }), 0.25);
     const lines = [];
     const step = WORKSPACE_GRID_STEP;
     const firstX = Math.ceil((boardExtent.minX + 0.5) / step) * step;
@@ -994,7 +995,7 @@ export function createEditorScene(container) {
     const gridGeometry = new THREE.BufferGeometry();
     gridGeometry.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
     board.add(new THREE.LineSegments(gridGeometry,
-      new THREE.LineBasicMaterial({ color: COLORS.grid, transparent: true, opacity: 0.3 })));
+      new THREE.LineBasicMaterial({ color: workspaceColor('sim-grid', COLORS.grid), transparent: true, opacity: 0.3 })));
   }
   rebuildBoard();
 
@@ -1140,7 +1141,7 @@ export function createEditorScene(container) {
     wireObjects.forEach((wire, id) => {
       const selected = selection?.kind === 'wire' && selection.wireId === id;
       const current = Math.abs(Number(analysis?.wireCurrents?.[id]) || 0);
-      wire.visible.material.color.setHex(selected ? 0x147f98 : COLORS.copper);
+      wire.visible.material.color.set(selected ? 0x147f98 : workspaceColor('sim-wire', COLORS.copper));
       wire.visible.material.emissive.setHex(selected ? 0x4ec0df : COLORS.copperGlow);
       wire.visible.material.emissiveIntensity = selected ? 0.72 :
         0.12 + 0.75 * Math.min(1, Math.sqrt(current / 0.25));
@@ -1400,7 +1401,7 @@ export function createEditorScene(container) {
       if (points.length < 2) continue;
       const radius = physicalWireRadius();
       const geometry = wireGeometry(points, radius);
-      const material = makeMaterial(COLORS.copper, {
+      const material = makeMaterial(workspaceColor('sim-wire', COLORS.copper), {
         metalness: 0.8, roughness: 0.24,
         emissive: COLORS.copperGlow, emissiveIntensity: 0.28,
       });
@@ -1736,6 +1737,11 @@ export function createEditorScene(container) {
 
   return {
     scene, camera, renderer, controls, canvas, render, resize, resetView,
+    refreshColors() {
+      scene.background.set(workspaceColor('sim-background', 0xeaf4f5));
+      rebuildBoard();
+      applySelection();
+    },
     focusComponent, focusWire,
     setDocument, moveComponent, updateWire, setAnalysis, setThermal,
     setRealisticComponentsEnabled,

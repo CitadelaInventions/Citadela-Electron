@@ -24,8 +24,12 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let elapsed = 0;
   let lastFrame;
   let animationId;
+  let liveState;
   const machine = createCncMachinePanel({
-    onLivePosition: (position) => scene?.setMachinePosition(position),
+    onLiveState: (state) => {
+      liveState = state;
+      scene?.setMachineState(state);
+    },
     getSurface: () => previewSurface,
   });
   function getScene() {
@@ -33,6 +37,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       scene = createCncScene(element('cncViewport'), machine.openMenu);
       scene.setVisible(visible);
       scene.setProgram(null, { surface: previewSurface });
+      if (liveState) scene.setMachineState(liveState);
     }
     return scene;
   }
@@ -59,7 +64,8 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   function refreshBoard() {
     const valid = generated && generated.key === signature();
     setupExport.disabled = !valid;
-    previewExport.disabled = !valid || source !== generated;
+    previewExport.disabled = !source?.designer && (!valid || source !== generated);
+    element('cncBackToSetup').textContent = source?.designer ? 'Back to CNC Designer' : 'PCB setup';
     if (generated && !valid) element('pcbMillingStatus').textContent = 'Preview again to include the latest board or tool settings.';
   }
 
@@ -156,7 +162,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     await save(generated);
   }
   setupExport.addEventListener('click', exportJob);
-  previewExport.addEventListener('click', exportJob);
+  previewExport.addEventListener('click', () => source?.designer ? save(source) : exportJob());
 
   element('cncLoadFile').addEventListener('change', async (event) => {
     const input = event.currentTarget;
@@ -207,6 +213,14 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   shapeChanged();
   return {
     refreshBoard,
+    isDesignerJob: () => Boolean(source?.designer),
+    previewDesign(job) {
+      startInputs.forEach((field, index) => { field.value = [0, 0, job.startZ, job.surface][index]; });
+      load({ ...job, designer: true });
+      element('cncJobNotice').textContent = job.notice;
+      openPreview();
+      element('cncSimulationTab').click();
+    },
     setVisible(value) {
       visible = value;
       if (value) getScene().setVisible(true);

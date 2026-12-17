@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { getPcbFootprints, movePcbComponent } from './pcbLayout.js';
-import { normalizePcbRouting } from './pcbRouting.js';
+import { getRemainingPcbAirwires, normalizePcbRouting } from './pcbRouting.js';
 import { getPcbLayerGeometry } from './pcbIsolation.js';
 import { physicalComponentModel } from './physicalComponents.js';
 import { UNO_BOARD } from './arduinoUno.js';
+import { workspaceColor } from './appearance.js';
 
 const COPPER = 0xc98b54;
 const FR4 = 0xb69b61;
@@ -81,7 +82,7 @@ function isolationMesh(polygons, z) {
     return shape;
   });
   const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapes),
-    new THREE.MeshBasicMaterial({ color: 0xffc86c, side: THREE.DoubleSide }));
+    new THREE.MeshBasicMaterial({ color: workspaceColor('pcb-isolation', 0xffc86c), side: THREE.DoubleSide }));
   mesh.position.z = z;
   return mesh;
 }
@@ -129,7 +130,7 @@ function silkscreenText(label, z) {
   canvas.height = 128;
   const context = canvas.getContext('2d');
   context.clearRect(0, 0, 512, 128);
-  context.fillStyle = '#effffb';
+  context.fillStyle = workspaceColor('pcb-silk', '#effffb');
   context.font = '700 84px Arial, sans-serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
@@ -220,6 +221,8 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
     scene.add(geometryRoot);
     movableMeshes = new Map();
     currentBoard = pcb.board;
+    scene.background.set(workspaceColor('pcb-background', '#e6eeed'));
+    const copperColor = workspaceColor('pcb-copper', null);
     const thickness = pcb.options.boardThickness;
     const step = pcb.options.gridSize;
     renderer.domElement.dataset.gridMm = String(step);
@@ -238,12 +241,12 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
       new THREE.ExtrudeGeometry(substrate, {
         depth: thickness, bevelEnabled: false, curveSegments: 24,
       }),
-      new THREE.MeshStandardMaterial({ color: FR4, metalness: .03, roughness: .8 }),
+      new THREE.MeshStandardMaterial({ color: workspaceColor('pcb-substrate', FR4), metalness: .03, roughness: .8 }),
     );
     boardMesh.position.z = -thickness;
     geometryRoot.add(boardMesh);
     const mask = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(pcb.options.solderMaskColor).multiplyScalar(.59),
+      color: new THREE.Color(workspaceColor('pcb-mask', pcb.options.solderMaskColor)).multiplyScalar(.59),
       roughness: .46, clearcoat: .26, clearcoatRoughness: .28, side: THREE.DoubleSide,
     });
     const bottomMask = new THREE.Mesh(new THREE.ShapeGeometry(substrate, 24), mask);
@@ -255,10 +258,10 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
       geometryRoot.add(topMask);
     }
     const groundGrid = new THREE.Mesh(new THREE.PlaneGeometry(3500, 3500),
-      gridMaterial(step, 0x65908b, .45));
+      gridMaterial(step, workspaceColor('pcb-grid', 0x65908b), .45));
     groundGrid.position.set(pcb.board.width / 2, pcb.board.height / 2, -thickness - .15);
     const faceGrid = new THREE.Mesh(new THREE.ShapeGeometry(substrate, 24),
-      gridMaterial(step, bareBoard ? 0x684d2d : 0xb7d2c4, .31));
+      gridMaterial(step, workspaceColor('pcb-grid', bareBoard ? 0x684d2d : 0xb7d2c4), .31));
     faceGrid.position.z = .022;
     geometryRoot.add(groundGrid, faceGrid);
     const edgePoints = pcb.board.points.map((point) =>
@@ -266,11 +269,11 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
     edgePoints.push(edgePoints[0].clone());
     geometryRoot.add(new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(edgePoints),
-      new THREE.LineBasicMaterial({ color: bareBoard ? 0x8c7046 : 0x294e44 }),
+      new THREE.LineBasicMaterial({ color: workspaceColor('pcb-outline', bareBoard ? 0x8c7046 : 0x294e44) }),
     ));
 
     const padMaterial = new THREE.MeshStandardMaterial({
-      color: COPPER, metalness: 0.78, roughness: 0.27,
+      color: copperColor ?? COPPER, metalness: 0.78, roughness: 0.27,
       side: THREE.DoubleSide,
     });
     for (const footprint of footprints) {
@@ -315,7 +318,7 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
       });
       const silk = new THREE.LineLoop(
         new THREE.BufferGeometry().setFromPoints(silkPoints),
-        new THREE.LineBasicMaterial({ color: 0xe9fffb, transparent: true, opacity: .8 }));
+        new THREE.LineBasicMaterial({ color: workspaceColor('pcb-silk', 0xe9fffb), transparent: true, opacity: .8 }));
       geometryRoot.add(silk);
       movable.push(silk);
       const reference = silkscreenText({ text: component.id, size: 1.4, rotation: 0,
@@ -369,8 +372,9 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
     for (const trace of pcb.traces) {
       const traceZ = trace.layer === 'B.Cu' ? -thickness - .055 : .055;
       const bareTrace = bareBoard && trace.layer === 'F.Cu';
-      const traceColor = bareTrace ? COPPER : trace.color === '#27a3a8'
-        ? new THREE.Color(pcb.options.solderMaskColor).lerp(new THREE.Color('#9c993a'), .33) : trace.color;
+      const traceColor = bareTrace ? (copperColor ?? COPPER) : trace.color === '#27a3a8'
+        ? (copperColor ?? new THREE.Color(workspaceColor('pcb-mask', pcb.options.solderMaskColor))
+          .lerp(new THREE.Color('#9c993a'), .33)) : trace.color;
       for (let index = 1; index < trace.points.length; index += 1) {
         const mesh = copperSegment(trace.points[index - 1], trace.points[index],
           trace.width, traceColor, traceZ);
@@ -378,6 +382,16 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
         mesh.userData.pcbSelection = { kind: 'trace', traceId: trace.id };
         geometryRoot.add(mesh);
         segments += 1;
+      }
+    }
+    if (!bareBoard) {
+      const points = getRemainingPcbAirwires(document, pcb).flatMap(({ from, to }) =>
+        [new THREE.Vector3(from.x, from.y, .16), new THREE.Vector3(to.x, to.y, .16)]);
+      if (points.length) {
+        const rats = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),
+          new THREE.LineDashedMaterial({ color: workspaceColor('pcb-rats', '#cf9163'), dashSize: .9, gapSize: .65 }));
+        rats.computeLineDistances();
+        geometryRoot.add(rats);
       }
     }
     if (showIsolation) {

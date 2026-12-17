@@ -948,12 +948,12 @@ ipcMain.handle('pcb:save-svg', async (event, filename, contents) => {
   if (typeof filename !== 'string' || filename.length > 120 || !/^[^\\/]+\.svg$/i.test(filename) ||
       typeof contents !== 'string' || contents.length > 30_000_000 ||
       !contents.startsWith('<?xml') || !contents.endsWith('</svg>')) {
-    throw new Error('PCB SVG is invalid or too large.');
+    throw new Error('The SVG is invalid or too large.');
   }
   const result = await dialog.showSaveDialog(window, {
-    title: 'Export PCB SVG',
+    title: 'Export SVG',
     defaultPath: filename,
-    filters: [{ name: 'PCB SVG', extensions: ['svg'] }],
+    filters: [{ name: 'SVG image', extensions: ['svg'] }],
   });
   if (result.canceled || !result.filePath) return { canceled: true };
   await fs.writeFile(result.filePath, contents, 'utf8');
@@ -969,13 +969,15 @@ ipcMain.handle('pcb:save-gcode', async (event, filename, contents) => {
   if (!window || event.sender !== window.webContents) {
     throw new Error('G-code export is available in the main window.');
   }
-  if (typeof filename !== 'string' || !/^Citadela-Isolation-(front|back)\.nc$/.test(filename) ||
-      typeof contents !== 'string' || contents.length > 10_000_000 ||
-      !contents.startsWith('; Citadela Electron PCB isolation\n') || !contents.endsWith('\nM30\n')) {
-    throw new Error('The isolation G-code is invalid or too large.');
+  const isDesign = filename === 'Citadela-CNC-Design.nc';
+  const validFilename = isDesign || (typeof filename === 'string' && /^Citadela-Isolation-(front|back)\.nc$/.test(filename));
+  const header = isDesign ? '; Citadela CNC Designer\n' : '; Citadela Electron PCB isolation\n';
+  if (!validFilename || typeof contents !== 'string' || contents.length > 10_000_000 ||
+      !contents.startsWith(header) || !contents.endsWith('\nM30\n')) {
+    throw new Error('The G-code is invalid or too large.');
   }
   const result = await dialog.showSaveDialog(window, {
-    title: 'Export isolation G-code', defaultPath: filename,
+    title: 'Export CNC G-code', defaultPath: filename,
     filters: [{ name: 'CNC G-code', extensions: ['nc', 'gcode'] }],
   });
   if (result.canceled || !result.filePath) return { canceled: true };

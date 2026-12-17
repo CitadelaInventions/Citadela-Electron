@@ -723,6 +723,78 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .cnc-position, .cnc-legend { position: absolute; gap: 8px; padding: 9px 13px; border: 1px solid #d5e8e4; border-radius: 9px; background: #fbfffe; color: #30595f; font-size: 11px; pointer-events: none; }
 .cnc-position { top: 16px; left: 16px; flex-direction: column; }
 .cnc-position output { font: 600 12px Consolas, monospace; white-space: pre; }
+.cnc-dro-title { font-weight: 750; color: var(--brand-dark); }
+.cnc-dro-axes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.cnc-dro-axes span { display: grid; gap: 3px; padding: 5px 7px; border-radius: 5px; background: #e7f2ef; }
+.cnc-dro-axes output { font-size: 13px; }
+.cnc-dro-line { display: grid; grid-template-columns: 63px minmax(0, 1fr); align-items: baseline; gap: 5px; }
+.cnc-dro-line output { font-size: 10px; }
+.cnc-dro-line:last-of-type { padding-bottom: 5px; border-bottom: 1px solid #d5e8e4; }
+.pcb-viewport, .pcb-3d-viewport { background: var(--view-pcb-background, radial-gradient(circle at 50% 45%, #f8fefd, #eaf5f3 76%)); }
+.pcb-svg pattern path { stroke: var(--view-pcb-grid, #94bbb1); }
+.pcb-svg .pcb-board-face:not(.is-empty) { fill: color-mix(in srgb, var(--view-pcb-mask, var(--pcb-mask, #157b78)) 70%, #062519); }
+.pcb-svg[data-bare="true"] .pcb-board-face:not(.is-empty) { fill: var(--view-pcb-substrate, #bda06a); }
+.pcb-svg .pcb-airwire { stroke: var(--view-pcb-rats, #cf9163); }
+.pcb-svg .pcb-board-outline { stroke: var(--view-pcb-outline, #16828b); }
+.pcb-svg .pcb-isolation { fill: var(--view-pcb-isolation, #ffcd73); }
+.pcb-svg .pcb-pad { fill: var(--view-pcb-copper, #e9b786); }
+.pcb-svg .pcb-via-ring, .pcb-svg .pcb-plated-hole { fill: var(--view-pcb-copper, #d3a46d); }
+.pcb-svg .pcb-trace:not(.pcb-trace-back)[data-default-finish="true"] { stroke: var(--view-pcb-copper, #87aa60); }
+.pcb-svg .pcb-trace-back[data-default-finish="true"] { stroke: var(--view-pcb-copper, #27a3a8); }
+.pcb-svg[data-bare="true"] .pcb-trace:not(.pcb-trace-back) { stroke: var(--view-pcb-copper, #a6532b); }
+.pcb-svg .pcb-trace-group.is-error .pcb-trace { stroke: #d75c4d; }
+.pcb-svg .pcb-silkscreen-text, .pcb-svg .pcb-footprint-label { fill: var(--view-pcb-silk, #f9fcfb); }
+.pcb-svg .pcb-footprint-body { stroke: var(--view-pcb-silk, #ccddc7); }
+.schematic-svg { background: var(--view-schematic-background, var(--bg)); }
+.schematic-svg .schematic-board { fill: var(--view-schematic-board, #fff); }
+.schematic-svg pattern path { stroke: var(--view-schematic-grid, #315167); }
+.schematic-svg .schematic-wire { stroke: var(--view-schematic-wire, #a86d3f); }
+.schematic-svg .schematic-wire.is-live { stroke: var(--view-schematic-live, #c88752); }
+.schematic-svg .schematic-wire.is-selected, .schematic-svg .schematic-wire.is-hovered,
+.schematic-svg .schematic-preview, .schematic-svg .schematic-component.is-selected .schematic-selection {
+  stroke: var(--view-schematic-selection, var(--brand-dark));
+}
+.schematic-svg .schematic-symbol { stroke: var(--view-schematic-symbol, #1d343b); }
+.schematic-svg .schematic-symbol-accent { stroke: var(--view-schematic-accent, var(--brand-dark)); }
+.schematic-svg .schematic-led-on .schematic-symbol-accent { stroke: #ffb477; }
+.schematic-svg :is(.schematic-text, .schematic-component-name, .schematic-board-label) { fill: var(--view-schematic-label, var(--text)); }
+.schematic-svg .schematic-pin { fill: var(--view-schematic-pin, var(--brand)); }
+.schematic-svg .schematic-pin:is(.is-hovered, .is-selected) { fill: #fff3c9; }
+.workspace-modal { width: min(565px, calc(100vw - 32px)); max-height: calc(100vh - 38px); padding: 22px; border: 1px solid #bcdad3; border-radius: 17px; color: var(--text); background: #fbfffe; box-shadow: 0 24px 70px #163c4840; }
+.workspace-modal::backdrop { background: #1837407d; backdrop-filter: blur(2px); }
+.workspace-modal header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.workspace-modal h2 { margin: 0; color: var(--brand-dark); font-size: 21px; }
+#workspaceColorPanels section:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#workspaceColorPanels label { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 9px; border: 1px solid #d5e8e4; border-radius: 8px; color: #30595f; font-size: 12px; }
+#workspaceColorPanels input { flex: 0 0 36px; width: 36px; height: 27px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+#workspaceColorPanels section > button { justify-self: start; grid-column: 1 / -1; margin-top: 6px; }
+.workspace:has(.stage[data-view="designer"]) { grid-template-columns: minmax(0, 1fr) clamp(244px, 26vw, 320px); }
+.workspace:has(.stage[data-view="designer"]) :is(.palette-panel, .inspector-section, .measurements, .visual-settings, .guide-section, #inspectElectrons, #toggleSimulation, #rotateButton, #undoButton, #redoButton, #showDisplaySettings) { display: none !important; }
+.stage[data-view="designer"] :is(#viewport, #schematicViewport, .preview-only, .schematic-only, .viewport-vignette, #hintText, .workspace-scale) { display: none !important; }
+.cnc-design-viewport, .cnc-design-panel { display: none; }
+.stage[data-view="designer"] .cnc-design-viewport,
+.workspace:has(.stage[data-view="designer"]) .cnc-design-panel:not([hidden]) { display: block; }
+.cnc-design-viewport { position: absolute; inset: 0; background: #e5eeec; }
+.cnc-design-viewport.is-placing { cursor: crosshair; }
+.cnc-design-viewport :is(svg, canvas, #cncDesignPerspective) { display: block; width: 100%; height: 100%; touch-action: none; }
+.cnc-design-viewport [hidden] { display: none !important; }
+.cnc-design-stock { fill: #f7fdf9; stroke: #6b9b8d; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.cnc-drawing { color: #16766b; cursor: grab; }
+.cnc-drawing.is-selected { color: #125db0; }
+.cnc-drawing path { stroke: currentColor; stroke-width: 1.25px; }
+.cnc-drawing .cnc-closed-shape, .cnc-drill-point { fill: currentColor; }
+.cnc-drawing .cnc-open-shape { fill: none; }
+.cnc-drawing.is-selected path { stroke-width: 2px; }
+#cncDesignHint { position: absolute; bottom: 11px; left: 50%; transform: translateX(-50%); max-width: 80%; margin: 0; padding: 6px 9px; border-radius: 5px; background: #fbfffe; color: #30595f; font-size: 11px; pointer-events: none; }
+#cncDesignItem[hidden] { display: none; }
+.cnc-design-item-picker { display: grid; gap: 4px; margin: 14px 0; color: #315d64; font-size: 11px; font-weight: 700; }
+.cnc-design-item-picker select, #cncDesignItem textarea { min-width: 0; width: 100%; padding: 5px 6px; border: 1px solid #c9e2dd; border-radius: 6px; background: #fff; color: #174e54; font: inherit; }
+.cnc-image-layout { display: grid; grid-template-columns: minmax(0, 1fr) 175px; gap: 13px; align-items: start; }
+#cncImagePreview { width: 100%; height: 225px; background: white; border: 1px solid #d5e8e4; border-radius: 8px; }
+.cnc-image-settings { margin: 0; }
+@media (max-width: 670px) {
+  #workspaceColorPanels section:not([hidden]), .cnc-image-layout { grid-template-columns: 1fr; }
+}
 #cncLiveTip:not([hidden]) { display: grid; gap: 5px; padding-top: 7px; border-top: 1px solid #d5e8e4; color: #155998; }
 .cnc-panel-tabs { display: flex; padding: 4px; gap: 4px; margin-bottom: 12px; background: #e7f2ef; border: 1px solid #d5e8e4; border-radius: 9px; }
 .cnc-panel-tabs button { flex: 1; padding: 6px; border: 0; border-radius: 6px; background: transparent; color: #30595f; font-size: 11px; font-weight: 700; }
@@ -750,6 +822,8 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .cnc-legend i { width: 11px; height: 2px; background: #23837b; }
 .cnc-legend span:nth-child(2) i { background: #95a4b7; }
 .cnc-legend span:nth-child(3) i { background: #de791c; }
+#cncTravelLegend[hidden] { display: none; }
+#cncTravelLegend i { height: 0; border-top: 2px dashed #0864bf; background: none; }
 .cnc-file-picker { display: grid; gap: 5px; margin: 13px 0; color: #315d64; font-size: 11px; font-weight: 700; }
 .cnc-file-picker input { max-width: 100%; color: var(--text); font-size: 11px; }
 #cncFileName { display: block; overflow-wrap: anywhere; color: var(--brand-dark); font-size: 12px; }

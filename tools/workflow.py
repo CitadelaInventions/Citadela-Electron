@@ -46,11 +46,15 @@ def run_tests(npm, node, suite):
         run_step("model, AI pipeline and PCB logic tests", [npm, "run", "test:models"])
         run_step("CNC toolpath and G-code tests", [node, "tools/cnc.test.mjs"])
         run_step("CNC controller protocol tests", [node, "tools/cnc-controller.test.cjs"])
+        run_step("CNC designer and artwork tests", [node, "tools/cnc-design.test.mjs"])
         run_step("electromagnetism tests", [npm, "run", "test:field"])
     elif suite in ("packaged", "ai"):
         script = "packaged-ai-smoke.mjs" if suite == "ai" else "packaged-smoke.mjs"
         label = "packaged Ask AI smoke test" if suite == "ai" else "packaged Electron smoke test"
         run_step(label, [node, f"tools/{script}", str(PACKAGED_APP)])
+    elif suite == "cnc-ui":
+        run_step("CNC interface build", [npm, "run", "build"])
+        run_step("CNC designer and color interface", [node, "tools/cnc-design-ui.mjs"])
     elif suite == "arduino":
         run_step("Arduino toolchain preparation", [npm, "run", "prepare:arduino"])
         run_step("Arduino firmware and circuit integration tests", [node, "tools/uno-firmware.test.mjs"])
@@ -120,7 +124,7 @@ def main():
     commands.add_parser("watch", help="Run the release workflow after source files change")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "packaged", "ai", "arduino"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "packaged", "ai", "arduino"))
     args = parser.parse_args()
 
     if sys.platform != "win32":

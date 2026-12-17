@@ -5,15 +5,16 @@ const FIRMWARE = new Set(['grbl', 'grblhal']);
 const BAUD_RATES = new Set([9600, 19200, 38400, 57600, 115200, 230400, 250000, 460800, 921600]);
 const REPORT_INTERVAL = 250;
 const MAX_REPORT_AGE = 1800;
+const HOME_POSITION_TIMEOUT = 5000;
 const fmt = (value) => Number(value.toFixed(3));
 
 function vector(text) {
-  const values = text?.split(',').slice(0, 3).map(Number);
-  return values?.length === 3 && values.every(Number.isFinite)
-    ? Object.fromEntries(AXES.map((axis, index) => [axis, values[index]])) : null;
+  const values = text?.split(',').slice(0, 3);
+  return values?.length === 3 && values.every((value) => /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value))
+    ? Object.fromEntries(AXES.map((axis, index) => [axis, Number(values[index])])) : null;
 }
 
-function statusReport(line, previousOffset, scale) {
+function statusReport(line, previousOffset, scale, previousRates = {}) {
   if (!line.startsWith('<') || !line.endsWith('>')) return null;
   const [stateText, ...words] = line.slice(1, -1).split('|');
   const state = stateText.split(':')[0];
@@ -29,7 +30,30 @@ function statusReport(line, previousOffset, scale) {
   if (work && offset && !machine) machine = Object.fromEntries(AXES.map((axis) => [axis, work[axis] + offset[axis]]));
   const inMm = (value) => value && scale !== null
     ? Object.fromEntries(AXES.map((axis) => [axis, value[axis] * scale])) : null;
-  return { state, machine: inMm(machine), work: inMm(work), offset };
+  const [feed, spindle] = (fields.get('FS') ?? fields.get('F') ?? '').split(',');
+  const rate = (text) => /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text ?? '') ? Number(text) : null;
+  const rawFeed = rate(feed) ?? previousRates?.rawFeed ?? null;
+  const workSystem = fields.get('WCS');
+  return { state, machine: inMm(machine), work: inMm(work), offset, rawFeed,
+    workSystem: /^G5[4-9](?:\.[123])?$/.test(workSystem ?? '') ? workSystem : null,
+    feed: rawFeed !== null && scale !== null ? rawFeed * scale : null,
+    spindle: rate(spindle) ?? previousRates?.spindle ?? null };
+}
+
+function workArea(c, report) {
+  if (!c.homePosition || !report?.machine || !report.work) return null;
+  const direction = Number(c.settings.get('23'));
+  const pullOff = Number(c.settings.get('27'));
+  const travel = AXES.map((_, index) => Number(c.settings.get(String(130 + index))));
+  if (!Number.isInteger(direction) || !Number.isFinite(pullOff) || pullOff < 0 ||
+      !travel.slice(0, 2).every((size) => Number.isFinite(size) && size > pullOff)) return null;
+  return Object.fromEntries(AXES.map((axis, index) => {
+    const homesNegative = Boolean(direction & (1 << index));
+    const offset = report.machine[axis] - report.work[axis];
+    const home = c.homePosition[axis] - offset;
+    const min = homesNegative ? home - pullOff : home + pullOff - travel[index];
+    return [axis, Number.isFinite(min) && travel[index] > pullOff ? { min, max: min + travel[index] } : null];
+  }));
 }
 
 function jogCommand(request) {
@@ -58,14 +82,17 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     if (!c) return { connected: false, state: 'Disconnected', settings: [] };
     const fresh = c.reportAt !== null && now() - c.reportAt <= MAX_REPORT_AGE && !c.fault;
     return {
-      connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing),
+      connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing || awaitingHome(c)),
       state: c.fault ? 'Connection error' : fresh ? c.report.state : 'Waiting for status',
       path: c.path, firmware: c.firmware, identity: c.identity,
       work: fresh ? c.report.work : null, machine: fresh ? c.report.machine : null,
+      feed: fresh ? c.report.feed : null, spindle: fresh ? c.report.spindle : null,
+      homeId: c.homeId, homed: Boolean(c.homePosition), workArea: workArea(c, fresh ? c.report : null),
       workSystem: c.workSystem, fault: c.fault,
       settings: [...c.settings].sort(([a], [b]) => Number(a) - Number(b)),
     };
   }
+  const awaitingHome = (c) => c.homeCompletedAt !== null && now() - c.homeCompletedAt < HOME_POSITION_TIMEOUT;
   const publish = () => emit({ type: 'state', ...snapshot() });
   const log = (message) => emit({ type: 'console', message });
 
@@ -75,6 +102,11 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     c.pending = null;
     clearTimeout(pending.timer);
     if (pending.motion) c.reportAt = null;
+    if (!error && pending.command === '$H') {
+      c.homeId += 1;
+      c.homeCompletedAt = now();
+      c.offset = null;
+    }
     if (error) pending.reject(new Error(error));
     else pending.resolve();
     publish();
@@ -131,11 +163,16 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     for (const raw of lines) {
       const line = raw.trim();
       if (!line) continue;
-      const report = statusReport(line, c.offset, c.scale);
+      const report = statusReport(line, c.offset, c.scale, c.report);
       if (report) {
         c.offset = report.offset;
         c.report = report;
         c.reportAt = now();
+        if (report.workSystem) c.workSystem = report.workSystem;
+        if (awaitingHome(c) && report.state === 'Idle' && report.machine) {
+          c.homePosition = report.machine;
+          c.homeCompletedAt = null;
+        }
         publish();
         if (c.needsSync && !c.pending && !c.syncing && !c.fault && ['Idle', 'Alarm'].includes(report.state)) {
           void synchronize(c);
@@ -149,6 +186,9 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
           c.scale = null;
           c.offset = null;
           c.workSystem = null;
+          c.homePosition = null;
+          c.homeCompletedAt = null;
+          c.report = null;
           c.settings.clear();
           c.reportAt = null;
           c.needsSync = true;
@@ -195,7 +235,8 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     if (connection || closing) throw new Error('A CNC connection is already opening.');
     const port = makePort({ path, baudRate: baud, autoOpen: false, dataBits: 8, stopBits: 1, parity: 'none' });
     const c = connection = { port, path, firmware, buffer: '', pending: null, report: null, reportAt: null,
-      scale: null, offset: null, workSystem: null, identity: '', settings: new Map(), fault: null, needsSync: true };
+      scale: null, offset: null, workSystem: null, identity: '', settings: new Map(), fault: null, needsSync: true,
+      homeId: 0, homePosition: null, homeCompletedAt: null };
     port.on('data', (data) => receive(c, data));
     port.on('error', (error) => fault(c, error));
     port.on('close', () => {
@@ -245,13 +286,17 @@ function createCncController({ listPorts, makePort, emit, now = Date.now }) {
     if (action === 'home') {
       if (!['Idle', 'Alarm'].includes(live.state)) throw new Error('Homing requires Idle or Alarm state.');
       c.offset = null;
-      return send(c, '$H', { timeout: 240_000, motion: true });
+      c.homePosition = null;
+      c.homeCompletedAt = null;
+      await send(c, '$H', { timeout: 240_000, motion: true });
+      if (connection === c) write(c, '?');
+      return;
     }
     if (action === 'console') {
       const line = typeof request.line === 'string' ? request.line.trim() : '';
       if (!/^[\x20-\x7e]{1,79}$/.test(line)) throw new Error('Enter one command of up to 79 printable characters.');
       if (!['Idle', 'Alarm', 'Check'].includes(live.state)) throw new Error('The controller is moving or paused. Use the dedicated motion controls.');
-      if (line === '$H') return command('home');
+      if (line.toUpperCase() === '$H') return command('home');
       const readOnly = /^\$(?:\$|G|#|I|N|\d+)?$/i.test(line);
       if (!readOnly) {
         c.offset = null;
