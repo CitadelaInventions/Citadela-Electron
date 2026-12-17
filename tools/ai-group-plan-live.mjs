@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -8,7 +9,7 @@ const prompt = 'Build a 5 V indicator panel with exactly ten LEDs in two indepen
 const app = await electron.launch({ executablePath: electronPath, args: ['.'],
   cwd: root, env: process.env });
 try {
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   await page.locator('#openSchemeAssistant').waitFor();
   const started = Date.now();
   const response = await page.evaluate((request) => window.localAI.planGroups(request), prompt);

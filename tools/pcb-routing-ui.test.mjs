@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -16,7 +17,7 @@ try {
     args: [...(executable ? [] : ['.']), `--user-data-dir=${path.join(temporary, 'profile')}`],
     cwd: root,
   });
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.locator('#pcbTab').click();
@@ -148,6 +149,14 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#pcbViewport .pcb-trace-group').length === 1);
   assert.equal(await page.locator('#pcbAirwireCount').textContent(), '1');
   assert.equal(await trace.locator('.pcb-trace').getAttribute('stroke'), '#336699');
+  await page.locator('#pcbTab').click();
+  await page.getByRole('button', { name: 'Auto Route All', exact: true }).click();
+  await page.waitForFunction(() => document.getElementById('pcbRouteHint').textContent.includes('0 still unrouted'));
+  assert.equal(await trace.count(), 2);
+  assert.equal(await page.locator('#pcbAirwireCount').textContent(), '0');
+  await page.locator('#undoButton').click();
+  assert.equal(await trace.count(), 1);
+  assert.equal(await page.locator('#pcbAirwireCount').textContent(), '1');
   assert.deepEqual(errors, [], 'PCB routing should not cause renderer errors.');
   console.log('PCB UI routing passed: options, pad routing, trace properties, 3D canvas, save/reopen.');
 } finally {

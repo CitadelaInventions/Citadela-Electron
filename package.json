@@ -1,9 +1,9 @@
 {
   "name": "citadela-electron",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "type": "module",
-  "main": "electron/main.cjs",
+  "main": "electron/bootstrap.cjs",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",

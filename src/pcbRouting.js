@@ -167,7 +167,7 @@ export function routePcbPads(document, pcb, from, to, settings = {}) {
     !Number.isFinite(entry?.x) || !Number.isFinite(entry?.y))) {
     throw new Error('Trace bends need valid board coordinates.');
   }
-  if (!rawWaypoints.length) {
+  if (!rawWaypoints.length && !settings.fixedPath) {
     rawWaypoints = findPcbRoute(document, current, from, to, source, target,
       { width, layer, bendAngle });
     if (!rawWaypoints) throw new Error('No clear trace route fits this layer. Move a part, use a via, or choose another layer.');
@@ -181,6 +181,7 @@ export function routePcbPads(document, pcb, from, to, settings = {}) {
     isolation: settings.isolation ?? current.options.isolationWidth,
     layer, bendAngle,
   }] });
+  if (!result.traces.some((trace) => trace.id === id)) throw new Error('The trace needs a valid path between separate positions.');
   const issue = routeIssue(document, result, id);
   if (issue) throw new Error(issue.message);
   return result;
@@ -237,10 +238,9 @@ export function updatePcbOptions(document, pcb, changes) {
     options: { ...current.options, ...changes } });
 }
 
-/** Ratsnest guides between copper-connected groups; routed pairs disappear. */
-export function getRemainingPcbAirwires(document, pcb = document?.pcb) {
-  const current = normalizePcbRouting(document, pcb);
-  const guides = [];
+/** Connected copper groups for each net, including vias attached to a schematic terminal. */
+export function getPcbConnectionGroups(document, current) {
+  const result = [];
   for (const net of getPcbNets(document, current)) {
     const terminals = net.terminals.filter((item) => Number.isFinite(item.x) && Number.isFinite(item.y));
     if (terminals.length < 2) continue;
@@ -271,20 +271,39 @@ export function getRemainingPcbAirwires(document, pcb = document?.pcb) {
         }
       }
     }
-    while (new Set(terminals.map((terminal) => find(key(terminal)))).size > 1) {
+    const groups = new Map();
+    for (const terminal of terminals) {
+      const root = find(key(terminal));
+      if (!groups.has(root)) groups.set(root, { pads: [], members: [] });
+      groups.get(root).pads.push(terminal);
+      groups.get(root).members.push(terminal);
+    }
+    for (const via of viaTerminals) groups.get(find(key(via)))?.members.push(via);
+    if (groups.size > 1) result.push({ netId: net.id, netName: net.name, groups: [...groups.values()] });
+  }
+  return result;
+}
+
+/** Ratsnest guides between copper-connected groups; routed pairs disappear. */
+export function getRemainingPcbAirwires(document, pcb = document?.pcb) {
+  const current = normalizePcbRouting(document, pcb);
+  const guides = [];
+  for (const { netId, netName, groups } of getPcbConnectionGroups(document, current)) {
+    const groupsLeft = [...groups];
+    while (groupsLeft.length > 1) {
       let nearest = null;
-      for (let a = 0; a < terminals.length; a += 1) {
-        for (let b = a + 1; b < terminals.length; b += 1) {
-          const from = terminals[a], to = terminals[b];
-          if (find(key(from)) === find(key(to))) continue;
-          const distance = (from.x - to.x) ** 2 + (from.y - to.y) ** 2;
-          if (!nearest || distance < nearest.distance) nearest = { from, to, distance };
+      for (const [a, first] of groupsLeft.entries()) {
+        for (let b = a + 1; b < groupsLeft.length; b += 1) {
+          for (const from of first.pads) for (const to of groupsLeft[b].pads) {
+            const distance = (from.x - to.x) ** 2 + (from.y - to.y) ** 2;
+            if (!nearest || distance < nearest.distance) nearest = { from, to, distance, a, b };
+          }
         }
       }
       if (!nearest) break;
-      guides.push({ netId: net.id, netName: net.name,
-        from: { ...nearest.from }, to: { ...nearest.to } });
-      join(key(nearest.from), key(nearest.to));
+      guides.push({ netId, netName, from: { ...nearest.from }, to: { ...nearest.to } });
+      const [joined] = groupsLeft.splice(nearest.b, 1);
+      groupsLeft[nearest.a] = { pads: [...groupsLeft[nearest.a].pads, ...joined.pads] };
     }
   }
   return guides;

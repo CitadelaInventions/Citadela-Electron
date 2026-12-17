@@ -3,6 +3,7 @@ import { createDefaultCircuit } from '../src/circuitModel.js';
 import { getPcbNets, movePcbComponent } from '../src/pcbLayout.js';
 import { addPcbFeature } from '../src/pcbFeatures.js';
 import { exportPcbSvg, getPcbLayerGeometry } from '../src/pcbIsolation.js';
+import { autoRoutePcb } from '../src/pcbRouteAll.js';
 import { getRemainingPcbAirwires, movePcbTraceVertex, newPcbTraceConflict, normalizePcbRouting, removePcbTrace,
   routePcbPads, updatePcbOptions, updatePcbTrace, validatePcbRouting } from '../src/pcbRouting.js';
 
@@ -146,5 +147,28 @@ assert.ok(detour.traces[1].points.length > 2, 'The automatic router detours arou
 assert.equal(validatePcbRouting(circuit, detour).valid, true);
 const branch = routePcbPads(circuit, sameNet, via(1), via(5));
 assert.equal(validatePcbRouting(circuit, branch).valid, true, 'Branches can meet at a shared via');
+
+const directBatch = autoRoutePcb(circuit);
+assert.equal(directBatch.routed, 2);
+assert.equal(directBatch.vias, 0, 'Use the active copper layer when it has room');
+assert.equal(directBatch.remaining.length, 0);
+assert.equal(validatePcbRouting(circuit, directBatch.pcb).valid, true);
+assert.equal(autoRoutePcb({ ...circuit, pcb: directBatch.pcb }).routed, 0);
+
+let barrier = addPcbFeature(circuit, original, 'via', 50, 1.05, { netId: net2.id });
+barrier = addPcbFeature(circuit, barrier, 'via', 50, original.board.height - 1.05, { netId: net2.id });
+barrier = routePcbPads(circuit, barrier, via(1), via(2));
+assert.throws(() => routePcbPads(circuit, barrier, minus, resistorB), /No clear trace route/);
+const bridgedBatch = autoRoutePcb({ ...circuit, pcb: barrier });
+assert.equal(bridgedBatch.remaining.length, 0);
+assert.ok(bridgedBatch.vias >= 2 && bridgedBatch.pcb.traces.some(({ layer }) => layer === 'B.Cu'));
+assert.deepEqual(bridgedBatch.pcb.traces[0], barrier.traces[0], 'Batch routing keeps the existing copper');
+assert.equal(validatePcbRouting(circuit, bridgedBatch.pcb).valid, true);
+
+const blocked = routePcbPads(circuit, barrier, via(1), via(2), { layer: 'B.Cu' });
+const failedBatch = autoRoutePcb({ ...circuit, pcb: blocked });
+assert.equal(failedBatch.remaining.length, 2);
+assert.equal(failedBatch.vias, 0, 'Failed attempts must leave no orphan vias');
+assert.deepEqual(failedBatch.pcb, blocked);
 
 console.log('PCB routing passed: net checks, bend options, widths, layers, movement, undo-safe JSON.');

@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { analyzeCircuit } from '../src/circuitModel.js';
 
@@ -288,7 +289,7 @@ app.on('close', () => {
 });
 
 try {
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   page.on('crash', () => console.error(JSON.stringify({ event: 'renderer-crash' })));
   page.on('close', () => console.error(JSON.stringify({ event: 'renderer-close' })));
   const pageErrors = [];

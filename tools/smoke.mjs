@@ -1,4 +1,5 @@
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +16,7 @@ const app = await electron.launch({
   args: packaged ? [] : ['.'],
   cwd: root,
 });
-const page = await app.firstWindow();
+const page = await firstWorkspaceWindow(app);
 const errors = [];
 let visualSettingsBefore;
 page.on('pageerror', (error) => errors.push(error.message));

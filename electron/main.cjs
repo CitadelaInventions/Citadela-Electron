@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const net = require('node:net');
@@ -18,9 +18,6 @@ const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 const { createCncController } = require('./cncController.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
-const { startWindow } = require('./launchWindow.cjs');
-
-if (process.platform === 'win32') app.commandLine.appendSwitch('force_high_performance_gpu');
 
 // The renderer never chooses the model endpoint. Windows and development use
 // an existing loopback Ollama server; the Mac package starts its bundled copy.
@@ -706,6 +703,7 @@ async function generateWithLocalModel(prompt, catalogInput, repairInput, request
 
 let window;
 let previewWindow;
+let reopenMain;
 let latestCircuit = null;
 const assetPath = (...parts) => path.join(__dirname, '..', 'assets', ...parts);
 const cncController = createCncController({
@@ -718,7 +716,6 @@ const cncController = createCncController({
 });
 const cncPendant = createPendant(() => cncController.command('snapshot'));
 
-app.setName('Citadela Electron');
 app.on('before-quit', (event) => {
   if (cncController.isSending()) {
     event.preventDefault();
@@ -733,12 +730,11 @@ app.on('before-quit', (event) => {
 });
 
 function sendMenuAction(action) {
-  if (!window || window.isDestroyed()) createWindow();
-  const editor = window;
+  const editor = !window || window.isDestroyed() ? reopenMain() : window;
   const send = () => {
     if (!editor.isDestroyed()) editor.webContents.send('menu:action', action);
   };
-  if (editor.webContents.isLoading()) editor.webContents.once('did-finish-load', send);
+  if (!editor.webContents.getURL() || editor.webContents.isLoading()) editor.webContents.once('did-finish-load', send);
   else send();
   editor.focus();
 }
@@ -771,25 +767,12 @@ function installMenu() {
   Menu.setApplicationMenu(menu);
 }
 
-function createWindow() {
-  window = new BrowserWindow({
-    width: 690,
-    height: 415,
-    backgroundColor: '#f4f6f8',
-    icon: assetPath(process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
-    show: false,
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      backgroundThrottling: false,
-    },
-  });
-
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  startWindow(window, display, path.join(__dirname, '..', 'dist', 'index.html'));
+function bindMainWindow(editor, reopen) {
+  window = editor;
+  if (!reopenMain) {
+    reopenMain = reopen;
+    installMenu();
+  }
   window.on('close', (event) => {
     if (!cncController.isSending()) return;
     event.preventDefault();
@@ -1045,15 +1028,4 @@ ipcMain.handle('circuit:open', async () => {
   return { canceled: false, path: filePath, contents };
 });
 
-app.whenReady().then(() => {
-  if (process.platform === 'darwin') app.dock.setIcon(assetPath('icon.png'));
-  installMenu();
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-});
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+module.exports = { bindMainWindow };

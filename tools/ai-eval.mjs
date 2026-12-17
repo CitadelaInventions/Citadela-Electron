@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { COMPONENT_LIST } from '../src/componentCatalog.js';
 import { analyzeCircuit } from '../src/circuitModel.js';
@@ -319,7 +320,7 @@ if (process.env.CITADELA_AI_DEBUG === '1') {
 }
 const results = [];
 try {
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   for (const item of selected) {
     const started = Date.now();
     const attempts = [];

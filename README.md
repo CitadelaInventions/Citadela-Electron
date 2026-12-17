@@ -117,6 +117,8 @@ In **CNC → Simulation**, load or preview the G-code, then connect a controller
 
 **Route trace** finds a shortest clear path within the configured 45° or 90° routing mode and search grid. Trace edits preserve clearance from other traces on the same copper layer. Routes on the same net can meet at a shared pad or via.
 
+**Auto Route All** starts with the shortest unrouted connections on the selected copper layer. If a route is blocked, it can place net-assigned vias and cross on the other layer. The result keeps existing tracks, reports any remaining connections, and can be undone in one step.
+
 **PCB → CNC Manufacturing → Open in CNC Designer** imports the selected side's isolation geometry, copper reference, outline and drill groups. The outline and drill groups start excluded from the toolpath. Include them when setting up the matching profile or drill job.
 
 Use **CNC Designer → Preview PCB isolation** to generate just the imported isolation using the bit, feeds, and clearance from **PCB → CNC Manufacturing**. The cut width uses the actual pocket depth for tapered bits. If the standard Designer preview cannot fit the stock tool inside a pocket, it names the blocked object and estimates the widest region when possible.

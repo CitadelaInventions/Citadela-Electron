@@ -613,7 +613,7 @@ body.popout-preview .editor-panel { border: 0; border-radius: 0; box-shadow: non
 .stage[data-view="pcb"] #pcbViewport { visibility: visible; opacity: 1; pointer-events: auto; }
 .stage[data-view="pcb"][data-pcb-view="3d"] #pcbViewport { visibility: hidden; opacity: 0; pointer-events: none; }
 .stage[data-view="pcb"][data-pcb-view="3d"] #pcb3dViewport { visibility: visible; opacity: 1; pointer-events: auto; }
-.stage[data-view="pcb"][data-pcb-view="3d"] #pcbRouteHint { display: none; }
+.stage[data-view="pcb"][data-pcb-view="3d"] #pcbRouteHint:not([data-batch]) { display: none; }
 .stage[data-view="pcb"] .preview-only, .stage[data-view="pcb"] .schematic-only, .stage[data-view="pcb"] .viewport-vignette, .stage[data-view="pcb"] #hintText { display: none !important; }
 .stage[data-view="pcb"] .pcb-only { display: flex; }
 .pcb-readout { position: absolute; right: 18px; bottom: 17px; align-items: center; gap: 10px; padding: 9px 13px; border: 1px solid #cce4df; border-radius: 999px; background: rgba(255,255,255,.96); color: #55767c; box-shadow: 0 7px 20px rgba(28,85,86,.1); font-size: 10px; font-weight: 600; pointer-events: none; }

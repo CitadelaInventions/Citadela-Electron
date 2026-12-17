@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { createDefaultCircuit } from '../src/circuitModel.js';
 
@@ -12,7 +13,7 @@ const app = await electron.launch({
 });
 
 try {
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   await page.waitForSelector('#boardWidth');
   const width = page.locator('#boardWidth');
   const height = page.locator('#boardHeight');

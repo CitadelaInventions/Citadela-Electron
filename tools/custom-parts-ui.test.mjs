@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { COMPONENT_LIST } from '../src/componentCatalog.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const app = await electron.launch({ executablePath: electronPath, args: ['.'], cwd: root });
-const page = await app.firstWindow();
+const page = await firstWorkspaceWindow(app);
 const storageKey = 'citadela-custom-parts-v1';
 let previousLibrary = null;
 

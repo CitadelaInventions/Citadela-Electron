@@ -1,6 +1,7 @@
 // Manual end-to-end check for a locally installed Ollama model. Model output is
 // nondeterministic, so this is deliberately not part of the deterministic suite.
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +25,7 @@ if (process.env.CITADELA_AI_DEBUG === '1') {
   app.process().stderr?.on('data', (chunk) => process.stderr.write(chunk));
 }
 try {
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   const started = Date.now();
   const result = await page.evaluate((input) =>
     window.localAI.generate(input.prompt, input.catalog), { prompt, catalog });

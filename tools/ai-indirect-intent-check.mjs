@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { buildPromptScheme, missingSchemeRequirements } from '../src/aiSchemePipeline.js';
 import { COMPONENT_LIST } from '../src/componentCatalog.js';
@@ -17,7 +18,7 @@ const app = await electron.launch({
 });
 
 try {
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   const started = Date.now();
   const intent = await page.evaluate((request) =>
     window.localAI.planCompact(request), prompt);

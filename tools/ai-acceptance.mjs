@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { analyzeCircuit } from '../src/circuitModel.js';
 import { missingRequestedComponents } from '../src/aiPromptCoverage.js';
@@ -614,7 +615,7 @@ async function launch() {
   if (process.env.CITADELA_AI_DEBUG === '1') {
     app.process()?.stderr?.on('data', (chunk) => process.stderr.write(chunk));
   }
-  page = await app.firstWindow();
+  page = await firstWorkspaceWindow(app);
   await page.locator('#openSchemeAssistant').waitFor({ timeout: 30000 });
 }
 

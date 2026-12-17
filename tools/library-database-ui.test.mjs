@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 
 const run = promisify(execFile);
@@ -72,7 +73,7 @@ public class EditLibrary {
 try {
   app = await electron.launch({ executablePath: executable,
     args: executable === electronPath ? ['.'] : [], cwd: root });
-  page = await app.firstWindow();
+  page = await firstWorkspaceWindow(app);
   previousLibrary = await page.evaluate((key) => localStorage.getItem(key), storageKey);
   await page.evaluate((key) => localStorage.removeItem(key), storageKey);
   await page.reload();

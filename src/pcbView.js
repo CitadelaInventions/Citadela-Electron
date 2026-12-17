@@ -53,6 +53,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     arrange: document.getElementById('pcbAutoArrange'),
     rotate: document.getElementById('pcbRotateFootprint'),
     route: document.getElementById('pcbRouteTrace'),
+    routeAll: document.getElementById('pcbAutoRouteAll'),
     check: document.getElementById('pcbCheckBoard'),
     drcReport: document.getElementById('pcbDrcReport'),
     fit: document.getElementById('pcbFitView'),
@@ -119,6 +120,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   let initialized = false;
   let bareBoard = false;
   let showIsolation = false;
+  let autoRouting;
   const listeners = [];
 
   function listen(element, type, callback, options) {
@@ -485,15 +487,17 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   }
 
   function propose(pcb) {
-    if (!pcb) return;
+    if (!pcb) return false;
     const next = normalizePcbRouting(circuit(), { ...(currentPcb || layout()), ...pcb });
-    if (JSON.stringify(next) === JSON.stringify(layout())) return;
+    if (JSON.stringify(next) === JSON.stringify(layout())) return true;
     drcTraceIds = new Set();
     if (controls.drcReport) controls.drcReport.hidden = true;
     if (onChange(next) === false) {
       render(layout());
       routeHint('Placement blocked by trace clearance.', true);
+      return false;
     }
+    return true;
   }
 
   function showSidebar(which) {
@@ -505,10 +509,79 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     }
   }
 
-  function routeHint(message, error = false) {
+  function routeHint(message, error = false, batch = false) {
     if (!controls.routeHint) return;
     controls.routeHint.textContent = message;
     controls.routeHint.classList.toggle('is-error', error);
+    controls.routeHint.toggleAttribute('data-batch', batch);
+  }
+
+  function pcbRevision(document) {
+    return JSON.stringify([document.pcb, document.wires,
+      document.components.map((part) => [part.id, part.type, part.params])]);
+  }
+
+  function endAutoRoute() {
+    autoRouting?.worker?.terminate();
+    autoRouting = null;
+    controls.routeAll.textContent = 'Auto Route All';
+  }
+
+  async function startAutoRoute() {
+    if (autoRouting) {
+      endAutoRoute();
+      routeHint('Auto routing canceled.', false, true);
+      return;
+    }
+    routeMode = false;
+    controls.route.setAttribute('aria-pressed', 'false');
+    clearRoute();
+    deactivateDraw();
+    placeMode = '';
+    polygonPoints = [];
+    controls.place.value = '';
+    svg.classList.remove('is-placing');
+    const document = circuit();
+    const run = { revision: pcbRevision(document), document };
+    autoRouting = run;
+    controls.routeAll.textContent = 'Cancel Auto Route';
+    routeHint('Finding clear paths…', false, true);
+    try {
+      const { default: RouteWorker } = await import('./pcbRouteWorker.js?worker&inline');
+      if (autoRouting !== run) return;
+      const worker = run.worker = new RouteWorker();
+      worker.addEventListener('message', ({ data }) => {
+        if (autoRouting !== run) return;
+        if (data.type === 'progress') {
+          routeHint(`${data.retry ? 'Trying blocked nets first' : 'Auto routing'} · ${data.routed} of ${data.total} connected · ${data.vias} vias`, false, true);
+          return;
+        }
+        endAutoRoute();
+        if (data.type === 'error') { routeHint(data.message, true, true); return; }
+        if (circuit() !== run.document || pcbRevision(circuit()) !== run.revision) {
+          routeHint('The board changed during auto routing. Run Auto Route All again.', true, true);
+          return;
+        }
+        if (data.routed && !propose(data.pcb)) return;
+        const remaining = data.remaining.length;
+        const message = data.total
+          ? `${data.routed} connected · ${data.vias} vias · ${remaining} still unrouted`
+          : 'All connections are already routed.';
+        const netNames = [...new Set(data.remaining.map((wire) => wire.netName))];
+        const blocked = netNames.length ? ` (${netNames.slice(0, 4).join(', ')}${netNames.length > 4 ? ', …' : ''})` : '';
+        routeHint(message + blocked, Boolean(remaining), true);
+      });
+      worker.addEventListener('error', () => {
+        if (autoRouting !== run) return;
+        endAutoRoute();
+        routeHint('Auto routing could not complete.', true, true);
+      });
+      worker.postMessage(document);
+    } catch (error) {
+      if (autoRouting !== run) return;
+      endAutoRoute();
+      routeHint(error.message, true, true);
+    }
   }
 
   function clearRoute() {
@@ -880,6 +953,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       svg.focus({ preventScroll: true });
     }
   });
+  listen(controls.routeAll, 'click', startAutoRoute);
   listen(controls.check, 'click', () => {
     const report = validatePcbRouting(circuit(), currentPcb || layout());
     drcTraceIds = new Set(report.issues.flatMap((issue) => [issue.traceId, issue.otherTraceId]).filter(Boolean));
@@ -948,14 +1022,12 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
         name === 'gridSize' ? Number(raw) : raw;
       const next = updatePcbOptions(circuit(), currentPcb || layout(), { [name]: value });
       input.value = String(next.options[name]);
-      propose(next);
-      render(next);
+      if (propose(next)) render(next);
     });
   }
   listen(controls.workspaceGrid, 'change', () => {
     const next = updatePcbOptions(circuit(), currentPcb || layout(), { gridSize: Number(controls.workspaceGrid.value) });
-    propose(next);
-    render(next);
+    if (propose(next)) render(next);
   });
   listen(controls.fit, 'click', resetView);
   listen(controls.width, 'change', resizeFromInputs);
@@ -970,6 +1042,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       if (currentPcb) render(currentPcb);
     },
     destroy() {
+      if (autoRouting) endAutoRoute();
       for (const remove of listeners) remove();
       svg.remove();
     },

@@ -1,4 +1,5 @@
 import { getPcbFootprints } from './pcbLayout.js';
+import { DEFAULT_PCB_VIA } from './pcbFeatures.js';
 import { copperConflict, cross, distance, EPS, insideBoard, landingPoints,
   pointSegmentDistance, segmentDistance, sharedLandings, terminalKey } from './pcbRouteGeometry.js';
 
@@ -157,20 +158,12 @@ function smooth(points, board, obstacles, bendAngle) {
   return route;
 }
 
-/** Minimize route length on the routing grid, with direct clearance-checked shortcuts. */
-export function findPcbRoute(document, pcb, from, to, source, target,
-  { width = pcb.options.traceWidth, layer = pcb.options.copperLayer,
-    bendAngle = pcb.options.bendAngle } = {}) {
-  const board = pcb.board;
-  const obstacles = obstacleGeometry(document, pcb, from, to, width, source.netId, layer);
-  const direct = shortestClearPath(source, target, board, obstacles, bendAngle);
-  const lowerBound = minimumLength(source, target, bendAngle);
-  if (direct && pathLength(direct) <= lowerBound + EPS) return direct.slice(1, -1);
-  const step = Math.max(Math.min(pcb.options.gridSize, .25), board.width / 240, board.height / 240);
+function searchGrid(board, source, target, step, bendAngle, obstacles, switchLayer) {
   const xs = axes(board.width, step, source.x, target.x);
   const ys = axes(board.height, step, source.y, target.y);
   const nx = xs.length, ny = ys.length;
-  if (nx * ny > 100_000) return null;
+  const layerSize = nx * ny;
+  if (layerSize > 100_000) return null;
   const startX = xs.findIndex((value) => Math.abs(value - source.x) < EPS);
   const startY = ys.findIndex((value) => Math.abs(value - source.y) < EPS);
   const endX = xs.findIndex((value) => Math.abs(value - target.x) < EPS);
@@ -181,40 +174,100 @@ export function findPcbRoute(document, pcb, from, to, source, target,
     ? [[1, 0], [0, 1], [-1, 0], [0, -1]]
     : [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
   const heap = new MinHeap();
-  const best = new Float64Array(nx * ny).fill(Infinity);
-  const parents = new Int32Array(nx * ny).fill(-1);
+  const best = new Float64Array(layerSize * obstacles.length).fill(Infinity);
+  const parents = new Int32Array(best.length).fill(-1);
+  const checkedVia = switchLayer && new Uint8Array(layerSize);
+  const pointFor = (index) => ({ x: xs[index % nx], y: ys[Math.floor(index / nx)] });
   best[start] = 0;
   const estimate = (position) => bendAngle === 90 ? minimumLength(position, target, 90) : distance(position, target);
+  function offer(node, position, cost, parent) {
+    if (cost >= best[node] - EPS) return;
+    best[node] = cost;
+    parents[node] = parent;
+    heap.push({ node, cost, score: cost + estimate(position) });
+  }
   heap.push({ node: start, cost: 0, score: estimate(source) });
   let winner = -1;
   let expanded = 0;
-  while (heap.length && expanded < nx * ny) {
+  while (heap.length && expanded < best.length) {
     const entry = heap.pop();
     if (entry.cost > best[entry.node] + EPS) continue;
     if (entry.node === goal) { winner = entry.node; break; }
     expanded += 1;
-    const xIndex = entry.node % nx, yIndex = Math.floor(entry.node / nx);
+    const level = Math.floor(entry.node / layerSize);
+    const index = entry.node % layerSize;
+    const xIndex = index % nx, yIndex = Math.floor(index / nx);
     const a = { x: xs[xIndex], y: ys[yIndex] };
     for (const [dx, dy] of directions) {
       const xx = xIndex + dx, yy = yIndex + dy;
       if (xx < 0 || yy < 0 || xx >= nx || yy >= ny) continue;
       const b = { x: xs[xx], y: ys[yy] };
       if (dx && dy && Math.abs(Math.abs(b.x - a.x) - Math.abs(b.y - a.y)) > .001 + EPS) continue;
-      if (!validStep(board, obstacles, a, b)) continue;
-      const node = yy * nx + xx;
-      const cost = entry.cost + distance(a, b);
-      if (cost >= best[node] - EPS) continue;
-      best[node] = cost;
-      parents[node] = entry.node;
-      heap.push({ node, cost, score: cost + estimate(b) });
+      if (!validStep(board, obstacles[level], a, b)) continue;
+      const node = level * layerSize + yy * nx + xx;
+      offer(node, b, entry.cost + distance(a, b), entry.node);
+    }
+    if (switchLayer) {
+      if (!checkedVia[index]) checkedVia[index] = switchLayer.clear(a) ? 1 : 2;
+      if (checkedVia[index] === 1) {
+        offer((1 - level) * layerSize + index, a, entry.cost + switchLayer.cost, entry.node);
+      }
     }
   }
-  if (winner < 0) return direct?.slice(1, -1) ?? null;
-  const points = [];
+  if (winner < 0) return null;
+  const path = [];
   for (let node = winner; node >= 0; node = parents[node]) {
-    points.push({ x: xs[node % nx], y: ys[Math.floor(node / nx)] });
+    path.push({ point: pointFor(node % layerSize), level: Math.floor(node / layerSize) });
   }
-  points.reverse();
-  const path = smooth(points, board, obstacles, bendAngle);
+  return path.reverse();
+}
+
+function gridStep(pcb) {
+  return Math.max(Math.min(pcb.options.gridSize, .25), pcb.board.width / 240, pcb.board.height / 240);
+}
+
+/** Minimize route length on the routing grid, with direct clearance-checked shortcuts. */
+export function findPcbRoute(document, pcb, from, to, source, target,
+  { width = pcb.options.traceWidth, layer = pcb.options.copperLayer,
+    bendAngle = pcb.options.bendAngle } = {}) {
+  const board = pcb.board;
+  const obstacles = obstacleGeometry(document, pcb, from, to, width, source.netId, layer);
+  const direct = shortestClearPath(source, target, board, obstacles, bendAngle);
+  const lowerBound = minimumLength(source, target, bendAngle);
+  if (direct && pathLength(direct) <= lowerBound + EPS) return direct.slice(1, -1);
+  const route = searchGrid(board, source, target, gridStep(pcb), bendAngle, [obstacles]);
+  if (!route) return direct?.slice(1, -1) ?? null;
+  const path = smooth(route.map(({ point }) => point), board, obstacles, bendAngle);
   return (direct && pathLength(direct) <= pathLength(path) ? direct : path).slice(1, -1);
+}
+
+export function findPcbLayerRoute(document, pcb, from, to, excludedVias = new Set()) {
+  const { board, options } = pcb;
+  const { traceWidth, bendAngle, copperLayer, boardThickness } = options;
+  const layers = [copperLayer, copperLayer === 'F.Cu' ? 'B.Cu' : 'F.Cu'];
+  const obstacles = layers.map((layer) => obstacleGeometry(document, pcb, from, to, traceWidth, from.netId, layer));
+  const viaBoard = { ...pcb, options: { ...options, clearance: Math.max(.25, options.clearance) } };
+  const viaObstacles = layers.map((layer) =>
+    obstacleGeometry(document, viaBoard, null, null, DEFAULT_PCB_VIA.diameter, null, layer));
+  const path = searchGrid(board, from, to, gridStep(pcb), bendAngle, obstacles, {
+    cost: boardThickness,
+    clear: (point) => !excludedVias.has(`${point.x},${point.y}`) &&
+      viaObstacles.every((obstacle) => validStep(board, obstacle, point, point)),
+  });
+  if (!path) return null;
+  const legs = [];
+  for (const { point, level } of path) {
+    if (legs.at(-1)?.layer !== layers[level]) legs.push({ layer: layers[level], points: [] });
+    legs.at(-1).points.push(point);
+  }
+  if (legs.length < 2) return null;
+  const transitions = legs.slice(0, -1).map(({ points }) => points.at(-1));
+  for (const [index, leg] of legs.entries()) {
+    const otherVias = transitions.filter((_, via) => via !== index - 1 && via !== index);
+    const base = obstacles[index % 2];
+    const radius = (DEFAULT_PCB_VIA.diameter + traceWidth) / 2 + options.clearance;
+    leg.points = smooth(leg.points, board, { ...base,
+      circles: [...base.circles, ...otherVias.map((via) => ({ ...via, radius }))] }, bendAngle);
+  }
+  return legs;
 }

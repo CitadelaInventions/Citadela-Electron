@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -17,7 +18,7 @@ const app = await electron.launch({
 
 let result;
 try {
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   await page.locator('#openSchemeAssistant').waitFor({ timeout: 30000 });
   const started = Date.now();
   result = await page.evaluate((request) => window.localAI.planCompact(request), prompt);

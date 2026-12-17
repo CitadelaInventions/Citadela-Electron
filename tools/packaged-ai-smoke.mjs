@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import { analyzeCircuit } from '../src/circuitModel.js';
 
 const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
@@ -33,7 +34,7 @@ try {
     args: [`--user-data-dir=${profile}`],
     cwd: root,
   });
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const dialog = page.locator('#schemeAssistantDialog');

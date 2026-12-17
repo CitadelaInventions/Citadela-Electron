@@ -16,6 +16,12 @@ main {
   grid-template-rows: 1fr auto;
   padding: clamp(20px, 5vw, 40px);
 }
+html:not([data-intro]) main { opacity: 0; }
+html[data-intro] main { animation: launch-intro 220ms ease-out; }
+@keyframes launch-intro {
+  from { opacity: 0; transform: scale(.985); }
+  to { opacity: 1; transform: scale(1); }
+}
 
 header {
   display: grid;
@@ -47,5 +53,6 @@ progress::-webkit-progress-bar { background: #fff9; }
 progress::-webkit-progress-value { background: #327682; border-radius: 6px; transition: width 180ms ease-out; }
 html[data-finishing] main { opacity: 0; transition: opacity 150ms ease-in; }
 @media (prefers-reduced-motion: reduce) {
+  html[data-intro] main { animation: none; }
   progress::-webkit-progress-value, html[data-finishing] main { transition: none; }
 }

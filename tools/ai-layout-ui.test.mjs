@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { buildPromptScheme } from '../src/aiSchemePipeline.js';
 import { applyCircuitEdit } from '../src/aiCircuitEditor.js';
@@ -11,7 +12,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const qa = path.join(root, 'qa');
 await mkdir(qa, { recursive: true });
 const app = await electron.launch({ executablePath: electronPath, args: ['.'], cwd: root });
-const page = await app.firstWindow();
+const page = await firstWorkspaceWindow(app);
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
 

@@ -81,8 +81,9 @@ export function normalizePcbFeatures(document, pcb) {
 }
 
 const KEY = { via: ['vias', 'V'], hole: ['holes', 'H'], text: ['texts', 'S'] };
+export const DEFAULT_PCB_VIA = Object.freeze({ diameter: 1.6, drill: .6, netId: null });
 const DEFAULTS = {
-  via: { diameter: 1.6, drill: .6, netId: null },
+  via: DEFAULT_PCB_VIA,
   hole: { diameter: 3.2, plated: false },
   text: { text: 'TEXT', size: 1.5, rotation: 0, layer: 'F.SilkS' },
 };

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import electronPath from 'electron';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -14,7 +15,7 @@ const app = await electron.launch({
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'citadela-pcb-features-'));
 
 try {
-  const page = await app.firstWindow();
+  const page = await firstWorkspaceWindow(app);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.setViewportSize({ width: 3000, height: 1836 });

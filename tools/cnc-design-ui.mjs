@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
 import { checkCncSender, checkPcbTransfer } from './cnc-sender-ui.mjs';
 
 export async function checkCncDesigner(app, page, profile) {
@@ -112,7 +113,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       executablePath: path.resolve('node_modules/electron/dist/electron.exe'),
       args: ['.', `--user-data-dir=${profile}`],
     });
-    const page = await app.firstWindow();
+    const page = await firstWorkspaceWindow(app);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await checkCncDesigner(app, page, profile);
