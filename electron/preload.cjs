@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('circuitFiles', {
   save: (contents) => ipcRenderer.invoke('circuit:save', contents),
   saveCad: (filename, bytes) => ipcRenderer.invoke('cad:save', filename, bytes),
   savePcbSvg: (filename, contents) => ipcRenderer.invoke('pcb:save-svg', filename, contents),
+  saveGcode: (filename, contents) => ipcRenderer.invoke('pcb:save-gcode', filename, contents),
   open: () => ipcRenderer.invoke('circuit:open'),
 });
 

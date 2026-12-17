@@ -44,6 +44,7 @@ def ensure_dependencies(npm):
 def run_tests(npm, node, suite):
     if suite == "quick":
         run_step("model, AI pipeline and PCB logic tests", [npm, "run", "test:models"])
+        run_step("CNC toolpath and G-code tests", [node, "tools/cnc.test.mjs"])
         run_step("electromagnetism tests", [npm, "run", "test:field"])
     elif suite in ("packaged", "ai"):
         script = "packaged-ai-smoke.mjs" if suite == "ai" else "packaged-smoke.mjs"

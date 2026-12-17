@@ -27,6 +27,7 @@ import { normalizePcbRouting, updatePcbTrace, removePcbTrace,
   getRemainingPcbAirwires } from './pcbRouting.js';
 import { exportKiCadProject } from './cadExport.js';
 import { exportPcbSvg } from './pcbIsolation.js';
+import { createCncWorkspace } from './cncWorkspace.js';
 import { createExampleCircuit } from './examples.js';
 import { buildPromptScheme, missingSchemeRequirements } from './aiSchemePipeline.js';
 import { isEditRequest } from './aiEditRouter.js';
@@ -231,7 +232,7 @@ let doc = createDefaultCircuit();
 doc.title = 'Starter circuit';
 let visualSettings = readVisualSettings();
 let thermalState = createThermalState(visualSettings.ambientC);
-let scene, schematic, pcbView, pcb3DView, analysis, engineState = null;
+let scene, schematic, pcbView, pcb3DView, cnc, analysis, engineState = null;
 let activeTab = 'preview';
 let pcbSelectedId = null;
 let pcbSelectedTraceId = null;
@@ -455,24 +456,26 @@ function updateSelectedTraceIsolation() {
 }
 
 function switchView(next) {
-  if (previewOnly || !['preview', 'schematic', 'pcb'].includes(next)) return;
-  if (next === 'pcb') cancelPendingAction();
+  if (previewOnly || !['preview', 'schematic', 'pcb', 'cnc'].includes(next)) return;
+  if (next === 'pcb' || next === 'cnc') cancelPendingAction();
   activeTab = next;
   $('inspectElectrons').setAttribute('aria-expanded', String(next === 'preview' &&
     !$('electronMicroscopePanel').hidden));
   document.querySelector('.stage').dataset.view = next;
-  for (const [id, name] of [['previewTab', 'preview'], ['schematicTab', 'schematic'], ['pcbTab', 'pcb']]) {
+  for (const [id, name] of [['previewTab', 'preview'], ['schematicTab', 'schematic'],
+    ['pcbTab', 'pcb'], ['cncTab', 'cnc']]) {
     const active = next === name;
     $(id).classList.toggle('is-active', active);
     $(id).setAttribute('aria-selected', String(active));
   }
   $('pcbToolbar').hidden = next !== 'pcb';
-  if (next !== 'pcb') pcbView?.showSidebar?.('properties');
+  if (next !== 'pcb' && next !== 'cnc') pcbView?.showSidebar('properties');
+  cnc?.setVisible(next === 'cnc');
   document.querySelector('.toolbar-hint').textContent = next === 'pcb'
-    ? 'Drag footprints · draw or resize the board'
-    : 'Drag to move · click pins to wire';
+    ? 'Drag footprints · draw or resize the board' : next === 'cnc'
+      ? 'Drag to orbit · scroll to zoom' : 'Drag to move · click pins to wire';
   $('resetView').setAttribute('aria-label', next === 'pcb' ? 'Fit PCB board'
-    : next === 'schematic' ? 'Reset schematic view' : 'Reset 3D camera');
+    : next === 'schematic' ? 'Reset schematic view' : next === 'cnc' ? 'Fit toolpath' : 'Reset 3D camera');
   $('resetView').title = $('resetView').getAttribute('aria-label');
   if (next === 'preview') scene.resize();
   if (next === 'pcb') {
@@ -482,7 +485,7 @@ function switchView(next) {
   inspector();
   updateButtons();
   status(next === 'preview' ? '3D physics preview' : next === 'schematic'
-    ? 'Schematic editor' : 'PCB placement');
+    ? 'Schematic editor' : next === 'cnc' ? 'CNC simulation' : 'PCB placement');
 }
 
 function rendererStatus() {
@@ -1754,6 +1757,7 @@ function refresh({ resetState = true } = {}) {
       item.id === pcbSelectedFeature.featureId)) pcbSelectedFeature = null;
   pcbView?.update();
   pcb3DView?.update();
+  cnc?.refreshBoard();
   syncBoardControls();
   if (microscopeTargetWireId && !doc.wires.some((wire) => wire.id === microscopeTargetWireId)) {
     closeElectronMicroscope();
@@ -2168,6 +2172,23 @@ async function exportSvg() {
   } catch (error) { status(`Could not export PCB SVG: ${error.message}`, true); }
 }
 
+async function saveGcode(job) {
+  try {
+    if (window.circuitFiles?.saveGcode) {
+      const result = await window.circuitFiles.saveGcode(job.file, job.text);
+      if (!result.canceled) status(`G-code saved to ${result.path}`);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([job.text], { type: 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = job.file;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status(`G-code downloaded · ${job.file}`);
+  } catch (error) { status(`Could not export G-code: ${error.message}`, true); }
+}
+
 async function open() {
   try {
     if (window.circuitFiles?.open) {
@@ -2209,7 +2230,7 @@ function frame(now) {
   }
   if (activeTab === 'preview' || previewOnly) scene.render(modelClock.simulatedSeconds);
   else if (activeTab === 'schematic') schematic?.render(scene.getSignalWires());
-  else if (pcbViewMode === '3d') pcb3DView?.render();
+  else if (activeTab === 'pcb' && pcbViewMode === '3d') pcb3DView?.render();
   updateElectronFlowReadout();
   frameId = requestAnimationFrame(frame);
 }
@@ -2277,6 +2298,8 @@ function start() {
           doc.pcb = normalizePcbRouting(doc, { ...doc.pcb, ...nextPcb });
         }, { resetState: false }),
       });
+      cnc = createCncWorkspace({ getDocument: () => doc,
+        openPreview: () => switchView('cnc'), save: saveGcode });
       bindEditor(scene, viewport);
       bindEditor(schematic, $('schematicViewport'));
     }
@@ -2558,7 +2581,7 @@ $('redoButton').addEventListener('click', redo);
 $('rotateButton').addEventListener('click', rotateSelected);
 $('resetView').addEventListener('click', () => activeTab === 'pcb'
   ? pcbViewMode === '3d' ? pcb3DView?.resetView() : pcbView?.resetView()
-  : activeEditor()?.resetView());
+  : activeTab === 'cnc' ? cnc?.fit() : activeEditor()?.resetView());
 $('showDisplaySettings').addEventListener('click', () => {
   document.querySelector('.visual-settings').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
@@ -2566,6 +2589,11 @@ $('closeElectronMicroscope').addEventListener('click', closeElectronMicroscope);
 $('previewTab').addEventListener('click', () => switchView('preview'));
 $('schematicTab').addEventListener('click', () => switchView('schematic'));
 $('pcbTab').addEventListener('click', () => switchView('pcb'));
+$('cncTab').addEventListener('click', () => switchView('cnc'));
+$('cncBackToSetup').addEventListener('click', () => {
+  switchView('pcb');
+  pcbView?.showSidebar('cnc');
+});
 $('pcbView2d').addEventListener('click', () => setPcbViewMode('2d'));
 $('pcbView3d').addEventListener('click', () => setPcbViewMode('3d'));
 $('pcbBareBoard').addEventListener('click', (event) => togglePcbPresentation(event.currentTarget, 'bareBoard'));
@@ -2812,6 +2840,7 @@ $('toggleSimulation').addEventListener('click', () => {
   publishSimulationFrame(true);
 });
 window.addEventListener('keydown', (event) => {
+  if (activeTab === 'cnc') return;
   if ($('mosfetPicker').open || $('bjtPicker').open || $('electricalPartsPicker').open || $('unoEditor').open) return;
   const typing = event.target instanceof HTMLInputElement ||
     event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement;
@@ -2844,6 +2873,7 @@ window.addEventListener('beforeunload', () => {
   schematic?.dispose();
   pcbView?.destroy();
   pcb3DView?.dispose();
+  cnc?.dispose();
   unsubscribePreview?.();
   unsubscribeSimulation?.();
   unsubscribeObserving?.();

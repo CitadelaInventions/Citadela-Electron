@@ -293,6 +293,32 @@ try {
   assert.equal(await pcbCanvas.getAttribute('data-grid-mm'), '2.5');
   assert.equal(await pcbCanvas.getAttribute('data-bare'), 'true');
   await page.locator('#pcbView2d').click();
+  await cnc.getByLabel('Bit name').fill('Test V bit');
+  await cnc.getByRole('button', { name: 'Preview toolpath' }).click();
+  await page.waitForFunction(() => document.querySelector('.stage')?.dataset.view === 'cnc');
+  assert.match(await page.locator('#cncFileName').textContent(), /Citadela-Isolation-front\.nc/);
+  await page.locator('#cncViewport canvas').waitFor();
+  const gcodePath = path.join(profile, 'preview-isolation.nc');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, gcodePath);
+  await page.locator('#cncExportJob').click();
+  await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.includes('preview-isolation.nc'));
+  assert.match(readFileSync(gcodePath, 'utf8'), /Test V bit[\s\S]+G0 Z2[\s\S]+G1 Z-0\.08/);
+  await page.locator('#cncStartZ').fill('8');
+  await page.locator('#cncLoadFile').setInputFiles({
+    name: 'external-program.nc', mimeType: 'text/plain',
+    buffer: Buffer.from('G21 G90 G17\nG0 Z3\nG0 X4 Y5\nG1 Z-0.1 F45\nG1 X10 F80\nG0 Z3\nM30'),
+  });
+  await page.waitForFunction(() => document.querySelector('#cncFileName')?.textContent === 'external-program.nc');
+  assert.match(await page.locator('#cncPosition').textContent(), /Z 8\.000/);
+  await page.locator('#cncPlaybackSpeed').selectOption('60');
+  await page.locator('#cncSimulate').click();
+  await page.waitForFunction(() => document.querySelector('#cncProgressLabel')?.textContent.startsWith('100%'));
+  assert.match(await page.locator('#cncPosition').textContent(), /X 10\.000\s+Y 5\.000\s+Z 3\.000/);
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, savePath);
 
   if (process.platform === 'win32') {
     await page.locator('#schematicTab').click();

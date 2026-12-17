@@ -1,0 +1,138 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+function disposeRoot(root) {
+  root.traverse((item) => { item.geometry?.dispose(); item.material?.dispose(); });
+  root.clear();
+}
+
+export function createCncScene(container) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#e9f2f1');
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100000);
+  camera.up.set(0, 0, 1);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.domElement.setAttribute('aria-label', '3D CNC toolpath and simulated cutter position');
+  container.append(renderer.domElement);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = false;
+  const root = new THREE.Group();
+  scene.add(root);
+  let completed;
+  let partial;
+  let tip;
+  let focus = new THREE.Vector3();
+  let span = 15;
+  let visible = false;
+
+  function resize() {
+    const { width, height } = container.getBoundingClientRect();
+    if (width < 2 || height < 2) return false;
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, height, false);
+    return true;
+  }
+
+  function render() {
+    if (visible && container.clientWidth > 1) renderer.render(scene, camera);
+  }
+
+  function fit() {
+    controls.target.copy(focus);
+    camera.position.copy(focus).add(new THREE.Vector3(0.65, -0.8, 1.65)
+      .multiplyScalar(span / Math.min(1, camera.aspect)));
+    camera.near = Math.max(0.02, span / 300);
+    camera.far = Math.max(250, span * 30);
+    camera.updateProjectionMatrix();
+    controls.update();
+    render();
+  }
+
+  function setProgram(program, { surface, outline }) {
+    disposeRoot(root);
+    const bounds = new THREE.Box3();
+    const vertices = new Float32Array(program.moves.length * 6);
+    const colors = new Float32Array(vertices.length);
+    const palette = { rapid: new THREE.Color('#95a4b7'), cut: new THREE.Color('#23837b'),
+      complete: new THREE.Color('#de791c') };
+    const start = new THREE.Vector3();
+    for (const [index, move] of program.moves.entries()) {
+      vertices.set([move.from.x, move.from.y, move.from.z, move.to.x, move.to.y, move.to.z], index * 6);
+      const color = move.rapid ? palette.rapid : palette.cut;
+      colors.set([color.r, color.g, color.b, color.r, color.g, color.b], index * 6);
+      bounds.expandByPoint(start.set(move.from.x, move.from.y, move.from.z));
+      bounds.expandByPoint(start.set(move.to.x, move.to.y, move.to.z));
+    }
+    const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const planned = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
+      vertexColors: true, transparent: true, opacity: .8,
+    }));
+    root.add(planned);
+
+    const finished = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+    finished.setDrawRange(0, 0);
+    const completedMaterial = new THREE.LineBasicMaterial({ color: palette.complete, depthTest: false });
+    completed = new THREE.LineSegments(finished, completedMaterial);
+    completed.renderOrder = 2;
+    root.add(completed);
+    partial = new THREE.Line(new THREE.BufferGeometry().setAttribute('position',
+      new THREE.BufferAttribute(new Float32Array(6), 3)), completedMaterial);
+    partial.renderOrder = 3;
+    partial.frustumCulled = false;
+    root.add(partial);
+
+    if (outline?.length) {
+      const border = outline.map(({ x, y }) => new THREE.Vector3(x, y, surface));
+      border.forEach((point) => bounds.expandByPoint(point));
+      root.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(border),
+        new THREE.LineBasicMaterial({ color: '#365e5c' })));
+    }
+    focus = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    span = Math.max(6, size.x, size.y, size.z);
+    const gridLength = 2 * span;
+    const grid = new THREE.GridHelper(gridLength, Math.max(4, Math.min(50, Math.ceil(span / 2))), '#709f99', '#c4d9d4');
+    grid.rotation.x = Math.PI / 2;
+    grid.position.set(focus.x, focus.y, surface - Math.max(.002, span / 100000));
+    root.add(grid);
+
+    const radius = Math.max(.22, span * .008);
+    const cutter = new THREE.ConeGeometry(radius, 3 * radius, 18);
+    cutter.rotateX(-Math.PI / 2);
+    cutter.translate(0, 0, 1.5 * radius);
+    tip = new THREE.Mesh(cutter, new THREE.MeshBasicMaterial({ color: '#ab5207', depthTest: false }));
+    tip.renderOrder = 4;
+    tip.position.copy(start.set(program.start.x, program.start.y, program.start.z));
+    root.add(tip);
+    fit();
+  }
+
+  function setPosition(position, move) {
+    if (!tip) return;
+    tip.position.set(position.x, position.y, position.z);
+    completed.geometry.setDrawRange(0, position.moveIndex * 2);
+    const attribute = partial.geometry.attributes.position;
+    attribute.setXYZ(0, move.from.x, move.from.y, move.from.z);
+    attribute.setXYZ(1, position.x, position.y, position.z);
+    attribute.needsUpdate = true;
+    render();
+  }
+
+  const observer = new ResizeObserver(() => { if (visible && resize()) render(); });
+  observer.observe(container);
+  controls.addEventListener('change', render);
+  return {
+    setProgram, setPosition, fit,
+    setVisible(value) { visible = value; if (visible && resize()) render(); },
+    dispose() {
+      observer.disconnect();
+      controls.dispose();
+      disposeRoot(root);
+      renderer.dispose();
+      renderer.domElement.remove();
+    },
+  };
+}

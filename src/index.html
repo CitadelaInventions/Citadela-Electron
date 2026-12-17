@@ -62,6 +62,7 @@
               <button id="previewTab" class="view-tab is-active" type="button" role="tab" aria-label="3D Physics Preview" aria-selected="true" aria-controls="viewport"><span class="view-tab-icon" aria-hidden="true">◈</span> 3D view</button>
               <button id="schematicTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="schematicViewport"><span class="view-tab-icon" aria-hidden="true">⌁</span> Schematic</button>
               <button id="pcbTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="pcbViewport"><span class="view-tab-icon" aria-hidden="true">▣</span> PCB</button>
+              <button id="cncTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncViewport"><span class="view-tab-icon" aria-hidden="true">⌖</span> CNC</button>
             </div>
             <button id="inspectElectrons" class="view-inspect" type="button" aria-controls="electronMicroscopePanel" aria-expanded="false" title="Inspect the selected wire, or automatically choose a live wire"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5M8 11h5m-2.5-2.5v5"/></svg> Inspect electrons</button>
             <button id="popoutPreview" class="view-popout" type="button" title="Open a separate 3D preview window"><span aria-hidden="true">↗</span> Pop out</button>
@@ -102,6 +103,9 @@
             <div id="schematicViewport" class="schematic-viewport" role="region" aria-label="Interactive 2D circuit schematic"></div>
             <div id="pcbViewport" class="pcb-viewport" role="region" aria-label="Interactive PCB component placement"></div>
             <div id="pcb3dViewport" class="pcb-3d-viewport" role="region" aria-label="Interactive 3D PCB layout"></div>
+            <div id="cncViewport" class="cnc-viewport cnc-only" role="region" aria-label="G-code simulation"></div>
+            <div class="cnc-position cnc-only"><span>Simulated tip · mm</span><output id="cncPosition">X 0.000   Y 0.000   Z 0.000</output></div>
+            <div class="cnc-legend cnc-only"><span><i></i>Planned cut</span><span><i></i>Rapid travel</span><span><i></i>Completed</span></div>
             <div class="viewport-vignette" aria-hidden="true"></div>
             <div class="stage-label preview-only"><span class="stage-label-dot"></span><span id="stageModeLabel">3D PHYSICS PREVIEW</span></div>
             <div class="stage-label schematic-only"><span class="stage-label-dot"></span> 2D SCHEMATIC</div>
@@ -171,6 +175,58 @@
               <div id="pcbSelectedIsolationField" class="pcb-option-field" hidden><label for="pcbSelectedIsolation"><strong id="pcbSelectedIsolationLabel">Trace isolation</strong> <span>mm per side</span></label><input id="pcbSelectedIsolation" type="number" min="0" max="5" step="any" /></div>
               <p id="pcbIsolationHint" class="pcb-options-note">Select a trace to set its isolation.</p>
               <button id="pcbExportSvg" class="pcb-tool pcb-cnc-export" type="button" title="Export the selected copper layer, isolation, outline and drills at 1:1 scale">Export SVG</button>
+              <form id="pcbMillingSettings" class="cnc-setup">
+                <h3>Milling bit</h3>
+                <label class="cnc-full">Bit name <input name="name" type="text" maxlength="60" /></label>
+                <label>Bit shape <select name="shape"><option value="v">V-bit</option><option value="flat">Flat end mill</option><option value="ball">Ball end mill</option></select></label>
+                <label>Bit diameter (mm) <input name="diameter" type="number" min=".01" max="20" step="any" required /></label>
+                <label>Included angle (°) <input name="angle" type="number" min="1" max="179" step="any" required /></label>
+                <label>Tip diameter (mm) <input name="tip" type="number" min="0" max="20" step="any" required /></label>
+                <p class="cnc-full cnc-cut-width">Cut width at full depth <output id="pcbEffectiveDiameter"></output></p>
+                <h3>Isolation pass</h3>
+                <label>Cut depth (mm) <input name="depth" type="number" min=".001" max="3" step="any" required /></label>
+                <label>Step-down (mm) <input name="stepDown" type="number" min=".001" max="3" step="any" required /></label>
+                <label>Stepover (%) <input name="stepover" type="number" min="10" max="70" step="any" required /></label>
+                <label>PCB surface Z (mm) <input name="surface" type="number" min="-500" max="500" step="any" required /></label>
+                <label>Clearance (mm) <input name="clearance" type="number" min=".1" max="200" step="any" required /></label>
+                <label>Cut feed (mm/min) <input name="feed" type="number" min="1" max="20000" step="any" required /></label>
+                <label>Plunge feed (mm/min) <input name="plunge" type="number" min="1" max="20000" step="any" required /></label>
+                <label>Spindle (RPM) <input name="spindle" type="number" min="1" max="100000" step="1" required /></label>
+                <label class="cnc-full cnc-check"><input name="mirrorBack" type="checkbox" /> Mirror back copper in X</label>
+              </form>
+              <div class="cnc-buttons">
+                <button id="pcbPreviewGcode" type="button" class="pcb-tool">Preview toolpath</button>
+                <button id="pcbExportGcode" type="button" class="pcb-tool" disabled>Export G-code</button>
+              </div>
+              <p id="pcbMillingStatus" class="cnc-status" role="status"></p>
+            </section>
+
+            <section id="cncPanel" class="detail-section cnc-panel" aria-label="CNC playback">
+              <h2>CNC preview</h2>
+              <label class="cnc-file-picker">Load G-code<input id="cncLoadFile" type="file" accept=".nc,.ngc,.gcode,.tap,.txt" /></label>
+              <strong id="cncFileName">No program loaded</strong>
+              <p id="cncJobSummary" class="cnc-status"></p>
+              <p id="cncJobNotice" class="cnc-status"></p>
+              <div class="cnc-buttons">
+                <button id="cncSimulate" class="pcb-tool" type="button" disabled>Simulate</button>
+                <button id="cncRestart" class="pcb-tool" type="button" disabled>Reset</button>
+                <select id="cncPlaybackSpeed" aria-label="Playback speed"><option value="1">1×</option><option value="5">5×</option><option value="20">20×</option><option value="60">60×</option></select>
+              </div>
+              <label class="cnc-progress" for="cncProgress">Progress <output id="cncProgressLabel">0%</output></label>
+              <input id="cncProgress" type="range" min="0" max="1000" value="0" disabled />
+              <div class="cnc-setup">
+                <h3>Preview starting position</h3>
+                <label>Start X (mm) <input id="cncStartX" type="number" value="0" step="any" /></label>
+                <label>Start Y (mm) <input id="cncStartY" type="number" value="0" step="any" /></label>
+                <label>Start Z (mm) <input id="cncStartZ" type="number" value="0" step="any" /></label>
+                <label>Surface Z (mm) <input id="cncSurfaceZ" type="number" value="0" step="any" /></label>
+              </div>
+              <button id="cncApplyStart" class="pcb-tool" type="button">Apply start position</button>
+              <p id="cncError" class="cnc-error" role="alert"></p>
+              <div class="cnc-buttons">
+                <button id="cncBackToSetup" class="pcb-tool" type="button">PCB setup</button>
+                <button id="cncExportJob" class="pcb-tool" type="button" disabled>Export G-code</button>
+              </div>
             </section>
 
             <section class="detail-section measurements" aria-labelledby="measureTitle">
