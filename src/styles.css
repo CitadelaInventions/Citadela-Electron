@@ -723,6 +723,28 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .cnc-position, .cnc-legend { position: absolute; gap: 8px; padding: 9px 13px; border: 1px solid #d5e8e4; border-radius: 9px; background: #fbfffe; color: #30595f; font-size: 11px; pointer-events: none; }
 .cnc-position { top: 16px; left: 16px; flex-direction: column; }
 .cnc-position output { font: 600 12px Consolas, monospace; white-space: pre; }
+#cncLiveTip:not([hidden]) { display: grid; gap: 5px; padding-top: 7px; border-top: 1px solid #d5e8e4; color: #155998; }
+.cnc-panel-tabs { display: flex; padding: 4px; gap: 4px; margin-bottom: 12px; background: #e7f2ef; border: 1px solid #d5e8e4; border-radius: 9px; }
+.cnc-panel-tabs button { flex: 1; padding: 6px; border: 0; border-radius: 6px; background: transparent; color: #30595f; font-size: 11px; font-weight: 700; }
+.cnc-panel-tabs button[aria-selected="true"] { background: white; color: #146f79; }
+.cnc-machine-coordinates { margin: 4px 0 11px; color: #30595f; font: 11px Consolas, monospace; }
+.cnc-machine-heading { margin: 13px 0 0; color: var(--brand-dark); font-size: 13px; }
+.cnc-zero-row, .cnc-jog-values { margin-block: 9px; align-items: end; }
+.cnc-jog-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin: 6px 0 13px; }
+.cnc-jog-grid .pcb-tool { justify-content: center; padding-inline: 5px; }
+#cncCancelJog { grid-column: span 2; }
+.cnc-machine-details { padding: 8px; margin-top: 9px; border: 1px solid #d5e8e4; border-radius: 8px; color: #315d64; font-size: 11px; }
+.cnc-machine-details summary { font-weight: 700; cursor: pointer; }
+.cnc-machine-details summary + button { margin-top: 8px; }
+#cncConsoleLog { height: 110px; overflow: auto; margin: 7px 0; padding: 7px; border-radius: 6px; background: #173c41; color: #dcf4f1; font: 11px Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#cncConsoleForm { display: flex; gap: 5px; }
+#cncConsoleInput { flex: 1; min-width: 0; padding: 5px; border: 1px solid #c9e2dd; border-radius: 6px; color: #174e54; font: 11px Consolas, monospace; }
+.cnc-context-menu { position: absolute; z-index: 20; display: grid; min-width: 178px; max-width: calc(100% - 8px); padding: 5px; border: 1px solid #bcdad3; border-radius: 8px; background: #fff; box-shadow: 0 8px 26px #214a4640; }
+.cnc-context-menu[hidden] { display: none; }
+.cnc-context-menu span { padding: 6px 7px; color: #42636a; font: 10px Consolas, monospace; }
+.cnc-context-menu button { padding: 7px; border: 0; border-radius: 5px; background: transparent; color: #174e54; text-align: left; font-size: 11px; }
+.cnc-context-menu button:not(:disabled):hover, .cnc-context-menu button:focus-visible { background: #e6f4f1; }
+.cnc-context-menu button:disabled { opacity: .48; }
 .cnc-legend { bottom: 16px; right: 16px; flex-wrap: wrap; }
 .cnc-legend span { display: flex; align-items: center; gap: 4px; }
 .cnc-legend i { width: 11px; height: 2px; background: #23837b; }

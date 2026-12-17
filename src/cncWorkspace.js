@@ -1,6 +1,7 @@
 import { DEFAULT_MILLING_SETTINGS, effectiveCutDiameter, planPcbMilling } from './pcbMilling.js';
 import { gcodePositionAt, parseGcode } from './gcodePreview.js';
 import { createCncScene } from './cncScene.js';
+import { createCncMachinePanel } from './cncMachinePanel.js';
 
 const STORAGE_KEY = 'citadela-cnc-tool-settings';
 
@@ -18,10 +19,23 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let generated;
   let program;
   let visible = false;
+  let previewSurface = 0;
   let playing = false;
   let elapsed = 0;
   let lastFrame;
   let animationId;
+  const machine = createCncMachinePanel({
+    onLivePosition: (position) => scene?.setMachinePosition(position),
+    getSurface: () => previewSurface,
+  });
+  function getScene() {
+    if (!scene) {
+      scene = createCncScene(element('cncViewport'), machine.openMenu);
+      scene.setVisible(visible);
+      scene.setProgram(null, { surface: previewSurface });
+    }
+    return scene;
+  }
   const settings = { ...DEFAULT_MILLING_SETTINGS };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch { /* use defaults */ }
   for (const key of Object.keys(DEFAULT_MILLING_SETTINGS)) {
@@ -94,8 +108,8 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     const [x, y, z, surface] = startInputs.map((input) => input.valueAsNumber);
     if (!Number.isFinite(surface) || Math.abs(surface) > 500) throw new Error('Enter a PCB surface Z between −500 and 500 mm.');
     const parsed = parseGcode(job.text, { start: { x, y, z } });
-    const view = scene ??= createCncScene(element('cncViewport'));
-    view.setVisible(visible);
+    previewSurface = surface;
+    const view = getScene();
     view.setProgram(parsed, { surface, outline: job.outline });
     stop();
     source = job;
@@ -158,7 +172,15 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   });
 
   element('cncApplyStart').addEventListener('click', () => {
-    if (!source) return;
+    if (!source) {
+      const surface = startInputs[3].valueAsNumber;
+      if (Number.isFinite(surface)) {
+        previewSurface = surface;
+        scene?.setSurface(surface);
+      }
+      else element('cncError').textContent = 'Enter a valid surface Z.';
+      return;
+    }
     try { load(source); }
     catch (error) { element('cncError').textContent = error.message; }
   });
@@ -187,10 +209,14 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     refreshBoard,
     setVisible(value) {
       visible = value;
-      if (!value) stop();
-      scene?.setVisible(value);
+      if (value) getScene().setVisible(true);
+      else {
+        stop();
+        machine.closeMenu();
+        scene?.setVisible(false);
+      }
     },
     fit: () => scene?.fit(),
-    dispose() { stop(); scene?.dispose(); },
+    dispose() { stop(); machine.dispose(); scene?.dispose(); },
   };
 }

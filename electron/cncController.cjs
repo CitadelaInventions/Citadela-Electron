@@ -1,0 +1,302 @@
+'use strict';
+
+const AXES = ['x', 'y', 'z'];
+const FIRMWARE = new Set(['grbl', 'grblhal']);
+const BAUD_RATES = new Set([9600, 19200, 38400, 57600, 115200, 230400, 250000, 460800, 921600]);
+const REPORT_INTERVAL = 250;
+const MAX_REPORT_AGE = 1800;
+const fmt = (value) => Number(value.toFixed(3));
+
+function vector(text) {
+  const values = text?.split(',').slice(0, 3).map(Number);
+  return values?.length === 3 && values.every(Number.isFinite)
+    ? Object.fromEntries(AXES.map((axis, index) => [axis, values[index]])) : null;
+}
+
+function statusReport(line, previousOffset, scale) {
+  if (!line.startsWith('<') || !line.endsWith('>')) return null;
+  const [stateText, ...words] = line.slice(1, -1).split('|');
+  const state = stateText.split(':')[0];
+  if (!/^(Idle|Run|Hold|Jog|Alarm|Door|Check|Home|Sleep|Tool|Estop)$/.test(state)) return null;
+  const fields = new Map(words.map((word) => {
+    const index = word.indexOf(':');
+    return [word.slice(0, index), word.slice(index + 1)];
+  }));
+  const offset = vector(fields.get('WCO')) ?? previousOffset;
+  let machine = vector(fields.get('MPos'));
+  let work = vector(fields.get('WPos'));
+  if (machine && offset && !work) work = Object.fromEntries(AXES.map((axis) => [axis, machine[axis] - offset[axis]]));
+  if (work && offset && !machine) machine = Object.fromEntries(AXES.map((axis) => [axis, work[axis] + offset[axis]]));
+  const inMm = (value) => value && scale !== null
+    ? Object.fromEntries(AXES.map((axis) => [axis, value[axis] * scale])) : null;
+  return { state, machine: inMm(machine), work: inMm(work), offset };
+}
+
+function jogCommand(request) {
+  const { mode, feed } = request;
+  if (!Number.isFinite(feed) || feed < 1 || feed > 5000) throw new Error('Jog feed must be 1–5000 mm/min.');
+  if (mode === 'step') {
+    if (!AXES.includes(request.axis) || !Number.isFinite(request.distance) ||
+        Math.abs(request.distance) < .001 || Math.abs(request.distance) > 25) {
+      throw new Error('Choose a jog axis and a step of 0.001–25 mm.');
+    }
+    return `$J=G91 G21 ${request.axis.toUpperCase()}${fmt(request.distance)} F${fmt(feed)}`;
+  }
+  if (mode !== 'work' || ![request.x, request.y].every((value) =>
+    Number.isFinite(value) && Math.abs(value) <= 2000)) throw new Error('Choose a valid XY work target.');
+  return `$J=G90 G21 X${fmt(request.x)} Y${fmt(request.y)} F${fmt(feed)}`;
+}
+
+function createCncController({ listPorts, makePort, emit, now = Date.now }) {
+  let connection = null;
+  let closing = false;
+  const ports = async () => (await listPorts()).map(({ path, manufacturer }) =>
+    ({ path, manufacturer: manufacturer || '' }));
+
+  function snapshot() {
+    const c = connection;
+    if (!c) return { connected: false, state: 'Disconnected', settings: [] };
+    const fresh = c.reportAt !== null && now() - c.reportAt <= MAX_REPORT_AGE && !c.fault;
+    return {
+      connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing),
+      state: c.fault ? 'Connection error' : fresh ? c.report.state : 'Waiting for status',
+      path: c.path, firmware: c.firmware, identity: c.identity,
+      work: fresh ? c.report.work : null, machine: fresh ? c.report.machine : null,
+      workSystem: c.workSystem, fault: c.fault,
+      settings: [...c.settings].sort(([a], [b]) => Number(a) - Number(b)),
+    };
+  }
+  const publish = () => emit({ type: 'state', ...snapshot() });
+  const log = (message) => emit({ type: 'console', message });
+
+  function settle(c, error) {
+    if (!c.pending) return;
+    const pending = c.pending;
+    c.pending = null;
+    clearTimeout(pending.timer);
+    if (pending.motion) c.reportAt = null;
+    if (error) pending.reject(new Error(error));
+    else pending.resolve();
+    publish();
+  }
+
+  function fault(c, error) {
+    if (connection !== c) return;
+    c.fault = error?.message || String(error);
+    c.reportAt = null;
+    settle(c, c.fault);
+    log(c.fault);
+    publish();
+  }
+
+  function write(c, data) {
+    if (!c.port.isOpen) throw new Error('Connect a CNC controller first.');
+    c.port.write(data, (error) => { if (error) fault(c, error); });
+  }
+
+  function send(c, command, { timeout = 7000, motion = false } = {}) {
+    if (connection !== c || c.fault) throw new Error('Reconnect the CNC controller.');
+    if (c.pending) throw new Error('Wait for the controller to finish the current command.');
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => fault(c, new Error('Controller acknowledgment timed out. Reconnect before sending more commands.')), timeout);
+      c.pending = { timer, resolve, reject, motion, command };
+      log(`› ${command}`);
+      publish();
+      try { write(c, `${command}\n`); } catch (error) { fault(c, error); }
+    });
+  }
+
+  async function synchronize(c) {
+    c.syncing = true;
+    c.needsSync = false;
+    try {
+      if (!c.identity) await send(c, '$I');
+      if (!c.settings.size) await send(c, '$$');
+      await send(c, '$G');
+    } catch (error) {
+      if (connection === c) log(error.message);
+    } finally { c.syncing = false; if (connection === c) publish(); }
+  }
+
+  function receive(c, data) {
+    if (connection !== c) return;
+    c.buffer += Buffer.from(data).toString('utf8');
+    if (c.buffer.length > 65536) {
+      c.buffer = '';
+      fault(c, new Error('Unexpected serial data. Check firmware and baud rate.'));
+      return;
+    }
+    const lines = c.buffer.split(/[\r\n]+/);
+    c.buffer = lines.pop();
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) continue;
+      const report = statusReport(line, c.offset, c.scale);
+      if (report) {
+        c.offset = report.offset;
+        c.report = report;
+        c.reportAt = now();
+        publish();
+        if (c.needsSync && !c.pending && !c.syncing && !c.fault && ['Idle', 'Alarm'].includes(report.state)) {
+          void synchronize(c);
+        }
+        continue;
+      }
+      log(line);
+      if (/^(?:Grbl(?=\s|HAL)|\[(?:VER|FIRMWARE):)/i.test(line)) {
+        c.identity = line;
+        if (/^Grbl/i.test(line)) {
+          c.scale = null;
+          c.offset = null;
+          c.workSystem = null;
+          c.settings.clear();
+          c.reportAt = null;
+          c.needsSync = true;
+          settle(c, 'The controller restarted.');
+        }
+      }
+      const setting = line.match(/^\$(\d{1,5})=([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s|$)/);
+      if (setting) {
+        c.settings.set(setting[1], setting[2]);
+        if (setting[1] === '13') {
+          const scale = Number(setting[2]) ? 25.4 : 1;
+          if (c.scale !== null && c.scale !== scale) c.offset = null;
+          c.scale = scale;
+        }
+      }
+      if (/^\[GC:/i.test(line)) c.workSystem = line.match(/\bG(?:5[4-9](?:\.[123])?)\b/)?.[0] ?? null;
+      if (/^ok$/i.test(line)) settle(c);
+      else if (/^(?:error:|alarm:)/i.test(line)) {
+        c.reportAt = null;
+        settle(c, line);
+      }
+      publish();
+    }
+  }
+
+  async function disconnect() {
+    const c = connection;
+    if (!c) return;
+    connection = null;
+    closing = true;
+    clearInterval(c.poll);
+    settle(c, 'The CNC controller disconnected.');
+    publish();
+    try {
+      if (c.port.isOpen) await new Promise((resolve, reject) =>
+        c.port.close((error) => error ? reject(error) : resolve()));
+    } finally { closing = false; }
+  }
+
+  async function connect({ path, baud, firmware }) {
+    if (connection || closing) throw new Error('Disconnect the current CNC controller first.');
+    if (!FIRMWARE.has(firmware) || !BAUD_RATES.has(baud) || typeof path !== 'string' ||
+        !(await ports()).some((port) => port.path === path)) throw new Error('Choose an available port, firmware and baud rate.');
+    if (connection || closing) throw new Error('A CNC connection is already opening.');
+    const port = makePort({ path, baudRate: baud, autoOpen: false, dataBits: 8, stopBits: 1, parity: 'none' });
+    const c = connection = { port, path, firmware, buffer: '', pending: null, report: null, reportAt: null,
+      scale: null, offset: null, workSystem: null, identity: '', settings: new Map(), fault: null, needsSync: true };
+    port.on('data', (data) => receive(c, data));
+    port.on('error', (error) => fault(c, error));
+    port.on('close', () => {
+      if (connection !== c) return;
+      clearInterval(c.poll);
+      connection = null;
+      settle(c, 'The CNC serial port closed.');
+      publish();
+    });
+    try {
+      await new Promise((resolve, reject) => port.open((error) => error ? reject(error) : resolve()));
+      if (connection !== c) {
+        if (port.isOpen) await new Promise((resolve) => port.close(() => resolve()));
+        return;
+      }
+      c.poll = setInterval(() => {
+        if (connection !== c) return;
+        try { write(c, '?'); publish(); } catch (error) { fault(c, error); }
+      }, REPORT_INTERVAL);
+      c.poll.unref?.();
+      publish();
+    } catch (error) {
+      if (connection === c) await disconnect();
+      throw error;
+    }
+  }
+
+  async function command(action, request = {}) {
+    if (action === 'list') return ports();
+    if (action === 'snapshot') return snapshot();
+    if (action === 'connect') return connect(request);
+    if (action === 'disconnect') return disconnect();
+    const c = connection;
+    if (!c?.port.isOpen) throw new Error('Connect a CNC controller first.');
+    if (action === 'hold' || action === 'cancel-jog') {
+      write(c, action === 'hold' ? '!' : Buffer.from([0x85]));
+      return;
+    }
+    const live = snapshot();
+    if (action === 'resume') {
+      if (live.state !== 'Hold') throw new Error('Resume requires a live Hold state.');
+      write(c, '~');
+      return;
+    }
+    if (c.fault || live.state === 'Waiting for status') throw new Error('Wait for a live controller status.');
+    if (live.busy) throw new Error('Wait for the current CNC command to finish.');
+    if (action === 'home') {
+      if (!['Idle', 'Alarm'].includes(live.state)) throw new Error('Homing requires Idle or Alarm state.');
+      c.offset = null;
+      return send(c, '$H', { timeout: 240_000, motion: true });
+    }
+    if (action === 'console') {
+      const line = typeof request.line === 'string' ? request.line.trim() : '';
+      if (!/^[\x20-\x7e]{1,79}$/.test(line)) throw new Error('Enter one command of up to 79 printable characters.');
+      if (!['Idle', 'Alarm', 'Check'].includes(live.state)) throw new Error('The controller is moving or paused. Use the dedicated motion controls.');
+      if (line === '$H') return command('home');
+      const readOnly = /^\$(?:\$|G|#|I|N|\d+)?$/i.test(line);
+      if (!readOnly) {
+        c.offset = null;
+        c.workSystem = null;
+        if (/^\$\d+=|^\$RST/i.test(line)) { c.settings.clear(); c.scale = null; }
+        c.needsSync = true;
+      }
+      return send(c, line, { timeout: readOnly ? 10_000 : 60_000, motion: !readOnly });
+    }
+    if (action === 'read-settings' && ['Idle', 'Alarm'].includes(live.state)) {
+      c.settings.clear();
+      return send(c, '$$');
+    }
+    if (live.state !== 'Idle') throw new Error('Wait for the controller to report Idle.');
+    if (action === 'jog') {
+      if (request.mode === 'work') {
+        if (live.workSystem !== 'G54' || !live.work) throw new Error('Workspace jogging requires a live G54 work position.');
+        if (!Number.isFinite(request.minimumZ) || live.work.z + .0005 < request.minimumZ) {
+          throw new Error('Raise the cutter to the configured jog clearance first.');
+        }
+      }
+      return send(c, jogCommand(request), { motion: true });
+    }
+    if (action === 'zero') {
+      if (!['xyz', ...AXES].includes(request.axes) || live.workSystem !== 'G54' || !live.work) {
+        throw new Error('Zeroing requires a live G54 work position and a valid axis selection.');
+      }
+      c.offset = null;
+      const axes = [...request.axes.toUpperCase()].map((axis) => `${axis}0`).join(' ');
+      return send(c, `G10 L20 P1 ${axes}`, { motion: true });
+    }
+    if (action === 'setting') {
+      const { id, value } = request;
+      if (!c.settings.has(id) || typeof value !== 'string' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) ||
+          value.length > 22 || !Number.isFinite(Number(value))) throw new Error('Choose a reported setting and a numeric value.');
+      await send(c, `$${id}=${value}`, { motion: true });
+      if (id === '13') { c.scale = Number(value) ? 25.4 : 1; c.offset = null; }
+      c.settings.set(id, value);
+      publish();
+      return;
+    }
+    throw new Error('Unknown CNC operation.');
+  }
+
+  return { command, disconnect };
+}
+
+module.exports = { createCncController, statusReport, jogCommand };

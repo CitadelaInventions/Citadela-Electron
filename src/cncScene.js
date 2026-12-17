@@ -6,7 +6,7 @@ function disposeRoot(root) {
   root.clear();
 }
 
-export function createCncScene(container) {
+export function createCncScene(container, onContext) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#e9f2f1');
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100000);
@@ -19,12 +19,19 @@ export function createCncScene(container) {
   controls.enableDamping = false;
   const root = new THREE.Group();
   scene.add(root);
+  const liveTip = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10),
+    new THREE.MeshBasicMaterial({ color: '#0864bf', depthTest: false }));
+  liveTip.renderOrder = 5;
+  liveTip.visible = false;
+  scene.add(liveTip);
   let completed;
   let partial;
   let tip;
   let focus = new THREE.Vector3();
   let span = 15;
   let visible = false;
+  let surfaceZ = 0;
+  let grid;
 
   function resize() {
     const { width, height } = container.getBoundingClientRect();
@@ -52,13 +59,15 @@ export function createCncScene(container) {
 
   function setProgram(program, { surface, outline }) {
     disposeRoot(root);
+    surfaceZ = surface;
     const bounds = new THREE.Box3();
-    const vertices = new Float32Array(program.moves.length * 6);
+    const moves = program?.moves ?? [];
+    const vertices = new Float32Array(moves.length * 6);
     const colors = new Float32Array(vertices.length);
     const palette = { rapid: new THREE.Color('#95a4b7'), cut: new THREE.Color('#23837b'),
       complete: new THREE.Color('#de791c') };
     const start = new THREE.Vector3();
-    for (const [index, move] of program.moves.entries()) {
+    for (const [index, move] of moves.entries()) {
       vertices.set([move.from.x, move.from.y, move.from.z, move.to.x, move.to.y, move.to.z], index * 6);
       const color = move.rapid ? palette.rapid : palette.cut;
       colors.set([color.r, color.g, color.b, color.r, color.g, color.b], index * 6);
@@ -90,16 +99,23 @@ export function createCncScene(container) {
       root.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(border),
         new THREE.LineBasicMaterial({ color: '#365e5c' })));
     }
+    if (bounds.isEmpty()) {
+      bounds.expandByPoint(new THREE.Vector3(-15, -15, surface));
+      bounds.expandByPoint(new THREE.Vector3(35, 35, surface));
+    }
     focus = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
     span = Math.max(6, size.x, size.y, size.z);
     const gridLength = 2 * span;
-    const grid = new THREE.GridHelper(gridLength, Math.max(4, Math.min(50, Math.ceil(span / 2))), '#709f99', '#c4d9d4');
+    grid = new THREE.GridHelper(gridLength, Math.max(4, Math.min(50, Math.ceil(span / 2))), '#709f99', '#c4d9d4');
     grid.rotation.x = Math.PI / 2;
     grid.position.set(focus.x, focus.y, surface - Math.max(.002, span / 100000));
     root.add(grid);
 
     const radius = Math.max(.22, span * .008);
+    liveTip.scale.setScalar(radius);
+    tip = null;
+    if (!program) { fit(); return; }
     const cutter = new THREE.ConeGeometry(radius, 3 * radius, 18);
     cutter.rotateX(-Math.PI / 2);
     cutter.translate(0, 0, 1.5 * radius);
@@ -109,6 +125,29 @@ export function createCncScene(container) {
     root.add(tip);
     fit();
   }
+
+  let rightClick;
+  const canvas = renderer.domElement;
+  const ray = new THREE.Raycaster();
+  const point = new THREE.Vector2();
+  const rayPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1));
+  function rememberRightClick(event) {
+    if (event.button === 2) rightClick = { x: event.clientX, y: event.clientY };
+  }
+  function context(event) {
+    event.preventDefault();
+    if (rightClick && Math.hypot(event.clientX - rightClick.x, event.clientY - rightClick.y) > 5) return;
+    const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    point.set((event.clientX - bounds.left) / bounds.width * 2 - 1,
+      1 - (event.clientY - bounds.top) / bounds.height * 2);
+    ray.setFromCamera(point, camera);
+    rayPlane.constant = -surfaceZ;
+    const world = ray.ray.intersectPlane(rayPlane, new THREE.Vector3());
+    if (world) onContext?.(event, world);
+  }
+  canvas.addEventListener('pointerdown', rememberRightClick);
+  canvas.addEventListener('contextmenu', context);
 
   function setPosition(position, move) {
     if (!tip) return;
@@ -126,11 +165,26 @@ export function createCncScene(container) {
   controls.addEventListener('change', render);
   return {
     setProgram, setPosition, fit,
+    setSurface(value) {
+      if (!Number.isFinite(value)) return;
+      surfaceZ = value;
+      if (grid) grid.position.z = surfaceZ - Math.max(.002, span / 100000);
+      render();
+    },
+    setMachinePosition(position) {
+      liveTip.visible = Boolean(position);
+      if (position) liveTip.position.set(position.x, position.y, position.z);
+      render();
+    },
     setVisible(value) { visible = value; if (visible && resize()) render(); },
     dispose() {
       observer.disconnect();
       controls.dispose();
+      canvas.removeEventListener('pointerdown', rememberRightClick);
+      canvas.removeEventListener('contextmenu', context);
       disposeRoot(root);
+      liveTip.geometry.dispose();
+      liveTip.material.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     },

@@ -316,13 +316,25 @@ try {
   await page.locator('#cncSimulate').click();
   await page.waitForFunction(() => document.querySelector('#cncProgressLabel')?.textContent.startsWith('100%'));
   assert.match(await page.locator('#cncPosition').textContent(), /X 10\.000\s+Y 5\.000\s+Z 3\.000/);
+  await page.getByRole('tab', { name: 'Machine' }).click();
+  const machine = page.getByRole('tabpanel', { name: 'Machine' });
+  assert.deepEqual(await machine.getByLabel('Firmware').locator('option').allTextContents(), ['Grbl 1.1', 'grblHAL']);
+  const ports = await page.evaluate(() => window.cncMachine.command('list'));
+  assert.ok(Array.isArray(ports));
+  assert.equal(await machine.getByRole('button', { name: 'Home machine' }).isEnabled(), false);
+  await page.locator('#cncViewport canvas').click({ button: 'right' });
+  const jogMenu = page.getByRole('menu', { name: 'CNC work position' });
+  await jogMenu.waitFor();
+  assert.equal(await jogMenu.getByRole('menuitem', { name: 'Copy coordinates' }).isVisible(), true);
+  assert.equal(await jogMenu.getByRole('menuitem', { name: 'Jog to this XY…' }).isEnabled(), false);
+  await page.keyboard.press('Escape');
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath });
   }, savePath);
 
   if (process.platform === 'win32') {
-    await page.locator('#schematicTab').click();
     await page.locator('#exampleCircuit').selectOption('arduino');
+    await page.locator('#schematicTab').click();
     await page.locator('.uno-inspector-button').click();
     const sketch = [
       'void setup() { pinMode(2, OUTPUT); Serial.begin(9600); }',
@@ -353,7 +365,7 @@ try {
       .some((part) => part.type === 'arduino_uno' && part.firmware?.hex));
   }
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ version, packaged: true, pcb: true, mosfetPicker: true, bjtPicker: true,
+  console.log(JSON.stringify({ version, packaged: true, pcb: true, cncMachine: true, mosfetPicker: true, bjtPicker: true,
     electricalPartsPicker: true,
     compiledUno: process.platform === 'win32',
     interiorMarkers: Number(await interior.getAttribute('data-glyph-count')),

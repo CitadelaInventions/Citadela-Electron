@@ -16,6 +16,7 @@ const { editCircuitPlanSchema, summarizeEditContext,
 const { normalizeAiCatalog, promptCatalog } = require('./aiCatalog.cjs');
 const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase.cjs');
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
+const { createCncController } = require('./cncController.cjs');
 
 if (process.platform === 'win32') app.commandLine.appendSwitch('force_high_performance_gpu');
 
@@ -705,9 +706,17 @@ let window;
 let previewWindow;
 let latestCircuit = null;
 const assetPath = (...parts) => path.join(__dirname, '..', 'assets', ...parts);
+const cncController = createCncController({
+  listPorts: () => require('serialport').SerialPort.list(),
+  makePort: (options) => new (require('serialport').SerialPort)(options),
+  emit: (event) => {
+    if (window && !window.isDestroyed()) window.webContents.send('cnc:event', event);
+  },
+});
 
 app.setName('Citadela Electron');
 app.on('before-quit', () => {
+  cncController.disconnect().catch((error) => console.error(error));
   repairSessions.clear();
   bundledAiProcess?.kill('SIGTERM');
   bundledAiProcess = null;
@@ -773,6 +782,7 @@ function createWindow() {
 
   window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   window.once('ready-to-show', () => window.show());
+  window.once('closed', () => cncController.disconnect().catch((error) => console.error(error)));
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url);
     return { action: 'deny' };
@@ -948,6 +958,11 @@ ipcMain.handle('pcb:save-svg', async (event, filename, contents) => {
   if (result.canceled || !result.filePath) return { canceled: true };
   await fs.writeFile(result.filePath, contents, 'utf8');
   return { canceled: false, path: result.filePath };
+});
+
+ipcMain.handle('cnc:command', (event, action, request) => {
+  if (!window || event.sender !== window.webContents) throw new Error('Open CNC in the main window.');
+  return cncController.command(action, request);
 });
 
 ipcMain.handle('pcb:save-gcode', async (event, filename, contents) => {

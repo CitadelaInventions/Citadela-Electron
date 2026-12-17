@@ -104,8 +104,16 @@
             <div id="pcbViewport" class="pcb-viewport" role="region" aria-label="Interactive PCB component placement"></div>
             <div id="pcb3dViewport" class="pcb-3d-viewport" role="region" aria-label="Interactive 3D PCB layout"></div>
             <div id="cncViewport" class="cnc-viewport cnc-only" role="region" aria-label="G-code simulation"></div>
-            <div class="cnc-position cnc-only"><span>Simulated tip · mm</span><output id="cncPosition">X 0.000   Y 0.000   Z 0.000</output></div>
+            <div class="cnc-position cnc-only">
+              <span>Simulated tip · mm</span><output id="cncPosition">X 0.000   Y 0.000   Z 0.000</output>
+              <div id="cncLiveTip" hidden><span>Live work position · mm</span><output id="cncLivePosition"></output></div>
+            </div>
             <div class="cnc-legend cnc-only"><span><i></i>Planned cut</span><span><i></i>Rapid travel</span><span><i></i>Completed</span></div>
+            <div id="cncContextMenu" class="cnc-context-menu" role="menu" aria-label="CNC work position" hidden>
+              <span id="cncContextCoordinates"></span>
+              <button id="cncCopyCoordinates" type="button" role="menuitem">Copy coordinates</button>
+              <button id="cncJogHere" type="button" role="menuitem">Jog to this XY…</button>
+            </div>
             <div class="viewport-vignette" aria-hidden="true"></div>
             <div class="stage-label preview-only"><span class="stage-label-dot"></span><span id="stageModeLabel">3D PHYSICS PREVIEW</span></div>
             <div class="stage-label schematic-only"><span class="stage-label-dot"></span> 2D SCHEMATIC</div>
@@ -202,6 +210,11 @@
             </section>
 
             <section id="cncPanel" class="detail-section cnc-panel" aria-label="CNC playback">
+              <div class="cnc-panel-tabs" role="tablist" aria-label="CNC tools">
+                <button id="cncSimulationTab" type="button" role="tab" aria-controls="cncSimulationPanel" aria-selected="true">Simulation</button>
+                <button id="cncMachineTab" type="button" role="tab" aria-controls="cncMachinePanel" aria-selected="false">Machine</button>
+              </div>
+              <div id="cncSimulationPanel" role="tabpanel" aria-labelledby="cncSimulationTab">
               <h2>CNC preview</h2>
               <label class="cnc-file-picker">Load G-code<input id="cncLoadFile" type="file" accept=".nc,.ngc,.gcode,.tap,.txt" /></label>
               <strong id="cncFileName">No program loaded</strong>
@@ -226,6 +239,63 @@
               <div class="cnc-buttons">
                 <button id="cncBackToSetup" class="pcb-tool" type="button">PCB setup</button>
                 <button id="cncExportJob" class="pcb-tool" type="button" disabled>Export G-code</button>
+              </div>
+              </div>
+              <div id="cncMachinePanel" role="tabpanel" aria-labelledby="cncMachineTab" hidden>
+                <h2>Machine connection</h2>
+                <div class="cnc-setup">
+                  <label class="cnc-full">Serial port <select id="cncMachinePort"></select></label>
+                  <label>Firmware <select id="cncFirmware"><option value="grbl">Grbl 1.1</option><option value="grblhal">grblHAL</option></select></label>
+                  <label>Baud <select id="cncBaud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option selected>115200</option><option>230400</option><option>250000</option><option>460800</option><option>921600</option></select></label>
+                </div>
+                <div class="cnc-buttons">
+                  <button id="cncConnect" class="pcb-tool" type="button" disabled>Connect</button>
+                  <button id="cncRefreshPorts" class="pcb-tool" type="button">Refresh ports</button>
+                </div>
+                <p id="cncMachineState" class="cnc-status" role="status">Disconnected</p>
+                <p id="cncMachineCoordinates" class="cnc-machine-coordinates">Machine XYZ —</p>
+                <div class="cnc-buttons">
+                  <button id="cncHome" class="pcb-tool" type="button" disabled>Home machine</button>
+                  <button id="cncHold" class="pcb-tool" type="button" disabled>Feed hold</button>
+                  <button id="cncResume" class="pcb-tool" type="button" disabled>Resume</button>
+                </div>
+                <div class="cnc-setup cnc-zero-row">
+                  <label>Zero work axes <select id="cncZeroAxes"><option value="xyz">XYZ</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
+                  <button id="cncZeroWork" class="pcb-tool" type="button" disabled>Set G54 zero</button>
+                </div>
+                <h3 class="cnc-machine-heading">Jog</h3>
+                <div class="cnc-setup cnc-jog-values">
+                  <label>Step (mm) <input id="cncJogStep" type="number" min=".001" max="25" step="any" value="1" /></label>
+                  <label>Feed (mm/min) <input id="cncJogFeed" type="number" min="1" max="5000" step="any" value="100" /></label>
+                  <label class="cnc-full">XY jog clearance above surface (mm) <input id="cncJogClearance" type="number" min=".1" max="100" step="any" value="2" /></label>
+                </div>
+                <div class="cnc-jog-grid" role="group" aria-label="Jog machine axes">
+                  <button class="pcb-tool" type="button" data-jog="y+" disabled>Y+</button>
+                  <button class="pcb-tool" type="button" data-jog="z+" disabled>Z+</button>
+                  <button class="pcb-tool" type="button" data-jog="x−" disabled>X−</button>
+                  <button class="pcb-tool" type="button" data-jog="x+" disabled>X+</button>
+                  <button class="pcb-tool" type="button" data-jog="y−" disabled>Y−</button>
+                  <button class="pcb-tool" type="button" data-jog="z−" disabled>Z−</button>
+                  <button id="cncCancelJog" class="pcb-tool" type="button" disabled>Cancel jog</button>
+                </div>
+                <details class="cnc-machine-details">
+                  <summary>Firmware settings</summary>
+                  <button id="cncReadSettings" class="pcb-tool" type="button" disabled>Read settings</button>
+                  <div class="cnc-setup">
+                    <label>Setting <select id="cncSetting"></select></label>
+                    <label>Value <input id="cncSettingValue" type="number" step="any" /></label>
+                  </div>
+                  <button id="cncWriteSetting" class="pcb-tool" type="button" disabled>Write setting</button>
+                </details>
+                <details class="cnc-machine-details" open>
+                  <summary>Controller console</summary>
+                  <pre id="cncConsoleLog" role="log" tabindex="0"></pre>
+                  <form id="cncConsoleForm">
+                    <input id="cncConsoleInput" type="text" aria-label="Controller command" maxlength="79" autocomplete="off" spellcheck="false" placeholder="G-code or $ command" />
+                    <button id="cncConsoleSend" class="pcb-tool" type="submit" disabled>Send</button>
+                  </form>
+                </details>
+                <p id="cncMachineError" class="cnc-error" role="alert"></p>
               </div>
             </section>
 

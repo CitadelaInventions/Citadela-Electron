@@ -4,6 +4,15 @@ contextBridge.exposeInMainWorld('arduino', {
   compile: (source) => ipcRenderer.invoke('arduino:compile', source),
 });
 
+contextBridge.exposeInMainWorld('cncMachine', {
+  command: (action, request) => ipcRenderer.invoke('cnc:command', action, request),
+  onEvent: (callback) => {
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on('cnc:event', handler);
+    return () => ipcRenderer.removeListener('cnc:event', handler);
+  },
+});
+
 contextBridge.exposeInMainWorld('circuitFiles', {
   save: (contents) => ipcRenderer.invoke('circuit:save', contents),
   saveCad: (filename, bytes) => ipcRenderer.invoke('cad:save', filename, bytes),
