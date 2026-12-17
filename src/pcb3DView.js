@@ -487,8 +487,9 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
       const document = getDocument();
       const layout = movePcbComponent(document, completed.pcb,
         completed.selection.componentId, completed.x, completed.y);
-      onChange(normalizePcbRouting(document, { ...completed.pcb, ...layout }));
-    } else if (!commit) {
+      commit = onChange(normalizePcbRouting(document, { ...completed.pcb, ...layout })) !== false;
+    }
+    if (!commit) {
       for (const { mesh, x, y } of completed.meshes) {
         mesh.position.x = x;
         mesh.position.y = y;

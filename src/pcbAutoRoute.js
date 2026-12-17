@@ -1,45 +1,8 @@
 import { getPcbFootprints } from './pcbLayout.js';
+import { copperConflict, cross, distance, EPS, insideBoard, landingPoints,
+  pointSegmentDistance, segmentDistance, sharedLandings, terminalKey } from './pcbRouteGeometry.js';
 
-const EPS = 1e-5;
 const round = (value) => Math.round(value * 1000) / 1000;
-const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-
-function pointSegmentDistance(point, a, b) {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const length2 = dx * dx + dy * dy;
-  if (length2 < EPS) return distance(point, a);
-  const t = Math.max(0, Math.min(1,
-    ((point.x - a.x) * dx + (point.y - a.y) * dy) / length2));
-  return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy);
-}
-
-function cross(a, b, c) {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-}
-
-function segmentDistance(a, b, c, d) {
-  const c1 = cross(a, b, c), c2 = cross(a, b, d);
-  const c3 = cross(c, d, a), c4 = cross(c, d, b);
-  if (c1 * c2 <= EPS && c3 * c4 <= EPS &&
-      Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x)) <=
-        Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x)) + EPS &&
-      Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)) <=
-        Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) + EPS) return 0;
-  return Math.min(pointSegmentDistance(a, c, d), pointSegmentDistance(b, c, d),
-    pointSegmentDistance(c, a, b), pointSegmentDistance(d, a, b));
-}
-
-function insidePolygon(board, point) {
-  if (point.x < 0 || point.y < 0 || point.x > board.width || point.y > board.height) return false;
-  if (board.shape !== 'polygon') return true;
-  let inside = false;
-  for (let i = 0, j = board.points.length - 1; i < board.points.length; j = i++) {
-    const a = board.points[i], b = board.points[j];
-    if ((a.y > point.y) !== (b.y > point.y) &&
-        point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
 
 function axes(limit, step, first, last) {
   const values = [first, last];
@@ -88,24 +51,21 @@ class MinHeap {
 
 function obstacleGeometry(document, pcb, from, to, width, netId, layer) {
   const clearance = pcb.options.clearance;
-  const pads = getPcbFootprints(document, pcb).flatMap((footprint) =>
-    footprint.pads.filter((pad) => ![from, to].some((ref) =>
-      ref.componentId === footprint.componentId && ref.pinId === pad.pinId))
-      .map((pad) => ({ x: pad.x, y: pad.y,
-        radius: pad.diameter / 2 + width / 2 + clearance })));
+  const landings = landingPoints(getPcbFootprints(document, pcb), pcb.vias);
+  const endpoints = [from, to].map(terminalKey);
+  const pads = [...landings].filter(([key]) => !endpoints.includes(key))
+    .map(([, pad]) => ({ x: pad.x, y: pad.y, radius: pad.radius + width / 2 + clearance }));
   const circles = [...pads,
     ...pcb.holes.map((hole) => ({ x: hole.x, y: hole.y,
-      radius: hole.diameter / 2 + (hole.plated ? .6 : 0) + width / 2 + clearance })),
-    ...pcb.vias.filter((via) => via.netId !== netId).map((via) => ({
-      x: via.x, y: via.y,
-      radius: via.diameter / 2 + width / 2 + clearance,
-    }))];
-  const tracks = pcb.traces.filter((trace) => trace.layer === layer).flatMap((trace) =>
-    trace.points.slice(1).map((end, index) => ({
+      radius: hole.diameter / 2 + (hole.plated ? .6 : 0) + width / 2 + clearance }))];
+  const tracks = pcb.traces.filter((trace) => trace.layer === layer).flatMap((trace) => {
+    const shared = sharedLandings({ from, to, width, netId }, trace, landings, clearance);
+    return trace.points.slice(1).map((end, index) => ({
       a: trace.points[index], b: end,
       radius: (trace.width + width) / 2 + clearance,
-      sameNet: trace.netId === netId,
-    })));
+      shared,
+    }));
+  });
   const edges = pcb.board.points.map((start, index, vertices) =>
     [start, vertices[(index + 1) % vertices.length]]);
   return { circles, tracks, edges, margin: width / 2 + clearance };
@@ -113,13 +73,13 @@ function obstacleGeometry(document, pcb, from, to, width, netId, layer) {
 
 function validStep(board, obstacle, a, b) {
   const midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  if (![a, b, midpoint].every((point) => insidePolygon(board, point))) return false;
+  if (![a, b, midpoint].every((point) => insideBoard(board, point))) return false;
   if (obstacle.edges.some(([start, end]) =>
     segmentDistance(a, b, start, end) < obstacle.margin - EPS)) return false;
   if (obstacle.circles.some((circle) =>
     pointSegmentDistance(circle, a, b) < circle.radius - EPS)) return false;
-  if (obstacle.tracks.some((track) => !track.sameNet &&
-    segmentDistance(a, b, track.a, track.b) < track.radius - EPS)) return false;
+  if (obstacle.tracks.some((track) =>
+    copperConflict(a, b, track.a, track.b, track.radius, track.shared))) return false;
   return true;
 }
 
@@ -130,7 +90,7 @@ function simplify(points) {
     while (result.length >= 3) {
       const last = result.length - 1;
       const a = result[last - 2], b = result[last - 1], c = result[last];
-      if (Math.abs(cross(a, b, c)) > .0005) break;
+      if (Math.abs(cross(a, b, c)) > EPS || (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) < 0) break;
       result.splice(last - 1, 1);
     }
   }
@@ -150,16 +110,30 @@ function directPaths(a, b, bendAngle) {
     paths.push([a, { x: a.x + Math.sign(dx) * diagonal,
       y: a.y + Math.sign(dy) * diagonal }, b]);
     const axisLength = Math.abs(dx) - Math.abs(dy);
-    paths.push([a, axisLength >= 0
-      ? { x: a.x + Math.sign(dx) * axisLength, y: a.y }
-      : { x: a.x, y: a.y + Math.sign(dy) * -axisLength }, b]);
+    const axial = axisLength >= 0 ? { x: Math.sign(dx) * axisLength, y: 0 }
+      : { x: 0, y: Math.sign(dy) * -axisLength };
+    paths.push([a, { x: a.x + axial.x, y: a.y + axial.y }, b]);
+    const middle = { x: a.x + axial.x / 2, y: a.y + axial.y / 2 };
+    paths.push([a, middle, { x: middle.x + Math.sign(dx) * diagonal,
+      y: middle.y + Math.sign(dy) * diagonal }, b]);
   }
   return paths.map((path) => path.map((point) => ({ x: round(point.x), y: round(point.y) })));
 }
 
-function pathCost(points) {
+function pathLength(points) {
   return points.slice(1).reduce((sum, point, index) =>
-    sum + distance(points[index], point), 0) + Math.max(0, points.length - 2) * .65;
+    sum + distance(points[index], point), 0);
+}
+
+function shortestClearPath(from, to, board, obstacles, bendAngle) {
+  return directPaths(from, to, bendAngle)
+    .filter((points) => points.slice(1).every((point, index) => validStep(board, obstacles, points[index], point)))
+    .sort((a, b) => pathLength(a) - pathLength(b) || a.length - b.length)[0];
+}
+
+function minimumLength(a, b, bendAngle) {
+  const dx = Math.abs(b.x - a.x), dy = Math.abs(b.y - a.y);
+  return dx + dy - (bendAngle === 45 ? (2 - Math.SQRT2) * Math.min(dx, dy) : 0);
 }
 
 function smooth(points, board, obstacles, bendAngle) {
@@ -170,12 +144,11 @@ function smooth(points, board, obstacles, bendAngle) {
     for (let i = 0; i < route.length - 2 && !changed; i += 1) {
       for (let j = route.length - 1; j > i + 1 && !changed; j -= 1) {
         const old = route.slice(i, j + 1);
-        const candidates = directPaths(route[i], route[j], bendAngle)
-          .filter((candidate) => candidate.slice(1).every((point, index) =>
-            validStep(board, obstacles, candidate[index], point)))
-          .sort((a, b) => pathCost(a) - pathCost(b));
-        if (candidates.length && pathCost(candidates[0]) + .01 < pathCost(old)) {
-          route = simplify([...route.slice(0, i), ...candidates[0], ...route.slice(j + 1)]);
+        const candidate = shortestClearPath(route[i], route[j], board, obstacles, bendAngle);
+        if (!candidate) continue;
+        const difference = pathLength(candidate) - pathLength(old);
+        if (difference < -EPS || Math.abs(difference) <= EPS && candidate.length < old.length) {
+          route = simplify([...route.slice(0, i), ...candidate, ...route.slice(j + 1)]);
           changed = true;
         }
       }
@@ -184,12 +157,16 @@ function smooth(points, board, obstacles, bendAngle) {
   return route;
 }
 
-/** Clearance-aware, compact grid route. Returns bend anchors, or null if no legal path exists. */
+/** Minimize route length on the routing grid, with direct clearance-checked shortcuts. */
 export function findPcbRoute(document, pcb, from, to, source, target,
   { width = pcb.options.traceWidth, layer = pcb.options.copperLayer,
     bendAngle = pcb.options.bendAngle } = {}) {
   const board = pcb.board;
-  const step = Math.max(pcb.options.gridSize, board.width / 240, board.height / 240);
+  const obstacles = obstacleGeometry(document, pcb, from, to, width, source.netId, layer);
+  const direct = shortestClearPath(source, target, board, obstacles, bendAngle);
+  const lowerBound = minimumLength(source, target, bendAngle);
+  if (direct && pathLength(direct) <= lowerBound + EPS) return direct.slice(1, -1);
+  const step = Math.max(Math.min(pcb.options.gridSize, .25), board.width / 240, board.height / 240);
   const xs = axes(board.width, step, source.x, target.x);
   const ys = axes(board.height, step, source.y, target.y);
   const nx = xs.length, ny = ys.length;
@@ -200,53 +177,44 @@ export function findPcbRoute(document, pcb, from, to, source, target,
   const endY = ys.findIndex((value) => Math.abs(value - target.y) < EPS);
   if ([startX, startY, endX, endY].some((value) => value < 0)) return null;
   const start = startY * nx + startX, goal = endY * nx + endX;
-  const obstacles = obstacleGeometry(document, pcb, from, to, width, source.netId, layer);
   const directions = bendAngle === 90
     ? [[1, 0], [0, 1], [-1, 0], [0, -1]]
     : [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
-  const headingCount = directions.length;
-  const startState = start * headingCount + 0;
   const heap = new MinHeap();
-  const best = new Map([[startState, 0]]);
-  const parents = new Map();
-  heap.push({ state: startState, node: start, heading: -1, cost: 0,
-    score: distance(source, target) });
-  let winner = null;
+  const best = new Float64Array(nx * ny).fill(Infinity);
+  const parents = new Int32Array(nx * ny).fill(-1);
+  best[start] = 0;
+  const estimate = (position) => bendAngle === 90 ? minimumLength(position, target, 90) : distance(position, target);
+  heap.push({ node: start, cost: 0, score: estimate(source) });
+  let winner = -1;
   let expanded = 0;
-  while (heap.length && expanded < 160_000) {
+  while (heap.length && expanded < nx * ny) {
     const entry = heap.pop();
-    if (entry.cost > (best.get(entry.state) ?? Infinity) + EPS) continue;
-    if (entry.node === goal) { winner = entry.state; break; }
+    if (entry.cost > best[entry.node] + EPS) continue;
+    if (entry.node === goal) { winner = entry.node; break; }
     expanded += 1;
     const xIndex = entry.node % nx, yIndex = Math.floor(entry.node / nx);
     const a = { x: xs[xIndex], y: ys[yIndex] };
-    for (const [heading, [dx, dy]] of directions.entries()) {
+    for (const [dx, dy] of directions) {
       const xx = xIndex + dx, yy = yIndex + dy;
       if (xx < 0 || yy < 0 || xx >= nx || yy >= ny) continue;
       const b = { x: xs[xx], y: ys[yy] };
-      if (dx && dy && Math.abs(Math.abs(b.x - a.x) - Math.abs(b.y - a.y)) > .002) continue;
+      if (dx && dy && Math.abs(Math.abs(b.x - a.x) - Math.abs(b.y - a.y)) > .001 + EPS) continue;
       if (!validStep(board, obstacles, a, b)) continue;
       const node = yy * nx + xx;
-      const state = node * headingCount + heading;
-      const turn = entry.heading < 0 || entry.heading === heading ? 0 : .65;
-      const overlapPenalty = obstacles.tracks.some((track) => track.sameNet &&
-        segmentDistance(a, b, track.a, track.b) <
-          (track.radius - pcb.options.clearance) * .8) ? 5 * distance(a, b) : 0;
-      const cost = entry.cost + distance(a, b) + turn + overlapPenalty;
-      if (cost >= (best.get(state) ?? Infinity) - EPS) continue;
-      best.set(state, cost);
-      parents.set(state, entry.state);
-      heap.push({ state, node, heading, cost,
-        score: cost + distance(b, target) });
+      const cost = entry.cost + distance(a, b);
+      if (cost >= best[node] - EPS) continue;
+      best[node] = cost;
+      parents[node] = entry.node;
+      heap.push({ node, cost, score: cost + estimate(b) });
     }
   }
-  if (winner === null) return null;
+  if (winner < 0) return direct?.slice(1, -1) ?? null;
   const points = [];
-  for (let state = winner; state !== undefined; state = parents.get(state)) {
-    const node = Math.floor(state / headingCount);
+  for (let node = winner; node >= 0; node = parents[node]) {
     points.push({ x: xs[node % nx], y: ys[Math.floor(node / nx)] });
   }
   points.reverse();
-  return (obstacles.tracks.some((track) => track.sameNet)
-    ? simplify(points) : smooth(points, board, obstacles, bendAngle)).slice(1, -1);
+  const path = smooth(points, board, obstacles, bendAngle);
+  return (direct && pathLength(direct) <= pathLength(path) ? direct : path).slice(1, -1);
 }

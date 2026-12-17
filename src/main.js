@@ -24,7 +24,7 @@ import { getPcbFootprints, getPcbNets, movePcbComponent,
   rotatePcbComponent, assignPcbFootprint } from './pcbLayout.js';
 import { updatePcbFeature, removePcbFeature } from './pcbFeatures.js';
 import { normalizePcbRouting, updatePcbTrace, removePcbTrace,
-  getRemainingPcbAirwires } from './pcbRouting.js';
+  getRemainingPcbAirwires, newPcbTraceConflict } from './pcbRouting.js';
 import { exportKiCadProject } from './cadExport.js';
 import { exportPcbSvg } from './pcbIsolation.js';
 import { createCncWorkspace } from './cncWorkspace.js';
@@ -1202,10 +1202,9 @@ function pcbInspector(holder) {
       holder.append(heading);
       const change = (changes) => {
         try {
-          commit(() => { doc.pcb = normalizePcbRouting(doc,
-            updatePcbFeature(doc, doc.pcb, featureKind, feature.id, changes)); },
-          { resetState: false });
-          status(`${name.textContent} updated`);
+          const next = updatePcbFeature(doc, doc.pcb, featureKind, feature.id, changes);
+          if (commitPcbLayout(next)) status(`${name.textContent} updated`);
+          else inspector();
         } catch (error) { status(error.message, true); inspector(); }
       };
       const actions = document.createElement('div');
@@ -1377,12 +1376,10 @@ function pcbInspector(holder) {
     holder.append(property(labelText, placement[axis], (raw) => {
       const value = Number(raw);
       if (!Number.isFinite(value)) { status('Enter a valid PCB position', true); inspector(); return; }
-      commit(() => {
-        doc.pcb = normalizePcbRouting(doc, { ...doc.pcb,
-          ...movePcbComponent(doc, doc.pcb, part.id,
-            axis === 'x' ? value : placement.x, axis === 'y' ? value : placement.y) });
-      }, { resetState: false });
-      status('Footprint moved');
+      const next = movePcbComponent(doc, doc.pcb, part.id,
+        axis === 'x' ? value : placement.x, axis === 'y' ? value : placement.y);
+      if (commitPcbLayout(next)) status('Footprint moved');
+      else inspector();
     }, 'number', 'mm'));
   }
   const rotation = document.createElement('p');
@@ -1795,6 +1792,15 @@ function commit(change, options) {
   refresh({ resetState: false, ...options });
 }
 
+function commitPcbLayout(change) {
+  const previous = doc.pcb;
+  const next = normalizePcbRouting(doc, { ...previous, ...change });
+  const conflict = newPcbTraceConflict(doc, previous, next);
+  if (conflict) { status(conflict.message, true); return false; }
+  commit(() => { doc.pcb = next; }, { resetState: false });
+  return true;
+}
+
 function restore(snapshot) {
   doc = copy(snapshot);
   selection = null;
@@ -1826,11 +1832,8 @@ function rotateSelected() {
     if (!pcbSelectedId) return;
     const placement = doc.pcb.placements.find((item) => item.componentId === pcbSelectedId);
     if (!placement) return;
-    commit(() => { doc.pcb = normalizePcbRouting(doc, { ...doc.pcb,
-      ...rotatePcbComponent(doc, doc.pcb, pcbSelectedId,
-        (placement.rotation + 90) % 360) }); },
-      { resetState: false });
-    status('PCB footprint rotated');
+    const next = rotatePcbComponent(doc, doc.pcb, pcbSelectedId, (placement.rotation + 90) % 360);
+    if (commitPcbLayout(next)) status('PCB footprint rotated');
     return;
   }
   const part = selectedPart();
@@ -2272,6 +2275,15 @@ function bindEditor(view, container) {
 }
 
 function start() {
+  const startup = previewOnly ? null : window.citadelaStartup;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (startup) {
+    document.body.dataset.startup = 'waiting';
+    startup.onReveal((reduced) => {
+      document.body.dataset.startup = reduced ? 'ready' : 'revealing';
+    });
+    startup.report('workspace');
+  }
   try {
     syncVisualControls();
     if (previewOnly) document.body.classList.add('popout-preview');
@@ -2279,6 +2291,7 @@ function start() {
       palette();
       updateButtons();
     }
+    startup?.report?.('graphics');
     scene = createEditorScene(viewport);
     scene.setWireCrossSectionMm2?.(visualSettings.wireAreaMm2);
     scene.setElectronDensityEnabled?.(visualSettings.electronDensityLayer);
@@ -2289,21 +2302,18 @@ function start() {
     scene.setRealisticComponentsEnabled?.(visualSettings.componentExteriors);
     scene.setMagneticFieldEnabled?.(visualSettings.magneticField);
     if (!previewOnly) {
+      startup?.report?.('tools');
       schematic = createSchematicView($('schematicViewport'));
       pcbView = createPcbView({
         container: $('pcbViewport'),
         getDocument: () => doc,
-        onChange: (nextPcb) => commit(() => {
-          doc.pcb = normalizePcbRouting(doc, { ...doc.pcb, ...nextPcb });
-        }, { resetState: false }),
+        onChange: commitPcbLayout,
         onSelect: (value) => selectPcb(value, true),
       });
       pcb3DView = createPcb3DView($('pcb3dViewport'), {
         getDocument: () => doc,
         onSelect: (value) => selectPcb(value),
-        onChange: (nextPcb) => commit(() => {
-          doc.pcb = normalizePcbRouting(doc, { ...doc.pcb, ...nextPcb });
-        }, { resetState: false }),
+        onChange: commitPcbLayout,
       });
       cnc = createCncWorkspace({ getDocument: () => doc,
         openPreview: () => switchView('cnc'), save: saveGcode });
@@ -2330,6 +2340,7 @@ function start() {
       scene.refreshColors();
       pcb3DView?.update();
     });
+    startup?.report?.('circuit');
     refresh();
     if (!previewOnly) {
       updateInteractionState();
@@ -2369,10 +2380,12 @@ function start() {
       }
     }
     frameId = requestAnimationFrame(frame);
+    startup?.report?.('ready', reducedMotion);
   } catch (error) {
     console.error(error);
     status(error.message, true);
     $('densityStatus').textContent = 'VIEWER UNAVAILABLE';
+    startup?.report?.('degraded', reducedMotion);
   }
 }
 

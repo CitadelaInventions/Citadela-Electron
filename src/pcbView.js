@@ -490,7 +490,10 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     if (JSON.stringify(next) === JSON.stringify(layout())) return;
     drcTraceIds = new Set();
     if (controls.drcReport) controls.drcReport.hidden = true;
-    onChange(next);
+    if (onChange(next) === false) {
+      render(layout());
+      routeHint('Placement blocked by trace clearance.', true);
+    }
   }
 
   function showSidebar(which) {
@@ -879,7 +882,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   });
   listen(controls.check, 'click', () => {
     const report = validatePcbRouting(circuit(), currentPcb || layout());
-    drcTraceIds = new Set(report.issues.map((issue) => issue.traceId).filter(Boolean));
+    drcTraceIds = new Set(report.issues.flatMap((issue) => [issue.traceId, issue.otherTraceId]).filter(Boolean));
     const holder = controls.drcReport;
     if (holder) {
       holder.replaceChildren();

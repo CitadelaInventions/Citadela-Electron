@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const net = require('node:net');
@@ -18,6 +18,7 @@ const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 const { createCncController } = require('./cncController.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
+const { startWindow } = require('./launchWindow.cjs');
 
 if (process.platform === 'win32') app.commandLine.appendSwitch('force_high_performance_gpu');
 
@@ -772,10 +773,8 @@ function installMenu() {
 
 function createWindow() {
   window = new BrowserWindow({
-    width: 1500,
-    height: 950,
-    minWidth: 1080,
-    minHeight: 680,
+    width: 690,
+    height: 415,
     backgroundColor: '#f4f6f8',
     icon: assetPath(process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     show: false,
@@ -789,8 +788,8 @@ function createWindow() {
     },
   });
 
-  window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
-  window.once('ready-to-show', () => window.show());
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  startWindow(window, display, path.join(__dirname, '..', 'dist', 'index.html'));
   window.on('close', (event) => {
     if (!cncController.isSending()) return;
     event.preventDefault();

@@ -1,5 +1,19 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+let reducedMotion;
+let onLaunchReveal;
+ipcRenderer.on('launch:reveal', (_event, reduced) => {
+  reducedMotion = reduced;
+  onLaunchReveal?.(reduced);
+});
+contextBridge.exposeInMainWorld('citadelaStartup', {
+  report: (stage, reduced) => ipcRenderer.send('launch:progress', stage, reduced),
+  onReveal: (callback) => {
+    onLaunchReveal = callback;
+    if (reducedMotion !== undefined) callback(reducedMotion);
+  },
+});
+
 contextBridge.exposeInMainWorld('arduino', {
   compile: (source) => ipcRenderer.invoke('arduino:compile', source),
 });

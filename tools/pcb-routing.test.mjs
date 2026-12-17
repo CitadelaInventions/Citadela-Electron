@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createDefaultCircuit } from '../src/circuitModel.js';
-import { movePcbComponent } from '../src/pcbLayout.js';
+import { getPcbNets, movePcbComponent } from '../src/pcbLayout.js';
 import { addPcbFeature } from '../src/pcbFeatures.js';
 import { exportPcbSvg, getPcbLayerGeometry } from '../src/pcbIsolation.js';
-import { getRemainingPcbAirwires, movePcbTraceVertex, normalizePcbRouting, removePcbTrace,
+import { getRemainingPcbAirwires, movePcbTraceVertex, newPcbTraceConflict, normalizePcbRouting, removePcbTrace,
   routePcbPads, updatePcbOptions, updatePcbTrace, validatePcbRouting } from '../src/pcbRouting.js';
 
 const circuit = createDefaultCircuit();
@@ -109,5 +109,42 @@ assert.equal(validatePcbRouting(obstructed, clearRoute).valid, true);
 assert.throws(() => routePcbPads(obstructed, normalizePcbRouting(obstructed),
   plus, resistorA, { waypoints: [{ x: 17, y: 32.8 }] }),
 /touches a pad/, 'Manual bends cannot cross a pad on another net');
+
+const original = normalizePcbRouting(circuit);
+const [net1, net2] = getPcbNets(circuit, original);
+const via = (number) => ({ viaId: `V${number}` });
+function boardWithVias(points) {
+  const vias = points.map(([x, y, net], index) => ({
+    id: `V${index + 1}`, x, y, netId: net.id, diameter: .6, drill: .3,
+  }));
+  return normalizePcbRouting(circuit, { ...original, vias });
+}
+const shortest = routePcbPads(circuit, boardWithVias([[8, 8, net1], [29, 18, net1]]), via(1), via(2));
+const points = shortest.traces[0].points;
+const length = points.slice(1).reduce((sum, p, index) =>
+  sum + Math.hypot(p.x - points[index].x, p.y - points[index].y), 0);
+assert.ok(Math.abs(length - (11 + 10 * Math.SQRT2)) < .001, '45° routing minimizes trace length');
+
+let parallel = boardWithVias([[7, 9, net1], [33, 9, net1], [7, 10.1, net2], [33, 10.1, net2]]);
+parallel = routePcbPads(circuit, parallel, via(1), via(2));
+parallel = routePcbPads(circuit, parallel, via(3), via(4), { width: .8 });
+assert.equal(validatePcbRouting(circuit, parallel).valid, true);
+assert.throws(() => updatePcbTrace(circuit, parallel, 'T1', { width: 1 }),
+  /Traces T1 and T2 cross or violate clearance/, 'Widening the earlier trace must check both trace IDs');
+const movedVia = normalizePcbRouting(circuit, { ...parallel,
+  vias: parallel.vias.map((entry) => entry.id === 'V1' ? { ...entry, y: 12 } : entry) });
+assert.equal(newPcbTraceConflict(circuit, parallel, movedVia)?.traceId, 'T2',
+  'Moving a connected via cannot introduce a trace crossing');
+
+let sameNet = boardWithVias([[9, 14, net1], [34, 14, net1], [23, 8, net1], [23, 24, net1], [9, 24, net1]]);
+sameNet = routePcbPads(circuit, sameNet, via(1), via(2));
+assert.throws(() => routePcbPads(circuit, sameNet, via(3), via(4),
+  { waypoints: [{ x: 23, y: 14 }] }), /Traces T1 and T2 cross or violate clearance/,
+  'A same-net crossing away from a shared landing is blocked');
+const detour = routePcbPads(circuit, sameNet, via(3), via(4));
+assert.ok(detour.traces[1].points.length > 2, 'The automatic router detours around an existing trace');
+assert.equal(validatePcbRouting(circuit, detour).valid, true);
+const branch = routePcbPads(circuit, sameNet, via(1), via(5));
+assert.equal(validatePcbRouting(circuit, branch).valid, true, 'Branches can meet at a shared via');
 
 console.log('PCB routing passed: net checks, bend options, widths, layers, movement, undo-safe JSON.');

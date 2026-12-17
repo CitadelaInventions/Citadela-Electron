@@ -28,6 +28,16 @@ try {
   });
 
   assert.equal(await app.evaluate(({ app: electronApp }) => electronApp.getVersion()), version);
+  await page.waitForFunction(() => ['ready', 'revealing'].includes(document.body?.dataset.startup));
+  assert.equal(await app.evaluate(({ app: electronApp, BrowserWindow, nativeImage }) => {
+    const root = electronApp.getAppPath() + '/assets/';
+    const sizes = ['launch-background.png', 'launch-logo.png'].map((name) =>
+      nativeImage.createFromPath(root + name).getSize());
+    const [main] = BrowserWindow.getAllWindows();
+    return sizes.every(({ width, height }) => width > 0 && height > 0) &&
+      main.isVisible() && main.contentView.children.every((view) =>
+        !view.webContents?.getURL()?.endsWith('launch.html'));
+  }), true, 'Startup should load both packaged artwork files and release the launch view');
   assert.equal(await page.title(), 'Citadela Electron · Circuit Workspace');
   await page.waitForFunction(() => {
     const wires = document.querySelector('#electronFlowReadout')?.dataset;

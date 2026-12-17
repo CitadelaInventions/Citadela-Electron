@@ -115,6 +115,8 @@ In **CNC → Simulation**, load or preview the G-code, then connect a controller
 
 **Options → Sender Options** switches between USB serial and network TCP/Telnet, sets the status interval, and enables single-step send/response or a manual pause after each block. When idle polling is off, **Refresh status** requests an update. Live jobs continue polling. For supported grblHAL boards, set the Wi-Fi network over USB, restart the controller, and enter its hostname or IP and TCP port. The optional web pendant serves read-only status at the chosen port and can share its link on the local network. [grblHAL networking](https://github.com/grblHAL/ESP32/blob/master/main/wifi.c).
 
+**Route trace** finds a shortest clear path within the configured 45° or 90° routing mode and search grid. Trace edits preserve clearance from other traces on the same copper layer. Routes on the same net can meet at a shared pad or via.
+
 **PCB → CNC Manufacturing → Open in CNC Designer** imports the selected side's isolation geometry, copper reference, outline and drill groups. The outline and drill groups start excluded from the toolpath. Include them when setting up the matching profile or drill job.
 
 Use **CNC Designer → Preview PCB isolation** to generate just the imported isolation using the bit, feeds, and clearance from **PCB → CNC Manufacturing**. The cut width uses the actual pocket depth for tapered bits. If the standard Designer preview cannot fit the stock tool inside a pocket, it names the blocked object and estimates the widest region when possible.
