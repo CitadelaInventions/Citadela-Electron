@@ -1,7 +1,7 @@
 export const EPS = 1e-5;
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const terminalKey = (ref) => ref?.viaId ? `via\u0000${ref.viaId}` :
-  `${ref?.componentId ?? ''}\u0000${ref?.pinId ?? ''}`;
+  ref?.junctionId ? `junction\u0000${ref.junctionId}` : `${ref?.componentId ?? ''}\u0000${ref?.pinId ?? ''}`;
 
 export function pointSegmentDistance(p, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y;
@@ -32,10 +32,14 @@ export function segmentDistance(a, b, c, d) {
 
 export function insideBoard(board, p) {
   if (p.x < -EPS || p.y < -EPS || p.x > board.width + EPS || p.y > board.height + EPS) return false;
-  if (board.shape !== 'polygon') return true;
+  return (board.shape !== 'polygon' || insideRing(board.points, p)) &&
+    !(board.cutouts ?? []).some((ring) => insideRing(ring, p));
+}
+
+function insideRing(points, p) {
   let inside = false;
-  for (let i = 0, j = board.points.length - 1; i < board.points.length; j = i++) {
-    const a = board.points[j], b = board.points[i];
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const a = points[j], b = points[i];
     if (pointSegmentDistance(p, a, b) < EPS) return true;
     if ((a.y > p.y) !== (b.y > p.y) &&
         p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
@@ -43,11 +47,12 @@ export function insideBoard(board, p) {
   return inside;
 }
 
-export function landingPoints(footprints, vias) {
+export function landingPoints(footprints, vias, junctions = []) {
   return new Map([
     ...footprints.flatMap(({ componentId, pads }) => pads.map((pad) =>
       [terminalKey({ componentId, pinId: pad.pinId }), { ...pad, radius: pad.diameter / 2 }])),
     ...vias.map((via) => [terminalKey({ viaId: via.id }), { ...via, radius: via.diameter / 2 }]),
+    ...junctions.map(({ id, x, y }) => [terminalKey({ junctionId: id }), { x, y, radius: 0 }]),
   ]);
 }
 

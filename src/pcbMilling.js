@@ -52,6 +52,9 @@ function inset(paths, millimetres) {
 export function planPcbMilling(document, input) {
   const settings = validate(input);
   const board = normalizePcbRouting(document);
+  if (board.native?.incomplete || board.native?.fixedZones) {
+    throw new Error('Review or refill the PCB in the source CAD and use its Gerber export for milling this copper.');
+  }
   if (settings.depth >= board.options.boardThickness) throw new Error('Isolation cut depth must be less than the PCB thickness.');
   const layer = board.options.copperLayer;
   const back = layer === 'B.Cu';

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
 import { checkCncSender, checkPcbTransfer } from './cnc-sender-ui.mjs';
+import { kicadFixture } from './pcb-native-edit.test.mjs';
 
 export async function checkCncDesigner(app, page, profile) {
   await page.getByRole('button', { name: 'Options', exact: true }).click();
@@ -132,6 +133,64 @@ export async function checkExternalPcbImport(page) {
   await page.emulateMedia({ reducedMotion: null });
 }
 
+export async function checkEditablePcbAndTutorials(app, page, profile) {
+  await page.getByRole('tab', { name: 'Schematic', exact: true }).click();
+  const pin = page.locator('.schematic-pin-hit[data-component-id="R1"][data-pin="a"]');
+  if (await pin.count()) {
+    await pin.hover({ force: true });
+    await page.getByRole('tooltip', { name: 'Terminal A (A)' }).waitFor();
+  }
+  await page.getByRole('button', { name: 'Tutorials', exact: true }).click();
+  const tutorials = page.getByRole('dialog', { name: 'Tutorials' });
+  await tutorials.getByLabel('Find a component').fill('N-channel');
+  await tutorials.getByRole('button', { name: 'N-channel MOSFET' }).click();
+  const graph = tutorials.locator('#tutorialGraphPath');
+  await graph.waitFor({ state: 'attached' });
+  assert.match(await graph.getAttribute('d'), /^M/);
+  await tutorials.getByRole('slider', { name: 'Gate drive' }).fill('5');
+  await page.waitForFunction(() => document.getElementById('tutorialReadings').textContent.includes('Channel enabled'));
+  await tutorials.getByText('Pin names').click();
+  await tutorials.getByText('Gate (G)', { exact: true }).waitFor();
+  await tutorials.getByRole('button', { name: 'Close tutorials' }).click();
+
+  await page.getByRole('tab', { name: 'PCB', exact: true }).click();
+  await page.locator('#pcbImport').click();
+  const dialog = page.getByRole('dialog', { name: 'Open editable PCB' });
+  await dialog.getByLabel('PCB files').setInputFiles({
+    name: 'test.kicad_pcb', mimeType: 'text/plain', buffer: Buffer.from(kicadFixture),
+  });
+  await dialog.locator('.cam-preview-copper').waitFor();
+  await dialog.getByRole('button', { name: 'Open in PCB editor' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const pcb = page.locator('#pcbViewport');
+  assert.equal(await pcb.locator('.pcb-footprint').count(), 2);
+  assert.equal(await pcb.locator('.pcb-trace-group').count(), 3);
+  await page.getByRole('tab', { name: 'Properties', exact: true }).click();
+  await pcb.locator('.pcb-footprint[data-component-id="PCB-1"] .pcb-pad').click();
+  const inspector = page.locator('#inspector');
+  assert.match(await inspector.textContent(), /U1 · 1 pads/);
+  await inspector.getByLabel('X (mm)', { exact: true }).fill('8');
+  await inspector.getByLabel('X (mm)', { exact: true }).press('Tab');
+  await page.waitForFunction(() => document.querySelector('#pcbViewport [data-trace-id="T1"] .pcb-trace').getAttribute('points').startsWith('8,6'));
+  await page.locator('#pcbViewport [data-trace-id="T1"] .pcb-trace-hit').click({ force: true });
+  await inspector.getByLabel('Width (mm)', { exact: true }).fill('.31');
+  await inspector.getByLabel('Width (mm)', { exact: true }).press('Tab');
+  await page.waitForFunction(() => document.querySelector('#pcbViewport [data-trace-id="T1"] .pcb-trace').getAttribute('stroke-width') === '0.31');
+  const file = path.join(profile, 'imported-board.json');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, file);
+  await page.locator('#saveCircuit').click();
+  await page.waitForFunction(() => document.getElementById('statusText').textContent.includes('imported-board.json'));
+  const saved = readFileSync(file);
+  await page.locator('#loadFile').setInputFiles({ name: 'imported-board.json', mimeType: 'application/json', buffer: saved });
+  assert.equal(await pcb.locator('.pcb-footprint').count(), 2);
+  await page.getByRole('tab', { name: 'CNC Manufacturing' }).click();
+  page.once('dialog', (confirmation) => confirmation.accept());
+  await page.getByRole('button', { name: 'Open in CNC Designer' }).click();
+  await page.waitForFunction(() => document.querySelector('.stage').dataset.view === 'designer');
+  await page.getByRole('button', { name: 'Preview PCB isolation', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.stage').dataset.view === 'cnc');
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-designer-check-'));
   let app;
@@ -147,6 +206,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     await checkCncSender(page);
     await checkPcbTransfer(page);
     await checkExternalPcbImport(page);
+    await checkEditablePcbAndTutorials(app, page, profile);
     assert.deepEqual(errors, []);
     console.log('CNC design, artwork export, visualizer colors and digital readout passed.');
   } finally {

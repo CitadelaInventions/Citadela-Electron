@@ -9,6 +9,7 @@ export function createPcbCncDesign(document, { mirrorBack, depth }) {
   const back = layer === 'B.Cu';
   const prefix = back ? 'PCB back' : 'PCB front';
   const thickness = options.boardThickness;
+  const referenceOnly = Boolean(pcb.native?.incomplete || pcb.native?.fixedZones);
   const footprints = getPcbFootprints(document, pcb);
   const geometry = getPcbLayerGeometry(pcb, footprints, layer);
   const normalized = ({ x, y }) => ({
@@ -26,22 +27,32 @@ export function createPcbCncDesign(document, { mirrorBack, depth }) {
     };
   }
   const items = [];
-  if (geometry.isolation.length) items.push(item(`${prefix} isolation`, 'pocket', allRings(geometry.isolation), depth, true,
-    { pcbRole: 'isolation', pcbThickness: thickness }));
-  if (geometry.copper.length) items.push(item(`${prefix} copper reference`, 'path', allRings(geometry.copper), depth, false));
-  items.push(item('PCB outline', 'outside', [board.points], thickness, false));
+  if (geometry.isolation.length) items.push(item(`${prefix} isolation`, 'pocket', allRings(geometry.isolation), depth, !referenceOnly,
+    { pcbRole: 'isolation', pcbThickness: thickness, referenceOnly }));
+  if (geometry.copper.length) items.push(item(`${prefix} copper reference`, 'path', allRings(geometry.copper), depth, false, { referenceOnly: true }));
+  items.push(item('PCB outline', 'outside', [board.points, ...(pcb.native?.cutouts || [])], thickness, false,
+    { referenceOnly: Boolean(pcb.native?.incomplete) }));
   const holes = new Map();
-  for (const hole of [...footprints.flatMap(({ pads }) => pads), ...pcb.vias, ...pcb.holes]) {
+  const slots = new Map();
+  const pads = footprints.flatMap(({ pads }) => pads.flatMap((pad) => pad.layers ? pad.drillGeometry || [] : pad));
+  for (const hole of [...pads, ...pcb.vias, ...pcb.holes]) {
     const diameter = Number((hole.drill ?? hole.diameter ?? .8).toFixed(3));
     if (diameter < .05 || hole.x < 0 || hole.y < 0 || hole.x > board.width || hole.y > board.height) continue;
-    if (!holes.has(diameter)) holes.set(diameter, []);
-    const positions = holes.get(diameter);
+    const slot = hole.path?.length > 1;
+    const group = slot ? slots : holes;
+    if (!group.has(diameter)) group.set(diameter, []);
+    const positions = group.get(diameter);
     if (!positions.some((path) => Math.hypot(path[0].x - hole.x, path[0].y - hole.y) < .001)) {
-      positions.push([{ x: hole.x, y: hole.y }]);
+      positions.push(slot ? hole.path : [{ x: hole.x, y: hole.y }]);
     }
   }
   for (const [diameter, points] of holes) {
     items.push(item(`PCB drills · ${diameter} mm`, 'drill', points, thickness, false, { requiredDiameter: diameter }));
   }
-  return { items, stock: { width: board.width, height: board.height, thickness } };
+  for (const [diameter, paths] of slots) {
+    items.push(item(`PCB slots · ${diameter} mm`, 'path', paths, thickness, false,
+      { requiredDiameter: diameter, openGeometry: true }));
+  }
+  return { items, stock: { width: board.width, height: board.height, thickness },
+    notice: referenceOnly ? 'PCB imported. Copper isolation is for reference until the source geometry and fills are verified.' : undefined };
 }

@@ -1,4 +1,5 @@
 import { getComponentDefinition } from './componentCatalog.js';
+import { terminalName } from './terminalNames.js';
 import { getOrthogonalPreviewPolyline, getWireWorldPolyline } from './editorScene.js';
 import { UNO_BOARD } from './arduinoUno.js';
 import { boardExtentForDocument, editableBoundsForExtent,
@@ -473,6 +474,7 @@ export function createSchematicView(container) {
       hit.dataset.hitKind = 'pin';
       hit.dataset.componentId = component.id;
       hit.dataset.pin = pin.id;
+      hit.setAttribute('aria-label', terminalName(component.type, pin.id));
       pinElements.set(key, { marker, hit });
     }
     const label = text(outer, componentLabel(component, definition), 0, uno ? bodyHeight / 2 + .31 : .94,

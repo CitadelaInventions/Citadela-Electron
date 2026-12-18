@@ -22,6 +22,29 @@ const rotatePoint = (x, y, angle) => {
 };
 const componentKey = (componentId, pinId) => `${componentId}:${pinId}`;
 
+export function validateNativePcbData(input) {
+  const native = input?.native;
+  if (!native) return;
+  const validPoint = (p) => Boolean(p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) <= 1000 && Math.abs(p.y) <= 1000);
+  const validPath = (path) => Array.isArray(path) && path.length <= 8000 && path.every(validPoint);
+  const validRings = (rings) => Array.isArray(rings) && rings.every(validPath);
+  const validLayers = (values) => Array.isArray(values) && values.every((layer) => ['F.Cu', 'B.Cu'].includes(layer));
+  const validPads = (pads) => Array.isArray(pads) && pads.length <= 4000 && pads.every((pad) =>
+    validPoint(pad) && typeof pad.pinId === 'string' && validLayers(pad.layers) && validRings(pad.rings) &&
+    (!pad.drill || validPoint(pad.drill) && Number.isFinite(pad.drill.diameter) &&
+      (!pad.drill.path || validPath(pad.drill.path))));
+  if (!Array.isArray(native.parts) || native.parts.length > 3000 || !native.parts.every((part) =>
+      part && /^PCB-\d+$/.test(part.id) && typeof part.ref === 'string' && typeof part.name === 'string' &&
+      Number.isFinite(part.width) && Number.isFinite(part.height) && validPads(part.pads)) ||
+    !Array.isArray(native.nets) || !native.nets.every((net) => net && /^N\d+$/.test(net.id) && typeof net.name === 'string') ||
+    !Array.isArray(native.copper) || !native.copper.every((group) => group && validLayers([group.layer]) && validRings(group.rings)) ||
+    !validRings(native.cutouts) || !Array.isArray(native.warnings) || !native.warnings.every((warning) => typeof warning === 'string') ||
+    !Array.isArray(input.placements) || !input.placements.every(validPoint) ||
+    !Array.isArray(input.junctions) || !input.junctions.every(validPoint)) {
+    throw new Error('Invalid editable PCB data in the saved project.');
+  }
+}
+
 function footprintSize(component) {
   const model = getComponentDefinition(component.type)?.electricalModel ?? component.type;
   if (component.type === 'arduino_uno') return { width: UNO_BOARD.widthMm, height: UNO_BOARD.heightMm };
@@ -111,13 +134,19 @@ function validPolygon(points) {
 
 function boardFrom(input, fallback) {
   const raw = input?.board;
+  if (input?.native && raw?.shape === 'polygon' && Array.isArray(raw.points) && raw.points.length >= 3 &&
+      raw.points.length <= 8000 && raw.points.every(({ x, y }) =>
+        Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x <= MAX_SIZE && y <= MAX_SIZE)) {
+    return { shape: 'polygon', points: raw.points, width: Math.max(...raw.points.map((p) => p.x)),
+      height: Math.max(...raw.points.map((p) => p.y)) };
+  }
   if (raw?.shape === 'polygon' && validPolygon(raw.points)) {
     const points = raw.points.map((point) => ({ x: round(point.x), y: round(point.y) }));
     return { shape: 'polygon', width: Math.max(...points.map((point) => point.x)),
       height: Math.max(...points.map((point) => point.y)), points };
   }
-  const width = clamp(number(raw?.width, fallback.width), MIN_SIZE, MAX_SIZE);
-  const height = clamp(number(raw?.height, fallback.height), MIN_SIZE, MAX_SIZE);
+  const width = clamp(number(raw?.width, fallback.width), input?.native ? .1 : MIN_SIZE, MAX_SIZE);
+  const height = clamp(number(raw?.height, fallback.height), input?.native ? .1 : MIN_SIZE, MAX_SIZE);
   return { shape: 'rectangle', width: round(width), height: round(height),
     points: rectPoints(round(width), round(height)) };
 }
@@ -326,15 +355,46 @@ export function normalizePcbLayout(document, input = document?.pcb) {
     }, component);
     placements.push({ ...normalized, component });
   }
-  return { board, placements: placements.map(({ component, ...placement }) => placement) };
+  const entries = placements.map(({ component, ...placement }) => placement);
+  const native = input?.native;
+  if (native?.cutouts.length) board.cutouts = native.cutouts;
+  for (const part of native?.parts ?? []) {
+    const saved = existing.get(part.id);
+    if (!saved) continue;
+    entries.push({ componentId: part.id, x: number(saved.x, 0), y: number(saved.y, 0),
+      rotation: ((number(saved.rotation, 0) % 360) + 360) % 360, footprintId: null });
+  }
+  return { board, placements: entries, ...(native && { native }) };
 }
 
 /** Physical pad locations are planning geometry, not verified library footprints. */
 export function getPcbFootprints(document, pcb = document?.pcb) {
   const layout = normalizePcbLayout(document, pcb);
   const byId = new Map((document?.components ?? []).map((component) => [component.id, component]));
+  const native = new Map((layout.native?.parts ?? []).map((part) => [part.id, part]));
   return layout.placements.map((placement) => {
     const component = byId.get(placement.componentId);
+    const imported = native.get(placement.componentId);
+    if (!component && imported) {
+      const { x, y, rotation } = placement;
+      const world = (point) => {
+        const moved = rotatePoint(point.x, point.y, rotation);
+        return { x: x + moved.x, y: y + moved.y };
+      };
+      const pads = imported.pads.map((pad) => {
+        const center = world(pad);
+        let radius = .15;
+        for (const path of pad.rings) for (const vertex of path) radius = Math.max(radius, Math.hypot(vertex.x - pad.x, vertex.y - pad.y));
+        const drill = pad.drill && { ...world(pad.drill), diameter: pad.drill.diameter,
+          ...(pad.drill.path && { path: pad.drill.path.map(world) }) };
+        return { ...center, localX: pad.x, localY: pad.y, pinId: pad.pinId, number: pad.number, label: pad.number,
+          diameter: radius * 2, drill: drill?.diameter || 0, drillGeometry: drill,
+          localDrill: pad.drill, localRings: pad.rings, rings: pad.rings.map((ring) => ring.map(world)),
+          layers: pad.layers, netId: pad.netId };
+      });
+      return { ...placement, ...{ width: imported.width, height: imported.height, pads }, label: imported.name,
+        reference: imported.ref, footprintSource: 'imported', imported: true, provisional: false };
+    }
     const definition = getComponentDefinition(component.type);
     const { width, height } = footprintSize(component);
     const suggested = FOOTPRINT_IDS[component.type] ?? null;
@@ -361,9 +421,14 @@ export function getPcbFootprints(document, pcb = document?.pcb) {
 function updatePlacement(document, pcb, componentId, mutate) {
   const layout = normalizePcbLayout(document, pcb);
   const component = document?.components?.find((part) => part.id === componentId && isBoardPart(part));
-  if (!component) return layout;
-  return normalizePcbLayout(document, { ...layout, placements: layout.placements.map((placement) =>
-    placement.componentId === componentId ? mutate(placement) : placement) });
+  const native = layout.native?.parts.find((part) => part.id === componentId);
+  if (!component && !native) return layout;
+  return normalizePcbLayout(document, { ...layout, placements: layout.placements.map((placement) => {
+    if (placement.componentId !== componentId) return placement;
+    const next = mutate(placement);
+    if (!native) return next;
+    return { ...next, x: clamp(next.x, 0, layout.board.width), y: clamp(next.y, 0, layout.board.height) };
+  }) });
 }
 
 export function movePcbComponent(document, pcb, componentId, x, y) {
@@ -413,6 +478,8 @@ export function fitPcbBoardToContents(document, pcb) {
   for (const trace of pcb.traces ?? []) for (const point of trace.points) include(point, trace.width / 2);
   for (const via of pcb.vias ?? []) include(via, via.diameter / 2);
   for (const hole of pcb.holes ?? []) include(hole, hole.diameter / 2 + (hole.plated ? .6 : 0));
+  for (const group of pcb.native?.copper ?? []) for (const ring of group.rings) for (const point of ring) include(point);
+  for (const contour of pcb.native?.cutouts ?? []) for (const point of contour) include(point);
   for (const text of pcb.texts ?? []) {
     bodyCorners(text.x, text.y, Math.min(42, Math.max(text.size, text.text.length * text.size * .62)),
       text.size * 1.5, text.rotation).forEach((corner) => include(corner));
@@ -426,8 +493,14 @@ export function fitPcbBoardToContents(document, pcb) {
     y: Math.round((point.y - top) * 1000) / 1000 });
   return {
     ...pcb, board: { shape: 'rectangle', width, height },
+    ...(pcb.native && {
+      native: { ...pcb.native, copper: pcb.native.copper.map((group) => ({ ...group, rings: group.rings.map((ring) => ring.map(shift)) })),
+        cutouts: pcb.native.cutouts.map((ring) => ring.map(shift)) },
+      junctions: pcb.junctions.map(shift),
+    }),
     placements: pcb.placements.map(shift),
-    vias: pcb.vias.map(shift), holes: pcb.holes.map(shift), texts: pcb.texts.map(shift),
+    vias: pcb.vias.map(shift), holes: pcb.holes.map((hole) => ({ ...shift(hole), ...(hole.path && { path: hole.path.map(shift) }) })),
+    texts: pcb.texts.map(shift),
     traces: pcb.traces.map((trace) => ({ ...trace, waypoints: trace.waypoints.map(shift), points: trace.points.map(shift) })),
   };
 }
@@ -501,9 +574,10 @@ export function getPcbNets(document, pcb = document?.pcb) {
     if (!groups.has(root)) groups.set(root, []);
     groups.get(root).push(key);
   }
-  const padByKey = new Map(getPcbFootprints(document, pcb).flatMap((footprint) =>
+  const footprints = getPcbFootprints(document, pcb);
+  const padByKey = new Map(footprints.flatMap((footprint) =>
     footprint.pads.map((pad) => [componentKey(footprint.componentId, pad.pinId), pad])));
-  return [...groups.values()].map((keys) => {
+  const schematic = [...groups.values()].map((keys) => {
     keys.sort();
     const id = keys[0];
     const isGround = keys.some((key) => groundKeys.includes(key));
@@ -514,7 +588,16 @@ export function getPcbNets(document, pcb = document?.pcb) {
       return { ...ref, x: pad?.x ?? null, y: pad?.y ?? null };
     });
     return { id, name, terminals };
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  });
+  const imported = new Map((pcb?.native?.nets ?? []).map(({ id, name }) => [id, { id, name, terminals: [] }]));
+  if (imported.size) {
+    for (const footprint of footprints) {
+      for (const { netId, pinId, x, y, layers } of footprint.pads) {
+        if (layers?.length) imported.get(netId)?.terminals.push({ componentId: footprint.componentId, pinId, x, y, layers });
+      }
+    }
+  }
+  return [...schematic, ...imported.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Straight connection guides. They are not copper tracks or routed traces. */
@@ -554,7 +637,7 @@ export function validatePcbLayout(document, pcb = document?.pcb) {
       issues.push({ code: 'outside-board', componentId: footprint.componentId,
         message: `${footprint.componentId} extends beyond the board outline.` });
     }
-    if (!footprint.footprintId) {
+    if (!footprint.footprintId && !footprint.imported) {
       issues.push({ code: 'unmapped-footprint', componentId: footprint.componentId,
         message: `${footprint.componentId} needs a physical footprint assignment before fabrication.` });
     }

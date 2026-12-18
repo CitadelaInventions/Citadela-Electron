@@ -8,6 +8,14 @@ body {
   min-height: 100vh;
   margin: 0;
   overflow: hidden;
+  isolation: isolate;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
   background: #d7e8e9 url("../assets/launch-background.png") center / cover no-repeat;
 }
 
@@ -51,8 +59,9 @@ footer { width: min(100%, 410px); }
 progress { display: block; width: 100%; height: 6px; appearance: none; border: 0; border-radius: 6px; overflow: hidden; background: #fff9; }
 progress::-webkit-progress-bar { background: #fff9; }
 progress::-webkit-progress-value { background: #327682; border-radius: 6px; transition: width 180ms ease-out; }
-html[data-finishing] main { opacity: 0; transition: opacity 150ms ease-in; }
+html[data-finishing] body { animation: launch-fade 260ms ease-in-out both; }
+@keyframes launch-fade { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  html[data-intro] main { animation: none; }
-  progress::-webkit-progress-value, html[data-finishing] main { transition: none; }
+  html[data-intro] main, html[data-finishing] body { animation: none; }
+  progress::-webkit-progress-value { transition: none; }
 }

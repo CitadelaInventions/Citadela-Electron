@@ -49,7 +49,9 @@ def run_tests(npm, node, suite):
         run_step("CNC live sender protocol tests", [node, "tools/cnc-job.test.cjs"])
         run_step("CNC designer and artwork tests", [node, "tools/cnc-design.test.mjs"])
         run_step("Gerber and native PCB import tests", [node, "tools/pcb-cam-import.test.mjs"])
+        run_step("Editable native PCB and CNC transfer tests", [node, "tools/pcb-native-edit.test.mjs"])
         run_step("PCB package and lead alignment tests", [node, "tools/pcb-component-model.test.mjs"])
+        run_step("Component tutorials and terminal labels", [node, "tools/tutorials.test.mjs"])
         run_step("electromagnetism tests", [npm, "run", "test:field"])
     elif suite in ("packaged", "ai"):
         script = "packaged-ai-smoke.mjs" if suite == "ai" else "packaged-smoke.mjs"

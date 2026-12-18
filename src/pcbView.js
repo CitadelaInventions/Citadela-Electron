@@ -3,7 +3,7 @@ import {
   resizePcbBoard, rotatePcbComponent, setPcbPolygon,
 } from './pcbLayout.js';
 import { addPcbFeature, updatePcbFeature } from './pcbFeatures.js';
-import { getRemainingPcbAirwires, movePcbTraceVertex, normalizePcbRouting,
+import { getRemainingPcbAirwires, insertPcbTraceBend, movePcbTraceVertex, normalizePcbRouting,
   routePcbPads, updatePcbOptions, validatePcbRouting } from './pcbRouting.js';
 import { getPcbLayerGeometry, pcbPolygonPath } from './pcbIsolation.js';
 
@@ -282,14 +282,15 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       });
       hit.dataset.hitKind = 'trace';
       hit.dataset.traceId = trace.id;
-      svgNode(group, 'title', {}, `${trace.id} · ${trace.layer} · ${trace.width} mm`);
-      if (active) trace.points.slice(1, -1).forEach((point, index) => {
+      svgNode(group, 'title', {}, `${trace.id} · ${trace.layer} · ${trace.width} mm${trace.freeAngle ? ' · Double-click to add a bend' : ''}`);
+      if (active) trace.points.forEach((point, index) => {
+        if (index === 0 && !trace.from.junctionId || index === trace.points.length - 1 && !trace.to.junctionId) return;
         const handle = svgNode(group, 'circle', {
           class: 'pcb-trace-vertex', cx: point.x, cy: point.y, r: 1.05,
         });
         handle.dataset.hitKind = 'trace-vertex';
         handle.dataset.traceId = trace.id;
-        handle.dataset.pointIndex = String(index + 1);
+        handle.dataset.pointIndex = String(index);
       });
     }
   }
@@ -386,8 +387,8 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   function renderFootprints(footprints) {
     footprintsLayer.replaceChildren();
     for (const [index, footprint] of footprints.entries()) {
-      const width = Math.max(2, finite(footprint.width, 6));
-      const height = Math.max(2, finite(footprint.height, 4));
+      const width = Math.max(footprint.imported ? .6 : 2, finite(footprint.width, 6));
+      const height = Math.max(footprint.imported ? .6 : 2, finite(footprint.height, 4));
       const rotation = finite(footprint.rotation, 0);
       const group = svgNode(footprintsLayer, 'g', {
         class: `pcb-footprint${selected?.kind === 'component' && selected.componentId === footprint.componentId ? ' is-selected' : ''}${footprint.footprintSource === 'unmapped' ? ' is-unmapped' : ''}`,
@@ -396,7 +397,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       group.dataset.componentId = footprint.componentId;
       group.dataset.hitKind = 'component';
       const title = footprint.label || footprint.type || 'Component';
-      svgNode(group, 'title', {}, `${title} · ${footprint.footprintId || 'No footprint assigned'}`);
+      svgNode(group, 'title', {}, footprint.imported ? `${footprint.reference} · ${title}` : `${title} · ${footprint.footprintId || 'No footprint assigned'}`);
       svgNode(group, 'rect', {
         class: 'pcb-footprint-body', x: -width / 2, y: -height / 2,
         width, height, rx: Math.min(1.3, height / 5),
@@ -405,19 +406,25 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
         const x = finite(pad.localX, finite(pad.x, footprint.x) - footprint.x);
         const y = finite(pad.localY, finite(pad.y, footprint.y) - footprint.y);
         const radius = (pad.diameter ?? 2.2) / 2;
-        const padHit = svgNode(group, 'circle', {
+        const padHit = pad.localRings?.length ? svgNode(group, 'path', {
+          class: 'pcb-pad', 'fill-rule': 'evenodd',
+          d: pad.localRings.map((ring) => `M${ring.map(({ x, y }) => `${x} ${y}`).join('L')}Z`).join(''),
+        }) : svgNode(group, 'circle', {
           class: 'pcb-pad', cx: x, cy: y, r: radius,
         });
         padHit.dataset.hitKind = 'pad';
         padHit.dataset.componentId = footprint.componentId;
         padHit.dataset.pinId = pad.pinId;
         svgNode(padHit, 'title', {}, `${footprint.componentId}:${pad.label} · pad ${pad.number}`);
-        svgNode(group, 'circle', { class: 'pcb-pad-hole', cx: x, cy: y,
+        if (pad.localDrill?.path) {
+          svgNode(group, 'polyline', { class: 'pcb-pad-hole', points: pad.localDrill.path.map(({ x, y }) => `${x},${y}`).join(' '),
+            stroke: '#283b3c', 'stroke-width': pad.drill, 'stroke-linecap': 'round' });
+        } else if (pad.drill !== 0) svgNode(group, 'circle', { class: 'pcb-pad-hole', cx: pad.localDrill?.x ?? x, cy: pad.localDrill?.y ?? y,
           r: (pad.drill ?? .8) / 2 });
       }
       const originalId = String(footprint.componentId || '');
-      const reference = /^[A-Za-z]{1,5}\d{1,4}$/.test(originalId)
-        ? originalId : `${String(title).charAt(0).toUpperCase() || 'U'}${index + 1}`;
+      const reference = footprint.reference || (/^[A-Za-z]{1,5}\d{1,4}$/.test(originalId)
+        ? originalId : `${String(title).charAt(0).toUpperCase() || 'U'}${index + 1}`);
       svgNode(group, 'text', { class: 'pcb-footprint-label', x: 0, y: 0 }, reference);
     }
     if (!footprints.length) {
@@ -429,7 +436,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   }
 
   function render(pcb) {
-    currentPcb = normalizePcbRouting(circuit(), { ...(currentPcb || {}), ...pcb });
+    currentPcb = normalizePcbRouting(circuit(), pcb);
     pcb = currentPcb;
     const documentValue = circuit();
     const footprints = getPcbFootprints(documentValue, pcb);
@@ -439,6 +446,15 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     renderBoard(pcb.board);
     renderGrid();
     isolationLayer.replaceChildren();
+    for (const cutout of pcb.native?.cutouts ?? []) {
+      svgNode(isolationLayer, 'polygon', { points: cutout.map(({ x, y }) => `${x},${y}`).join(' '),
+        class: 'pcb-native-cutout', 'pointer-events': 'none' });
+    }
+    for (const { layer, rings } of pcb.native?.copper ?? []) {
+      if (layer !== pcb.options.copperLayer) continue;
+      const d = rings.map((path) => `M${path.map(({ x, y }) => `${x} ${y}`).join('L')}Z`).join('');
+      svgNode(isolationLayer, 'path', { class: 'pcb-native-copper', d, 'fill-rule': 'evenodd', 'pointer-events': 'none' });
+    }
     if (showIsolation) {
       const { isolation } = getPcbLayerGeometry(pcb, footprints, pcb.options.copperLayer);
       const d = pcbPolygonPath(isolation);
@@ -663,7 +679,8 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
         draft: currentPcb, moved: false };
       return;
     }
-    if (hit === 'pad' || hit === 'feature' && target.dataset.featureKind === 'via' && routeMode) {
+    const footprintPad = hit === 'pad' && target.dataset.componentId.startsWith('PCB-') && currentPcb.native && !routeMode && !routeStart;
+    if (hit === 'pad' && !footprintPad || hit === 'feature' && target.dataset.featureKind === 'via' && routeMode) {
       const ref = hit === 'pad' ? { componentId: target.dataset.componentId,
         pinId: target.dataset.pinId } : { viaId: target.dataset.featureId };
       const refLabel = ref.viaId || `${ref.componentId}:${ref.pinId}`;
@@ -727,7 +744,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       }
       return;
     }
-    if (hit === 'component') {
+    if (hit === 'component' || footprintPad) {
       const componentId = target.dataset.componentId;
       const footprint = getPcbFootprints(circuit(), currentPcb)
         .find((entry) => entry.componentId === componentId);
@@ -870,6 +887,15 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   listen(svg, 'pointerdown', pointerDown);
   listen(svg, 'dblclick', (event) => { event.preventDefault(); finishPolygon(); });
   listen(svg, 'pointermove', pointerMove);
+  listen(svg, 'dblclick', (event) => {
+    const traceId = event.target.closest('[data-trace-id]')?.dataset.traceId;
+    if (!traceId || !currentPcb?.traces.some((trace) => trace.id === traceId && trace.freeAngle)) return;
+    const cursor = worldPoint(event.clientX, event.clientY);
+    if (cursor && propose(insertPcbTraceBend(circuit(), currentPcb, traceId, cursor))) {
+      select({ kind: 'trace', traceId });
+      routeHint('Drag the bend handle to reshape this trace.', false, true);
+    }
+  });
   listen(svg, 'pointerup', pointerUp);
   listen(svg, 'pointercancel', (event) => {
     if (!drag || drag.pointerId !== event.pointerId) return;

@@ -1,5 +1,7 @@
 import { COMPONENT_LIST, createComponent, getComponentDefinition } from './componentCatalog.js';
 import { componentBehavior, componentBehaviorReadings } from './componentBehavior.js';
+import { terminalName } from './terminalNames.js';
+import { installTutorials } from './tutorials.js';
 import { MAX_CUSTOM_PART_TEMPLATES, normalizeCustomPartTemplate,
   normalizeCustomPartTemplates, createTemplateFromComponent,
   createComponentFromTemplate } from './customParts.js';
@@ -20,7 +22,7 @@ import { createEditorScene, getPinWorldPosition, getWireConductorLengthSceneUnit
 import { createSchematicView } from './schematicView.js';
 import { createPcbView } from './pcbView.js';
 import { createPcb3DView } from './pcb3DView.js';
-import { getPcbFootprints, getPcbNets, movePcbComponent,
+import { getPcbFootprints, getPcbNets, movePcbComponent, validateNativePcbData,
   rotatePcbComponent, assignPcbFootprint } from './pcbLayout.js';
 import { updatePcbFeature, removePcbFeature } from './pcbFeatures.js';
 import { normalizePcbRouting, updatePcbTrace, removePcbTrace,
@@ -239,6 +241,7 @@ let thermalState = createThermalState(visualSettings.ambientC);
 let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, analysis, engineState = null;
 let activeTab = 'preview';
 let pcbSelectedId = null;
+let pcb3DNeedsUpdate = false;
 let pcbSelectedTraceId = null;
 let pcbSelectedFeature = null;
 let pcbViewMode = '2d';
@@ -436,6 +439,7 @@ function setPcbViewMode(mode) {
     $(id)?.setAttribute('aria-pressed', String(pcbViewMode === value));
   }
   if (pcbViewMode === '3d') {
+    if (pcb3DNeedsUpdate) { pcb3DView?.update(); pcb3DNeedsUpdate = false; }
     pcb3DView?.resize();
     pcb3DView?.render();
   } else pcbView?.update();
@@ -487,7 +491,10 @@ function switchView(next) {
   if (next === 'preview') scene.resize();
   if (next === 'pcb') {
     pcbView?.update();
-    if (pcbViewMode === '3d') pcb3DView?.resize();
+    if (pcbViewMode === '3d') {
+      if (pcb3DNeedsUpdate) { pcb3DView?.update(); pcb3DNeedsUpdate = false; }
+      pcb3DView?.resize();
+    }
   }
   inspector();
   updateButtons();
@@ -1311,8 +1318,8 @@ function pcbInspector(holder) {
     for (const [labelText, values, current, onChange] of [
       ['Copper layer', [['F.Cu', 'Front copper'], ['B.Cu', 'Back copper']],
         trace.layer, (value) => changeTrace({ layer: value }, 'Trace layer updated')],
-      ['Bend mode', [['45', '45°'], ['90', '90°']], String(trace.bendAngle),
-        (value) => changeTrace({ bendAngle: Number(value) }, 'Trace bends updated')],
+      ...trace.freeAngle ? [] : [['Bend mode', [['45', '45°'], ['90', '90°']], String(trace.bendAngle),
+        (value) => changeTrace({ bendAngle: Number(value) }, 'Trace bends updated')]],
     ]) {
       const row = document.createElement('div');
       row.className = 'property-field';
@@ -1329,12 +1336,13 @@ function pcbInspector(holder) {
     }
     const detail = document.createElement('p');
     detail.className = 'property-help';
-    const refLabel = (ref) => ref.viaId || `${ref.componentId}:${ref.pinId}`;
+    const refLabel = (ref) => ref.viaId || ref.junctionId || `${ref.componentId}:${ref.pinId}`;
     detail.textContent = `${length.toFixed(1)} mm · ${trace.points.length - 1} segment${trace.points.length === 2 ? '' : 's'} · connected to ${refLabel(trace.from)} and ${refLabel(trace.to)}. Drag bend handles on the PCB to reshape it.`;
     holder.append(detail);
     return;
   }
-  const part = doc.components.find((item) => item.id === pcbSelectedId);
+  const nativePart = doc.pcb?.native?.parts.find((item) => item.id === pcbSelectedId);
+  const part = nativePart || doc.components.find((item) => item.id === pcbSelectedId);
   const placement = doc.pcb?.placements?.find((item) => item.componentId === pcbSelectedId);
   if (!part || !placement) {
     const empty = document.createElement('div');
@@ -1345,6 +1353,20 @@ function pcbInspector(holder) {
     summary.className = 'property-help';
     summary.textContent = `${doc.pcb?.traces?.length || 0} traces · ${getRemainingPcbAirwires(doc, doc.pcb).length} connections to route`;
     holder.append(summary);
+    if (doc.pcb?.native?.warnings.length) {
+      const details = document.createElement('details');
+      details.className = 'property-help';
+      const label = document.createElement('summary');
+      label.textContent = 'Import notes';
+      const list = document.createElement('ul');
+      for (const warning of doc.pcb.native.warnings) {
+        const row = document.createElement('li');
+        row.textContent = warning;
+        list.append(row);
+      }
+      details.append(label, list);
+      holder.append(details);
+    }
     return;
   }
   const definition = getComponentDefinition(part.type);
@@ -1359,7 +1381,7 @@ function pcbInspector(holder) {
   const name = document.createElement('strong');
   name.textContent = part.name || definition?.label || part.id;
   const sub = document.createElement('small');
-  sub.textContent = `${part.id} · ${definition?.pins.length || 0} pads`;
+  sub.textContent = `${nativePart?.ref || part.id} · ${nativePart?.pads.length ?? definition?.pins.length ?? 0} pads`;
   label.append(name, sub);
   header.append(icon, label);
   holder.append(header);
@@ -1367,7 +1389,8 @@ function pcbInspector(holder) {
   rotate.classList.add('action-primary');
   const actions = document.createElement('div');
   actions.className = 'inspector-actions';
-  actions.append(rotate, action('Open schematic', () => {
+  actions.append(rotate);
+  if (!nativePart) actions.append(action('Open schematic', () => {
     select({ kind: 'component', componentId: part.id });
     switchView('schematic');
   }));
@@ -1385,6 +1408,10 @@ function pcbInspector(holder) {
   const rotation = document.createElement('p');
   rotation.className = 'property-help';
   rotation.textContent = `Orientation: ${placement.rotation}°`;
+  if (nativePart) {
+    holder.append(rotation);
+    return;
+  }
   holder.append(rotation, sectionHeading('CAD footprint'));
   holder.append(property('KiCad footprint ID', placement.footprintId || '', (raw) => {
     const id = String(raw).trim();
@@ -1752,7 +1779,7 @@ function refresh({ resetState = true } = {}) {
   unoFleet.sync(doc.components);
   doc.pcb = normalizePcbRouting(doc, doc.pcb);
   forEachView((view) => view.setDocument(doc));
-  if (pcbSelectedId && !doc.components.some((part) => part.id === pcbSelectedId)) pcbSelectedId = null;
+  if (pcbSelectedId && !doc.pcb.placements.some((part) => part.componentId === pcbSelectedId)) pcbSelectedId = null;
   if (pcbSelectedTraceId && !doc.pcb.traces.some((trace) => trace.id === pcbSelectedTraceId)) {
     pcbSelectedTraceId = null;
   }
@@ -1760,7 +1787,8 @@ function refresh({ resetState = true } = {}) {
     pcbSelectedFeature.featureKind === 'hole' ? 'holes' : 'texts']?.some((item) =>
       item.id === pcbSelectedFeature.featureId)) pcbSelectedFeature = null;
   pcbView?.update();
-  pcb3DView?.update();
+  if (doc.pcb.native && (activeTab !== 'pcb' || pcbViewMode !== '3d')) pcb3DNeedsUpdate = true;
+  else { pcb3DView?.update(); pcb3DNeedsUpdate = false; }
   cnc?.refreshBoard();
   syncBoardControls();
   if (microscopeTargetWireId && !doc.wires.some((wire) => wire.id === microscopeTargetWireId)) {
@@ -1891,7 +1919,9 @@ function place(type, clientX, clientY, view = activeEditor()) {
   if (baseType === 'arduino_uno' && !template) part.params.usbPower = true;
   commit(() => doc.components.push(part));
   select({ kind: 'component', componentId: part.id });
-  status(`${placementLabel(type)} added`);
+  const pins = getComponentDefinition(part.type)?.pins ?? [];
+  const names = pins.length <= 6 ? pins.map(({ id }) => terminalName(part.type, id)).join(' · ') : '';
+  status(`${placementLabel(type)} added${names ? ` · ${names}` : ''}`);
 }
 
 const samePin = (a, b) => a.componentId === b.componentId && a.pin === b.pin;
@@ -1937,6 +1967,7 @@ function wireDragAnchors(wire) {
 function pointerDown(event, view) {
   if (event.button !== 0) return;
   const hit = view.hitTest(event.clientX, event.clientY);
+  showTerminal(view, hit, event);
   if (hit?.kind === 'pin') {
     event.preventDefault(); event.stopImmediatePropagation();
     connectPin(hit);
@@ -2014,6 +2045,7 @@ function pointerMove(event, view) {
     return;
   }
   const hit = view.hitTest(event.clientX, event.clientY);
+  showTerminal(view, hit, event);
   view.setHover(hit);
   updateCursor(view, hit);
   if (wireStart) {
@@ -2111,6 +2143,7 @@ function validate(input) {
   const result = { title: typeof input.title === 'string' ? input.title.slice(0, 80) : '',
     ...(rawBoardSize && { boardSize: normalizeBoardSize(rawBoardSize) }),
     components, wires };
+  validateNativePcbData(input.pcb);
   result.pcb = normalizePcbRouting(result, input.pcb);
   return result;
 }
@@ -2124,6 +2157,19 @@ function openContents(contents, filename) {
   restore(incoming);
   cancelPendingAction();
   status(`Opened ${incoming.title}`);
+}
+
+function openEditablePcb(incoming) {
+  undoStack.push(copy(doc));
+  if (undoStack.length > 60) undoStack.shift();
+  redoStack.length = 0;
+  unoFleet.clear();
+  cancelPendingAction();
+  restore(incoming);
+  pcbView?.resetView();
+  if (!pcb3DNeedsUpdate) pcb3DView?.resetView();
+  const warnings = incoming.pcb.native.warnings;
+  status(`Opened ${incoming.title} · ${incoming.pcb.placements.length} footprints · ${incoming.pcb.traces.length} editable traces${warnings.length ? ` · ${warnings[0]}` : ''}`);
 }
 
 async function save() {
@@ -2144,6 +2190,7 @@ async function save() {
 
 async function exportCad() {
   try {
+    if (doc.pcb?.native) throw new Error('Save this editable board as a Citadela project or use CNC Manufacturing to transfer it to CNC Designer.');
     const project = exportKiCadProject(doc, doc.pcb);
     if (window.circuitFiles?.saveCad) {
       const result = await window.circuitFiles.saveCad(project.filename,
@@ -2245,7 +2292,28 @@ function frame(now) {
   frameId = requestAnimationFrame(frame);
 }
 
+const terminalTooltips = new WeakMap();
+function showTerminal(view, hit, event) {
+  const tooltip = terminalTooltips.get(view);
+  if (!tooltip) return;
+  const part = hit?.kind === 'pin' && doc.components.find(({ id }) => id === hit.componentId);
+  const name = part && terminalName(part.type, hit.pin);
+  tooltip.hidden = !name;
+  if (!name) return;
+  const bounds = tooltip.parentElement.getBoundingClientRect();
+  tooltip.textContent = name;
+  tooltip.style.left = `${Math.max(4, Math.min(event.clientX - bounds.left + 12, bounds.width - tooltip.offsetWidth - 5))}px`;
+  tooltip.style.top = `${Math.max(4, Math.min(event.clientY - bounds.top + 13, bounds.height - tooltip.offsetHeight - 5))}px`;
+}
+
 function bindEditor(view, container) {
+  const tooltip = document.createElement('span');
+  tooltip.className = 'terminal-name';
+  tooltip.setAttribute('role', 'tooltip');
+  tooltip.hidden = true;
+  container.append(tooltip);
+  terminalTooltips.set(view, tooltip);
+  view.canvas.addEventListener('pointerleave', () => { tooltip.hidden = true; });
   view.canvas.addEventListener('pointerdown', (event) => pointerDown(event, view), true);
   view.canvas.addEventListener('pointermove', (event) => pointerMove(event, view), true);
   view.canvas.addEventListener('pointerup', pointerUp, true);
@@ -2280,7 +2348,8 @@ function start() {
   if (startup) {
     document.body.dataset.startup = 'waiting';
     startup.onReveal((reduced) => {
-      document.body.dataset.startup = reduced ? 'ready' : 'revealing';
+      document.body.dataset.startup = reduced === 'underlay' ? 'underlay' : reduced ? 'ready' : 'revealing';
+      if (reduced !== 'underlay') performance.mark('citadela-splash-finished');
     });
     startup.report('workspace');
   }
@@ -2289,6 +2358,7 @@ function start() {
     if (previewOnly) document.body.classList.add('popout-preview');
     else {
       palette();
+      installTutorials(selectedPart, () => customPartTemplates);
       updateButtons();
     }
     startup?.report?.('graphics');
@@ -2319,6 +2389,7 @@ function start() {
         openPreview: () => switchView('cnc'), save: saveGcode });
       cncDesigner = createCncDesigner({
         getPcb: () => doc.pcb, openPreview: (job) => cnc.previewDesign(job), save: saveGcode,
+        openBoard: openEditablePcb,
         getPcbMillingSettings: () => {
           if (!$('pcbMillingSettings').checkValidity()) throw new Error('Review the bit and pass settings in PCB → CNC Manufacturing.');
           return cnc.readMillingSettings();
@@ -2380,7 +2451,10 @@ function start() {
       }
     }
     frameId = requestAnimationFrame(frame);
-    startup?.report?.('ready', reducedMotion);
+    if (startup) {
+      performance.mark('citadela-workspace-ready');
+      startup.report('ready', reducedMotion);
+    }
   } catch (error) {
     console.error(error);
     status(error.message, true);
@@ -2663,7 +2737,7 @@ $('pcbSendToDesigner').addEventListener('click', () => {
     const diameter = effectiveCutDiameter(values);
     if (!Number.isFinite(diameter) || diameter < .05) throw new Error('Use an effective bit diameter of at least 0.05 mm for the designer.');
     if (cncDesigner.importPcb(design, { diameter, stepDown: values.stepDown, clearance: values.clearance,
-      feed: values.feed, plunge: values.plunge, spindle: values.spindle })) switchView('designer');
+      feed: values.feed, plunge: values.plunge, spindle: values.spindle }, design.notice)) switchView('designer');
   } catch (error) { status(error.message, true); }
 });
 $('popoutPreview').addEventListener('click', async () => {

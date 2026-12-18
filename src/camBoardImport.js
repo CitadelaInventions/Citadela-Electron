@@ -36,14 +36,14 @@ export function boardImportSources(inputs) {
     for (const file of files) {
       const { name, source } = file;
       try {
-        if (/^\s*\(kicad_pcb\s/.test(source)) add(`KiCad · ${basename(name)}`, () => readKiCad(source));
+        if (/^\s*\(kicad_pcb\s/.test(source)) add(`KiCad · ${basename(name)}`, (editable) => readKiCad(source, editable));
         else if (v3(source)) proDocs.push(...readProLog(source));
         else if (/\.efoo$/i.test(name)) libs.set(stem(name), readProArrays(source));
         else if (/\.epcb[23]?$/i.test(name) && /^\s*\[/.test(source)) older.push(file);
         else if (/\.(json|eprj)$/i.test(name) && /^\s*[{[]/.test(source)) {
           const settings = JSON.parse(source);
           for (const [id, device] of Object.entries(settings.devices || {})) devices.set(id, device);
-          for (const board of standardDocuments(settings, basename(name))) add(`EasyEDA Standard · ${board.name}`, () => readEasyEdaStandard(board.data));
+          for (const board of standardDocuments(settings, basename(name))) add(`EasyEDA Standard · ${board.name}`, (editable) => readEasyEdaStandard(board.data, editable));
         } else if (gerberRole(file)) gerbers.push(file);
       } catch (error) {
         errors.push(`${basename(name)}: ${error.message}`);
@@ -58,8 +58,8 @@ export function boardImportSources(inputs) {
     }
     const boards = proDocs.filter(({ meta }) => meta.docType === 'PCB');
     boards.forEach(({ meta, rows }, index) => add(`EasyEDA Pro · ${meta.title || (boards.length === 1 ? label : `${label} — board ${index + 1}`)}`,
-      () => readEasyEdaPro(rows, libs, devices)));
-    for (const { name, source } of older) add(`EasyEDA Pro · ${basename(name)}`, () => readEasyEdaPro(readProArrays(source), libs, devices, true));
+      (editable) => readEasyEdaPro(rows, libs, devices, false, editable)));
+    for (const { name, source } of older) add(`EasyEDA Pro · ${basename(name)}`, (editable) => readEasyEdaPro(readProArrays(source), libs, devices, true, editable));
     if (gerbers.length) add(`Gerber / drill · ${label}`, () => readGerberBoard(gerbers));
   }
   for (const file of inputs) {

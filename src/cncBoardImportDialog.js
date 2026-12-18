@@ -5,11 +5,11 @@ const lookup = (id) => document.getElementById(`cncBoardImport${id}`);
 const sizeText = (value) => Number(value.toFixed(2));
 const svg = 'http://www.w3.org/2000/svg';
 
-export function installCncBoardImport(place, getTool) {
+export function installCncBoardImport(place, getTool, openBoard) {
   const dialog = lookup('Dialog'), form = lookup('Form'), input = lookup('Files'), fields = lookup('Fields');
   const source = lookup('Source'), layer = lookup('Layer'), mirror = lookup('Mirror'), preview = lookup('Preview');
   const status = lookup('Status'), add = lookup('Add'), thickness = lookup('Thickness'), width = lookup('Width');
-  let WorkerClass, worker, board, sources = [], errors = [], request = 0, messageId = 0;
+  let WorkerClass, worker, board, sources = [], errors = [], request = 0, messageId = 0, editable = false;
   const pending = new Map();
   function work(action, payload, transfer = []) {
     if (!worker) {
@@ -70,7 +70,7 @@ export function installCncBoardImport(place, getTool) {
     const preface = `${sizeText(board.width)} × ${sizeText(board.height)} mm · ${board.drills.length} drills and slots`;
     const warning = side?.side === 'inner' ? 'Inner copper is imported as reference artwork.' : '';
     status.textContent = [preface, warning, ...board.warnings, ...errors].filter(Boolean).join('\n');
-    width.disabled = !side || board.incomplete || ['unknown', 'inner'].includes(side.side);
+    width.disabled = editable || !side || board.incomplete || ['unknown', 'inner'].includes(side.side);
   }
 
   async function selectBoard() {
@@ -88,7 +88,7 @@ export function installCncBoardImport(place, getTool) {
       const top = board.layers.findIndex(({ side }) => side === 'top');
       layer.value = String(top >= 0 ? top : board.layers.length ? 0 : -1);
       layer.disabled = !board.layers.length;
-      mirror.checked = board.layers[Number(layer.value)]?.side === 'bottom';
+      mirror.checked = !editable && board.layers[Number(layer.value)]?.side === 'bottom';
       fields.hidden = false;
       draw();
     } catch (error) {
@@ -116,7 +116,7 @@ export function installCncBoardImport(place, getTool) {
       ]);
       if (token !== request) return;
       WorkerClass = workerModule.default;
-      const result = await work('open', { inputs }, inputs.map(({ data }) => data.buffer));
+      const result = await work('open', { inputs, editable }, inputs.map(({ data }) => data.buffer));
       if (token !== request) return;
       ({ names: sources, errors } = result);
       source.replaceChildren(...sources.map((name, i) => new Option(name, String(i))));
@@ -129,7 +129,7 @@ export function installCncBoardImport(place, getTool) {
   });
   source.addEventListener('change', selectBoard);
   layer.addEventListener('change', () => {
-    mirror.checked = board?.layers[Number(layer.value)]?.side === 'bottom';
+    mirror.checked = !editable && board?.layers[Number(layer.value)]?.side === 'bottom';
     draw();
   });
   mirror.addEventListener('change', draw);
@@ -139,6 +139,14 @@ export function installCncBoardImport(place, getTool) {
     const token = ++request;
     add.disabled = true;
     try {
+      if (editable) {
+        const content = await work('editor', { index: Number(source.value) });
+        if (token === request && dialog.open) {
+          openBoard(content);
+          dialog.close();
+        }
+        return;
+      }
       const tool = getTool();
       const depth = Math.min(Number(tool.depth) || .12, thickness.valueAsNumber);
       const design = await work('design', {
@@ -160,5 +168,27 @@ export function installCncBoardImport(place, getTool) {
     } catch (error) { if (token === request) status.textContent = error.message; }
     finally { if (token === request) add.disabled = !board; }
   });
-  document.getElementById('cncDesignImport').addEventListener('click', () => dialog.showModal());
+  function show(forEditing) {
+    editable = forEditing;
+    request += 1;
+    stopWork('The PCB import was reset.');
+    board = null;
+    sources = [];
+    input.value = '';
+    fields.hidden = true;
+    status.textContent = '';
+    lookup('Title').textContent = editable ? 'Open editable PCB' : 'Import PCB for milling';
+    lookup('Help').textContent = editable
+      ? 'KiCad or EasyEDA native board. Opens as a new PCB project. Undo returns to the previous project.'
+      : 'Gerber ZIP or separate copper, outline and drill files · KiCad boards · EasyEDA Standard JSON and Pro projects';
+    add.textContent = editable ? 'Open in PCB editor' : 'Add to CNC Designer';
+    for (const label of fields.querySelectorAll('[data-cam-only]')) {
+      label.hidden = editable;
+      label.querySelector('input').disabled = editable;
+    }
+    draw();
+    dialog.showModal();
+  }
+  document.getElementById('cncDesignImport').addEventListener('click', () => show(false));
+  document.getElementById('pcbImport').addEventListener('click', () => show(true));
 }

@@ -17,6 +17,7 @@
         </div>
         <div class="project-heading"><span class="project-kicker">PROJECT</span><strong>Untitled circuit</strong></div>
         <div class="file-actions" aria-label="Circuit file actions">
+          <button id="openTutorials" class="top-action" type="button" aria-haspopup="dialog" aria-controls="tutorialDialog">Tutorials</button>
           <label class="example-picker-label visually-hidden" for="exampleCircuit">Examples</label>
           <select id="exampleCircuit" class="example-picker" aria-label="Load an example circuit">
             <option value="">Explore examples…</option>
@@ -89,6 +90,7 @@
             <span class="pcb-toolbar-divider" aria-hidden="true"></span>
             <button id="pcbAutoArrange" class="pcb-tool" type="button" title="Arrange components within the board outline">✦ <span>Arrange</span></button>
             <button id="pcbFitToParts" class="pcb-tool pcb-fit-parts" type="button" title="Resize the board around the components, routing and features">Fit Board to Parts</button>
+            <button id="pcbImport" class="pcb-tool pcb-fit-parts" type="button" aria-haspopup="dialog" aria-controls="cncBoardImportDialog">Import PCB</button>
             <button id="pcbRotateFootprint" class="pcb-tool" type="button" title="Rotate selected footprint by 90 degrees">↻ <span>Rotate</span></button>
             <button id="pcbRouteTrace" class="pcb-tool pcb-route-tool" type="button" aria-pressed="false" title="Click two pads to auto-route; click the board between them to place manual bends">⌁ <span>Route trace</span></button>
             <button id="pcbAutoRouteAll" class="pcb-tool pcb-route-tool" type="button" title="Route all unconnected pads, switching layers with vias when necessary">Auto Route All</button>
@@ -466,6 +468,29 @@
           </div>
         </aside>
       </main>
+      <dialog id="tutorialDialog" class="workspace-modal tutorial-modal" aria-labelledby="tutorialTitle">
+        <header><h2 id="tutorialTitle">Tutorials</h2><form method="dialog"><button class="pcb-tool" aria-label="Close tutorials">Close</button></form></header>
+        <div class="tutorial-layout">
+          <nav class="tutorial-library" aria-label="Component tutorials">
+            <label for="tutorialSearch">Find a component</label>
+            <input id="tutorialSearch" type="search" placeholder="Search components" autocomplete="off" />
+            <div id="tutorialLibrary"></div>
+          </nav>
+          <section class="tutorial-lesson">
+            <h3 id="tutorialPartName"></h3>
+            <p id="tutorialGuide"></p>
+            <div id="tutorialCircuit" class="tutorial-circuit" aria-label="Live simulated example circuit"></div>
+            <div class="tutorial-live">
+              <div id="tutorialReadings"></div>
+              <figure class="tutorial-graph"><figcaption id="tutorialGraphLabel">Terminal voltage</figcaption><svg viewBox="0 0 300 44" aria-hidden="true"><path class="tutorial-axis" d="M0 39H300"/><path id="tutorialGraphPath"/></svg></figure>
+            </div>
+            <div id="tutorialControls" class="tutorial-controls"></div>
+            <div class="tutorial-actions"><button class="pcb-tool pcb-route-tool" id="tutorialRun" type="button">Pause</button><button class="pcb-tool" id="tutorialReset" type="button">Reset demo</button></div>
+            <p id="tutorialBehavior"></p>
+            <details class="tutorial-pin-details"><summary>Pin names</summary><ul id="tutorialPins"></ul></details>
+          </section>
+        </div>
+      </dialog>
       <dialog id="workspaceOptions" class="workspace-modal" aria-labelledby="workspaceOptionsTitle">
         <header><h2 id="workspaceOptionsTitle">Options</h2><form method="dialog"><button class="pcb-tool" aria-label="Close options">Close</button></form></header>
         <div class="cnc-panel-tabs" role="tablist" aria-label="Color settings"></div>
@@ -507,13 +532,13 @@
         <header><h2 id="cncBoardImportTitle">Import PCB for milling</h2><form method="dialog"><button class="pcb-tool">Close</button></form></header>
         <form id="cncBoardImportForm" class="cnc-board-import-form">
           <label>PCB files<input id="cncBoardImportFiles" type="file" multiple /></label>
-          <p>Gerber ZIP or separate copper, outline and drill files · KiCad boards · EasyEDA Standard JSON and Pro projects</p>
+          <p id="cncBoardImportHelp">Gerber ZIP or separate copper, outline and drill files · KiCad boards · EasyEDA Standard JSON and Pro projects</p>
           <div class="cnc-board-import-fields" id="cncBoardImportFields" hidden>
             <label id="cncBoardImportSourceField">Board<select id="cncBoardImportSource"></select></label>
             <label>Copper layer<select id="cncBoardImportLayer"></select></label>
-            <label>Stock thickness · mm<input id="cncBoardImportThickness" type="number" min=".05" max="200" step="any" value="1.6" required /></label>
-            <label>Isolation width · mm<input id="cncBoardImportWidth" type="number" min=".05" max="8" step="any" value=".55" required /></label>
-            <label class="cnc-board-mirror"><input id="cncBoardImportMirror" type="checkbox" /> Mirror horizontally for milling the back</label>
+            <label data-cam-only>Stock thickness · mm<input id="cncBoardImportThickness" type="number" min=".05" max="200" step="any" value="1.6" required /></label>
+            <label data-cam-only>Isolation width · mm<input id="cncBoardImportWidth" type="number" min=".05" max="8" step="any" value=".55" required /></label>
+            <label data-cam-only class="cnc-board-mirror"><input id="cncBoardImportMirror" type="checkbox" /> Mirror horizontally for milling the back</label>
           </div>
           <svg id="cncBoardImportPreview" class="cnc-board-import-preview" role="img" aria-label="Imported board geometry in millimetres" hidden></svg>
           <p id="cncBoardImportStatus" class="cnc-status" role="status" aria-live="polite"></p>

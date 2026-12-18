@@ -1,6 +1,7 @@
 const { ipcMain, WebContentsView } = require('electron');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
+const READY_HOLD_MS = 2000;
 
 const STAGES = {
   workspace: ['Loading workspace', 30],
@@ -25,6 +26,7 @@ function startWindow(window, display, workspaceFile, prepareWorkspace) {
   const view = new WebContentsView({
     webPreferences: { preload: path.join(__dirname, 'launch-preload.cjs'), sandbox: true },
   });
+  view.setBackgroundColor('#00000000');
   window.contentView.addChildView(view);
   const layout = () => {
     const [width, height] = window.getContentSize();
@@ -38,7 +40,7 @@ function startWindow(window, display, workspaceFile, prepareWorkspace) {
   let scheduled;
   let timeout;
   let introFallback;
-  let resizeTick;
+  let fadeTimeout;
   let finished = false;
   let loading = false;
   function show(latestStep, finishing = false) {
@@ -50,9 +52,10 @@ function startWindow(window, display, workspaceFile, prepareWorkspace) {
     clearTimeout(scheduled);
     clearTimeout(timeout);
     clearTimeout(introFallback);
-    clearInterval(resizeTick);
+    clearTimeout(fadeTimeout);
     ipcMain.removeListener('launch:progress', progress);
     ipcMain.removeListener('launch:introduced', introduced);
+    ipcMain.removeListener('launch:finished', fadeFinished);
     window.removeListener('resize', layout);
     window.removeListener('closed', dispose);
     if (!window.isDestroyed()) window.contentView.removeChildView(view);
@@ -62,30 +65,35 @@ function startWindow(window, display, workspaceFile, prepareWorkspace) {
   function reveal(reducedMotion) {
     if (finished || window.isDestroyed()) return;
     finished = true;
-    show(latest, true);
-    const finish = () => {
+    clearTimeout(timeout);
+    // Let Windows resize once while the workspace is still covered. Repeated native
+    // resizes can present partially repainted frames of both web contents.
+    window.setBounds(target);
+    window.setMinimumSize(Math.min(target.width, 1080), Math.min(target.height, 680));
+    fadeTimeout = setTimeout(() => {
       if (window.isDestroyed()) return;
-      window.setBounds(target);
-      window.setMinimumSize(Math.min(target.width, 1080), Math.min(target.height, 680));
-      window.webContents.send('launch:reveal', reducedMotion);
-      dispose();
-    };
-    if (reducedMotion) { finish(); return; }
-    const from = window.getBounds();
-    const started = performance.now();
-    resizeTick = setInterval(() => {
-      if (window.isDestroyed()) { clearInterval(resizeTick); return; }
-      const progress = Math.min(1, (performance.now() - started) / 340);
-      const ease = 1 - (1 - progress) ** 3;
-      window.setBounds(Object.fromEntries(Object.keys(target).map((field) =>
-        [field, Math.round(from[field] + (target[field] - from[field]) * ease)])));
-      if (progress === 1) finish();
-    }, 16);
+      if (reducedMotion || view.webContents.isDestroyed()) { finishReveal(); return; }
+      window.webContents.send('launch:reveal', 'underlay');
+      fadeTimeout = setTimeout(() => {
+        show(latest, true);
+        fadeTimeout = setTimeout(finishReveal, 550);
+      }, 50);
+    }, reducedMotion ? 0 : 55);
+  }
+
+  function finishReveal() {
+    dispose();
+    if (!window.isDestroyed()) window.webContents.send('launch:reveal', true);
+  }
+
+  function fadeFinished(event) {
+    if (event.sender === view.webContents && finished) finishReveal();
   }
 
   function schedule(reducedMotion) {
     if (paintedAt === undefined || scheduled) return;
-    scheduled = setTimeout(() => reveal(reducedMotion), Math.max(0, 260 - (performance.now() - paintedAt)));
+    clearTimeout(timeout);
+    scheduled = setTimeout(() => reveal(reducedMotion), READY_HOLD_MS);
   }
 
   function progress(event, stage, reducedMotion) {
@@ -122,6 +130,7 @@ function startWindow(window, display, workspaceFile, prepareWorkspace) {
   }
   ipcMain.on('launch:progress', progress);
   ipcMain.on('launch:introduced', introduced);
+  ipcMain.on('launch:finished', fadeFinished);
   window.once('closed', dispose);
   (async () => {
     let introLoaded = true;

@@ -1055,12 +1055,62 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .custom-part-actions button[type="submit"] { border-color: #167f88; background: #248f98; color: white; }
 .custom-part-actions button[type="submit"]:hover { background: #147982; }
 body[data-startup="waiting"] .app-shell { opacity: 0; }
+.terminal-name {
+  position: absolute; z-index: 8; pointer-events: none; max-width: 90%; padding: 5px 9px;
+  border: 1px solid #8cc4ba; border-radius: 7px; color: #174e54; background: #f7fffd;
+  box-shadow: 0 3px 11px #234d4926; font-size: 12px; font-weight: 720; white-space: nowrap;
+}
+.pcb-native-copper { fill: var(--view-pcb-copper, #bb773d); opacity: .46; }
+.pcb-native-cutout { fill: var(--view-pcb-background, #e6eeed); stroke: var(--view-pcb-outline, #285952); stroke-width: .12; }
+.tutorial-modal { width: min(940px, calc(100vw - 32px)); padding: clamp(14px, 2.2vw, 23px); }
+.tutorial-layout { display: grid; grid-template-columns: minmax(160px, .7fr) minmax(0, 2.2fr); gap: 20px; }
+.tutorial-library { min-width: 0; display: flex; flex-direction: column; gap: 8px; max-height: min(650px, 72vh); }
+.tutorial-library label, .tutorial-controls label { color: var(--brand-dark); font-size: 11px; font-weight: 720; }
+#tutorialSearch {
+  min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: white; color: var(--text); font: inherit; font-size: 12px;
+}
+#tutorialLibrary { overflow: auto; padding: 0 3px 4px 0; }
+#tutorialLibrary h3 { margin: 12px 0 5px; color: var(--muted); font-size: 11px; }
+#tutorialLibrary button {
+  display: block; width: 100%; padding: 6px 9px; border: 1px solid transparent; border-radius: 7px;
+  background: transparent; color: var(--text); text-align: left; font-size: 12px; line-height: 1.3;
+}
+#tutorialLibrary button:is(:hover, [aria-current]) { background: var(--brand-soft); color: var(--brand-dark); }
+#tutorialLibrary button[aria-current] { border-color: var(--line-strong); font-weight: 740; }
+.tutorial-lesson { min-width: 0; display: grid; gap: 9px; align-content: start; }
+.tutorial-lesson h3 { margin: 0; color: var(--brand-dark); font-size: 20px; }
+.tutorial-lesson p { margin: 0; color: var(--text); font-size: 12px; line-height: 1.45; }
+.tutorial-circuit {
+  position: relative; height: clamp(180px, 29vh, 300px); overflow: hidden; border: 1px solid var(--line);
+  border-radius: 11px; background: #eaf5f3;
+}
+.tutorial-circuit .schematic-svg { display: block; width: 100%; height: 100%; }
+.tutorial-live { display: grid; grid-template-columns: 1.15fr 1fr; gap: 9px; align-items: center; }
+#tutorialReadings { min-height: 38px; color: var(--brand-dark); font-size: 11px; font-weight: 720; font-variant-numeric: tabular-nums; }
+.tutorial-graph { margin: 0; min-width: 0; color: var(--muted); font-size: 10px; }
+.tutorial-graph svg { display: block; width: 100%; height: 34px; }
+.tutorial-graph path { fill: none; stroke: var(--brand); stroke-width: 2; }
+.tutorial-graph .tutorial-axis { stroke: var(--line); stroke-width: 1; }
+.tutorial-controls { display: flex; flex-wrap: wrap; gap: 8px 13px; }
+.tutorial-controls label { display: flex; align-items: center; gap: 5px; }
+.tutorial-controls input { accent-color: var(--brand); }
+.tutorial-controls input[type="range"] { width: 92px; }
+.tutorial-controls output { min-width: 2ch; font-variant-numeric: tabular-nums; }
+.tutorial-actions { display: flex; gap: 7px; }
+.tutorial-pin-details { color: var(--brand-dark); font-size: 12px; }
+.tutorial-pin-details ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 0; padding: 0; list-style: none; }
+.tutorial-pin-details li { padding: 3px 7px; border-radius: 7px; background: var(--brand-soft); }
+@media (max-width: 650px) {
+  .tutorial-layout { grid-template-columns: 1fr; gap: 12px; }
+  .tutorial-library { max-height: 120px; }
+}
 .pcb-toolbar .pcb-fit-parts { width: auto; padding-inline: 10px; }
 .cnc-board-import { width: min(660px, calc(100vw - 32px)); }
 .cnc-board-import-form, .cnc-board-import-form label { display: grid; gap: 7px; }
 .cnc-board-import-form label { font-size: 11px; font-weight: 700; color: var(--brand-dark); }
 .cnc-board-import-form p { margin: 0 0 5px; font-size: 11px; color: var(--muted); line-height: 1.55; }
-.cnc-board-import-form [hidden] { display: none; }
+.cnc-board-import-form [hidden] { display: none !important; }
 .cnc-board-import-form input:not([type="checkbox"]), .cnc-board-import-form select {
   width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px;
   background: #fff; color: var(--text); font: inherit;

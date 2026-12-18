@@ -47,11 +47,18 @@ function collectPolygons(tree) {
 
 export function getPcbLayerGeometry(pcb, footprints, layer) {
   const outline = [pcb.board.points.map(integerPoint)];
+  if (!ClipperLib.Clipper.Orientation(outline[0])) outline[0].reverse();
+  for (const cutout of pcb.native?.cutouts ?? []) {
+    const ring = cutout.map(integerPoint);
+    if (ClipperLib.Clipper.Orientation(ring)) ring.reverse();
+    outline.push(ring);
+  }
   const copper = [];
   const expanded = [];
   const drills = [];
   const endpointIsolation = new Map();
-  const refKey = (ref) => ref.viaId ? `via:${ref.viaId}` : `pad:${ref.componentId}:${ref.pinId}`;
+  const refKey = (ref) => ref.viaId ? `via:${ref.viaId}` :
+    ref.junctionId ? `junction:${ref.junctionId}` : `pad:${ref.componentId}:${ref.pinId}`;
   for (const trace of pcb.traces) {
     if (trace.layer !== layer) continue;
     copper.push(...bufferTrace(trace.points, trace.width / 2));
@@ -62,24 +69,48 @@ export function getPcbLayerGeometry(pcb, footprints, layer) {
     }
   }
   const defaultIsolation = pcb.options?.isolationWidth ?? 0;
+  function addRings(rings, isolation) {
+    copper.push(...rings);
+    if (isolation > 0) {
+      const offset = new ClipperLib.ClipperOffset(2, .008 * UNIT), result = [];
+      offset.AddPaths(rings, JoinType.jtRound, EndType.etClosedPolygon);
+      offset.Execute(result, isolation * UNIT);
+      expanded.push(...result);
+    }
+  }
+  function addDrill(drill) {
+    if (!drill || !(drill.diameter > 0)) return;
+    if (drill.path?.length > 1) drills.push(...bufferTrace(drill.path, drill.diameter / 2));
+    else drills.push(disk(drill.x, drill.y, drill.diameter / 2));
+  }
   function addCopperDisk(x, y, radius, drill, isolation) {
     copper.push(disk(x, y, radius));
-    drills.push(disk(x, y, drill));
+    if (drill > 0) drills.push(disk(x, y, drill));
     if (isolation > 0) expanded.push(disk(x, y, radius + isolation));
   }
   for (const { componentId, pads } of footprints) {
     for (const pad of pads) {
-      addCopperDisk(pad.x, pad.y, (pad.diameter ?? 2.2) / 2, (pad.drill ?? 0.8) / 2,
-        endpointIsolation.get(refKey({ componentId, pinId: pad.pinId })) ?? defaultIsolation);
+      const isolation = endpointIsolation.get(refKey({ componentId, pinId: pad.pinId })) ?? defaultIsolation;
+      if (pad.layers) {
+        addDrill(pad.drillGeometry);
+        if (pad.layers.includes(layer)) addRings(pad.rings.map((path) => {
+          const ring = path.map(integerPoint);
+          return ClipperLib.Clipper.Orientation(ring) ? ring : ring.reverse();
+        }), isolation);
+      } else addCopperDisk(pad.x, pad.y, (pad.diameter ?? 2.2) / 2, (pad.drill ?? 0.8) / 2, isolation);
     }
   }
+  for (const artwork of pcb.native?.copper ?? []) {
+    if (artwork.layer === layer) addRings(artwork.rings.map((path) => path.map(integerPoint).reverse()), defaultIsolation);
+  }
   for (const via of pcb.vias) {
+    if (via.layers && !via.layers.includes(layer)) { addDrill({ ...via, diameter: via.drill }); continue; }
     addCopperDisk(via.x, via.y, via.diameter / 2, via.drill / 2,
       endpointIsolation.get(refKey({ viaId: via.id })) ?? defaultIsolation);
   }
   for (const hole of pcb.holes) {
     if (hole.plated) addCopperDisk(hole.x, hole.y, hole.diameter / 2 + 0.6, hole.diameter / 2, defaultIsolation);
-    else drills.push(disk(hole.x, hole.y, hole.diameter / 2));
+    else addDrill(hole);
   }
   const copperInBoard = clip(copper, outline, ClipType.ctIntersection);
   const areaAroundTraces = clip(expanded, outline, ClipType.ctIntersection);

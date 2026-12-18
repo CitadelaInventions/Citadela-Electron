@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { _electron as electron } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
-import { checkCncDesigner, checkExternalPcbImport } from './cnc-design-ui.mjs';
+import { checkCncDesigner, checkEditablePcbAndTutorials, checkExternalPcbImport } from './cnc-design-ui.mjs';
 import { checkCncSender, checkPcbTransfer } from './cnc-sender-ui.mjs';
 
 const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
@@ -30,6 +30,8 @@ try {
 
   assert.equal(await app.evaluate(({ app: electronApp }) => electronApp.getVersion()), version);
   await page.waitForFunction(() => ['ready', 'revealing'].includes(document.body?.dataset.startup));
+  assert.ok(await page.evaluate(() => performance.getEntriesByName('citadela-splash-finished')[0].startTime -
+    performance.getEntriesByName('citadela-workspace-ready')[0].startTime >= 1950), 'The ready splash should stay visible for two extra seconds.');
   assert.equal(await app.evaluate(({ app: electronApp, BrowserWindow, nativeImage }) => {
     const root = electronApp.getAppPath() + '/assets/';
     const sizes = ['launch-background.png', 'launch-logo.png'].map((name) =>
@@ -381,6 +383,7 @@ try {
   await checkCncSender(page);
   await checkPcbTransfer(page);
   await checkExternalPcbImport(page);
+  await checkEditablePcbAndTutorials(app, page, profile);
   await page.locator('#exampleCircuit').selectOption('led');
   await page.locator('#pcbTab').click();
   assert.ok(Number(await page.locator('#pcbAirwireCount').textContent()) > 0);

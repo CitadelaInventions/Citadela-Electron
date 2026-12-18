@@ -23,7 +23,7 @@ function disposeTree(root) {
   });
 }
 
-function boardShape(board, bores = []) {
+function boardShape(board, bores = [], cutouts = []) {
   const shape = new THREE.Shape();
   const points = board.points;
   shape.moveTo(points[0].x, points[0].y);
@@ -33,6 +33,9 @@ function boardShape(board, bores = []) {
     const hole = new THREE.Path();
     hole.absarc(bore.x, bore.y, bore.radius, 0, Math.PI * 2, true);
     shape.holes.push(hole);
+  }
+  for (const cutout of cutouts) {
+    shape.holes.push(new THREE.Path(cutout.map(({ x, y }) => new THREE.Vector2(x, y))));
   }
   return shape;
 }
@@ -227,15 +230,15 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
     renderer.domElement.dataset.gridMm = String(step);
     renderer.domElement.dataset.bare = String(bareBoard);
     const bores = [
-      ...footprints.flatMap((footprint) => footprint.pads.map((pad) => ({
-        x: pad.x, y: pad.y, radius: (pad.drill ?? .8) / 2,
+      ...footprints.flatMap((footprint) => footprint.pads.filter((pad) => pad.drill !== 0).map((pad) => ({
+        x: pad.drillGeometry?.x ?? pad.x, y: pad.drillGeometry?.y ?? pad.y, radius: (pad.drill ?? .8) / 2,
       }))),
       ...pcb.vias.map((via) => ({ x: via.x, y: via.y, radius: via.drill / 2 })),
       ...pcb.holes.map((hole) => ({ x: hole.x, y: hole.y,
         radius: hole.diameter / 2 })),
     ];
 
-    const substrate = boardShape(pcb.board, bores);
+    const substrate = boardShape(pcb.board, bores, pcb.native?.cutouts);
     const boardMesh = new THREE.Mesh(
       new THREE.ExtrudeGeometry(substrate, {
         depth: thickness, bevelEnabled: false, curveSegments: 24,
@@ -278,6 +281,25 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
     for (const footprint of footprints) {
       const movable = [];
       for (const pad of footprint.pads) {
+        if (pad.layers) {
+          for (const layer of pad.layers) {
+            for (const ring of pad.rings) {
+              const shape = new THREE.Shape(ring.map(({ x, y }) => new THREE.Vector2(x, y)));
+              if (pad.drillGeometry) {
+                const { x, y, diameter } = pad.drillGeometry;
+                const hole = new THREE.Path();
+                hole.absarc(x, y, diameter / 2, 0, Math.PI * 2, true);
+                shape.holes.push(hole);
+              }
+              const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), padMaterial);
+              mesh.position.z = layer === 'B.Cu' ? -thickness - .035 : .035;
+              mesh.userData.pcbSelection = { kind: 'component', componentId: footprint.componentId };
+              geometryRoot.add(mesh);
+              movable.push(mesh);
+            }
+          }
+          continue;
+        }
         for (const z of [.035, -thickness - .035]) {
           const ring = copperRing(pad.x, pad.y, (pad.diameter ?? 2.2) / 2,
             (pad.drill ?? .8) / 2, z, padMaterial);
@@ -291,11 +313,17 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
         movable.push(barrel);
       }
       const component = document.components.find((part) => part.id === footprint.componentId);
-      if (!component || bareBoard) {
+      if ((!component && !footprint.imported) || bareBoard) {
         movableMeshes.set(footprint.componentId, movable);
         continue;
       }
-      const model = createPcbComponentModel(component, footprint, thickness);
+      const model = component ? createPcbComponentModel(component, footprint, thickness) :
+        new THREE.Mesh(new THREE.BoxGeometry(footprint.width * .74, footprint.height * .68,
+          Math.max(.45, Math.min(3, footprint.height * .35))), new THREE.MeshStandardMaterial({ color: '#334651' }));
+      if (!component) {
+        model.rotation.z = footprint.rotation * Math.PI / 180;
+        model.position.set(footprint.x, footprint.y, model.geometry.parameters.depth / 2 + .08);
+      }
       model.userData.pcbSelection = { kind: 'component', componentId: footprint.componentId };
       geometryRoot.add(model);
       movable.push(model);
@@ -314,7 +342,7 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
         new THREE.LineBasicMaterial({ color: workspaceColor('pcb-silk', 0xe9fffb), transparent: true, opacity: .8 }));
       geometryRoot.add(silk);
       movable.push(silk);
-      const reference = silkscreenText({ text: component.id, size: 1.4, rotation: 0,
+      const reference = silkscreenText({ text: footprint.reference || component?.id, size: 1.4, rotation: 0,
         x: footprint.x, y: footprint.y + footprint.height * .64 }, .075);
       geometryRoot.add(reference);
       movable.push(reference);

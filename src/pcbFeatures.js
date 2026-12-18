@@ -30,7 +30,11 @@ function boardContains(board, point, margin = 0) {
   return true;
 }
 
-function normalizeVia(raw, board, nets) {
+function normalizeVia(raw, board, nets, native) {
+  if (native && validId(raw?.id, 'V') && inRange(raw.diameter, .01, 40) && inRange(raw.drill, .005, raw.diameter) &&
+      finite(raw.x) && finite(raw.y) && (!raw.netId || nets.has(raw.netId))) {
+    return { ...raw, layers: raw.layers?.filter((layer) => ['F.Cu', 'B.Cu'].includes(layer)) ?? ['F.Cu', 'B.Cu'] };
+  }
   if (!validId(raw?.id, 'V') || !inRange(raw?.diameter, .4, 5) ||
       !inRange(raw?.drill, .2, 4) || raw.drill > raw.diameter - .3 ||
       !boardContains(board, raw, raw.diameter / 2 + .25)) return null;
@@ -40,7 +44,10 @@ function normalizeVia(raw, board, nets) {
     diameter: round(raw.diameter), drill: round(raw.drill), netId };
 }
 
-function normalizeHole(raw, board) {
+function normalizeHole(raw, board, native) {
+  if (native && validId(raw?.id, 'H') && inRange(raw.diameter, .005, 60) && finite(raw.x) && finite(raw.y)) {
+    return { ...raw, plated: Boolean(raw.plated) };
+  }
   if (!validId(raw?.id, 'H') || !inRange(raw?.diameter, .3, 20) ||
       typeof raw.plated !== 'boolean' ||
       !boardContains(board, raw, raw.diameter / 2 + (raw.plated ? .6 : 0) + .25)) return null;
@@ -57,10 +64,10 @@ function normalizeText(raw, board) {
     size: round(raw.size), rotation: round(raw.rotation), layer: raw.layer };
 }
 
-function normalizeRows(rows, prefix, normalize) {
+function normalizeRows(rows, prefix, normalize, limit = MAX_FEATURES) {
   const result = [];
   const seen = new Set();
-  for (const raw of Array.isArray(rows) ? rows.slice(0, MAX_FEATURES) : []) {
+  for (const raw of Array.isArray(rows) ? rows.slice(0, limit) : []) {
     const feature = normalize(raw);
     if (!feature || seen.has(feature.id)) continue;
     seen.add(feature.id);
@@ -74,8 +81,8 @@ export function normalizePcbFeatures(document, pcb) {
   const board = pcb?.board;
   const nets = new Set(getPcbNets(document, pcb).map((net) => net.id));
   return {
-    vias: normalizeRows(pcb?.vias, 'V', (raw) => normalizeVia(raw, board, nets)),
-    holes: normalizeRows(pcb?.holes, 'H', (raw) => normalizeHole(raw, board)),
+    vias: normalizeRows(pcb?.vias, 'V', (raw) => normalizeVia(raw, board, nets, pcb.native), pcb.native ? 20000 : MAX_FEATURES),
+    holes: normalizeRows(pcb?.holes, 'H', (raw) => normalizeHole(raw, board, pcb.native)),
     texts: normalizeRows(pcb?.texts, 'S', (raw) => normalizeText(raw, board)),
   };
 }

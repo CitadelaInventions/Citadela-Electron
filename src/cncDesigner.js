@@ -103,7 +103,7 @@ function installImageConverter(place, saveSvg) {
   lookup('cncDesignImage').addEventListener('click', () => dialog.showModal());
 }
 
-export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, save, saveSvg }) {
+export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, save, saveSvg, openBoard }) {
   const svg = lookup('cncDesignPlan');
   const perspective = lookup('cncDesignPerspective');
   const stockForm = lookup('cncDesignStock');
@@ -427,7 +427,7 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
     status.textContent = notice;
     return true;
   }
-  installCncBoardImport(importPcb, getPcbMillingSettings);
+  installCncBoardImport(importPcb, getPcbMillingSettings, openBoard);
   fields(stockForm, stock);
   refresh();
   finishPlacement();

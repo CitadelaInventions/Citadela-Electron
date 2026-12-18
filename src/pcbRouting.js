@@ -22,7 +22,7 @@ const finite = (value, fallback) => Number.isFinite(Number(value)) ? Number(valu
 const color = (value, fallback) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
   ? value.toLowerCase() : fallback;
 const canonicalRef = (ref) => ref?.viaId ? { viaId: ref.viaId } :
-  { componentId: ref.componentId, pinId: ref.pinId };
+  ref?.junctionId ? { junctionId: ref.junctionId } : { componentId: ref.componentId, pinId: ref.pinId };
 const same = (a, b) => Math.abs(a.x - b.x) < EPS && Math.abs(a.y - b.y) < EPS;
 const point = (raw) => ({ x: round(Number(raw.x)), y: round(Number(raw.y)) });
 
@@ -49,14 +49,23 @@ function padNets(document, pcb) {
     for (const terminal of net.terminals) {
       if (Number.isFinite(terminal.x) && Number.isFinite(terminal.y)) {
         byPin.set(key(terminal), { netId: net.id, netName: net.name,
-          x: terminal.x, y: terminal.y });
+          x: terminal.x, y: terminal.y, layers: terminal.layers });
       }
     }
   }
   for (const via of pcb?.vias ?? []) {
     const net = byNetId.get(via.netId);
-    if (net) byPin.set(key({ viaId: via.id }), { netId: net.id,
-      netName: net.name, x: via.x, y: via.y });
+    if (net || pcb.native && !via.netId) byPin.set(key({ viaId: via.id }), { netId: net?.id || '',
+      netName: net?.name || '', x: via.x, y: via.y, layers: via.layers });
+  }
+  for (const { id, x, y, netId, layer } of pcb?.junctions ?? []) {
+    byPin.set(key({ junctionId: id }), { x, y, netId, layers: [layer] });
+  }
+  if (pcb.native && !document?.components?.length) {
+    for (const footprint of getPcbFootprints(document, pcb)) for (const pad of footprint.pads) {
+      if (!pad.netId && pad.layers?.length) byPin.set(key({ componentId: footprint.componentId, pinId: pad.pinId }),
+        { x: pad.x, y: pad.y, netId: '', layers: pad.layers });
+    }
   }
   return byPin;
 }
@@ -88,6 +97,7 @@ function pathFor(start, end, waypoints, bendAngle) {
 
 function validRef(ref) {
   if (ref && typeof ref.viaId === 'string') return /^V[1-9][0-9]{0,5}$/.test(ref.viaId);
+  if (ref && typeof ref.junctionId === 'string') return /^J[1-9][0-9]{0,5}$/.test(ref.junctionId);
   return ref && typeof ref.componentId === 'string' &&
     typeof ref.pinId === 'string' && ref.componentId.length <= 120 && ref.pinId.length <= 60;
 }
@@ -98,10 +108,14 @@ export function normalizePcbRouting(document, pcb = document?.pcb) {
   const features = normalizePcbFeatures(document, { ...pcb, board: base.board,
     placements: base.placements });
   const options = normalizePcbOptions(pcb?.options);
-  const byPin = padNets(document, { ...base, ...features });
+  if (base.native && Number.isFinite(pcb?.options?.boardThickness)) options.boardThickness = clamp(pcb.options.boardThickness, .05, 200);
+  const junctions = base.native && Array.isArray(pcb?.junctions) ? pcb.junctions.slice(0, 40000).filter((entry) =>
+    validRef({ junctionId: entry.id }) && Number.isFinite(entry.x) && Number.isFinite(entry.y) &&
+    typeof entry.netId === 'string' && ['F.Cu', 'B.Cu'].includes(entry.layer)) : [];
+  const byPin = padNets(document, { ...base, ...features, junctions });
   const seen = new Set();
   const traces = [];
-  for (const raw of Array.isArray(pcb?.traces) ? pcb.traces.slice(0, MAX_TRACES) : []) {
+  for (const raw of Array.isArray(pcb?.traces) ? pcb.traces.slice(0, base.native ? 20000 : MAX_TRACES) : []) {
     if (!raw || typeof raw.id !== 'string' || raw.id.length > 80 || !raw.id ||
         seen.has(raw.id) || !validRef(raw.from) || !validRef(raw.to) ||
         key(raw.from) === key(raw.to)) continue;
@@ -110,7 +124,8 @@ export function normalizePcbRouting(document, pcb = document?.pcb) {
     if (!from || !to || from.netId !== to.netId) continue;
     const rawWaypoints = Array.isArray(raw.waypoints) ? raw.waypoints :
       Array.isArray(raw.points) ? raw.points.slice(1, -1) : [];
-    if (rawWaypoints.length > 60 || rawWaypoints.some((entry) =>
+    const freeAngle = Boolean(base.native && raw.freeAngle);
+    if (rawWaypoints.length > (freeAngle ? 200 : 60) || rawWaypoints.some((entry) =>
       !Number.isFinite(entry?.x) || !Number.isFinite(entry?.y) ||
       Math.abs(entry.x) > 1000 || Math.abs(entry.y) > 1000)) continue;
     const waypoints = rawWaypoints.map(point);
@@ -120,22 +135,22 @@ export function normalizePcbRouting(document, pcb = document?.pcb) {
       from: canonicalRef(raw.from),
       to: canonicalRef(raw.to),
       waypoints,
-      points: pathFor(from, to, waypoints, bendAngle),
-      width: round(clamp(finite(raw.width, options.traceWidth), 0.15, 5)),
+      points: freeAngle ? [point(from), ...waypoints, point(to)] : pathFor(from, to, waypoints, bendAngle),
+      width: round(clamp(finite(raw.width, options.traceWidth), freeAngle ? .005 : .15, freeAngle ? 40 : 5)),
       isolation: round(clamp(finite(raw.isolation, options.isolationWidth), 0, 5)),
       color: color(raw.color, options.traceColor),
-      layer: raw.layer === 'B.Cu' ? 'B.Cu' : 'F.Cu', bendAngle,
+      layer: raw.layer === 'B.Cu' ? 'B.Cu' : 'F.Cu', bendAngle, ...(freeAngle && { freeAngle }),
     };
     if (trace.points.length < 2) continue;
     seen.add(trace.id);
     traces.push(trace);
   }
-  return { ...base, ...features, options, traces };
+  return { ...base, ...features, options, traces, ...(base.native && { junctions }) };
 }
 
-function nextId(traces) {
+function nextId(traces, limit = MAX_TRACES) {
   const used = new Set(traces.map((trace) => trace.id));
-  for (let index = 1; index <= MAX_TRACES; index += 1) {
+  for (let index = 1; index <= limit; index += 1) {
     if (!used.has(`T${index}`)) return `T${index}`;
   }
   throw new Error('The board has reached its trace limit.');
@@ -162,6 +177,9 @@ export function routePcbPads(document, pcb, from, to, settings = {}) {
     ...current.options, traceWidth: settings.width ?? current.options.traceWidth,
     copperLayer: settings.layer ?? current.options.copperLayer, bendAngle: settings.bendAngle ?? current.options.bendAngle,
   });
+  if ([source, target].some(({ layers }) => layers && !layers.includes(layer))) {
+    throw new Error('Choose a copper layer available on both endpoints.');
+  }
   let rawWaypoints = settings.waypoints ?? [];
   if (!Array.isArray(rawWaypoints) || rawWaypoints.length > 60 || rawWaypoints.some((entry) =>
     !Number.isFinite(entry?.x) || !Number.isFinite(entry?.y))) {
@@ -173,7 +191,7 @@ export function routePcbPads(document, pcb, from, to, settings = {}) {
     if (!rawWaypoints) throw new Error('No clear trace route fits this layer. Move a part, use a via, or choose another layer.');
     if (rawWaypoints.length > 60) throw new Error('This route needs more than 60 bends. Use a via to split the route.');
   }
-  const id = nextId(current.traces);
+  const id = nextId(current.traces, current.native ? 20000 : MAX_TRACES);
   const result = normalizePcbRouting(document, { ...current, traces: [...current.traces, {
     id, from, to, waypoints: rawWaypoints,
     width,
@@ -190,13 +208,17 @@ export function routePcbPads(document, pcb, from, to, settings = {}) {
 export function movePcbTraceVertex(document, pcb, traceId, pointIndex, x, y) {
   const current = normalizePcbRouting(document, pcb);
   const trace = current.traces.find((item) => item.id === traceId);
-  if (!trace || !Number.isInteger(pointIndex) || pointIndex <= 0 ||
-      pointIndex >= trace.points.length - 1 || !Number.isFinite(x) || !Number.isFinite(y)) {
+  const terminal = pointIndex === 0 ? trace?.from : pointIndex === trace?.points.length - 1 ? trace?.to : null;
+  if (!trace || !Number.isInteger(pointIndex) || pointIndex < 0 ||
+      pointIndex >= trace.points.length || terminal && !terminal.junctionId || !Number.isFinite(x) || !Number.isFinite(y)) {
     throw new Error('Select an interior trace bend to move.');
   }
+  const next = { x: round(x), y: round(y) };
   const waypoints = trace.points.slice(1, -1);
-  waypoints[pointIndex - 1] = { x: round(x), y: round(y) };
+  if (!terminal) waypoints[pointIndex - 1] = next;
+  const junctions = current.junctions?.map((node) => node.id === terminal?.junctionId ? { ...node, ...next } : node);
   const result = normalizePcbRouting(document, { ...current,
+    junctions,
     traces: current.traces.map((item) => item.id === traceId ?
       { ...item, waypoints } : item) });
   const issue = routeIssue(document, result, traceId);
@@ -204,17 +226,47 @@ export function movePcbTraceVertex(document, pcb, traceId, pointIndex, x, y) {
   return result;
 }
 
+export function insertPcbTraceBend(document, pcb, traceId, coordinate) {
+  const current = normalizePcbRouting(document, pcb);
+  const trace = current.traces.find(({ id }) => id === traceId);
+  if (!trace?.freeAngle || trace.waypoints.length >= 200) return current;
+  const path = trace.points;
+  let best = null;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i], dx = b.x - a.x, dy = b.y - a.y;
+    const t = ((coordinate.x - a.x) * dx + (coordinate.y - a.y) * dy) / (dx * dx + dy * dy);
+    if (!(t > .01 && t < .99)) continue;
+    const point = { x: a.x + t * dx, y: a.y + t * dy };
+    const gap = Math.hypot(point.x - coordinate.x, point.y - coordinate.y);
+    if (!best || gap < best.gap) best = { point, gap, index: i - 1 };
+  }
+  if (!best) return current;
+  const waypoints = [...trace.waypoints];
+  waypoints.splice(best.index, 0, best.point);
+  return normalizePcbRouting(document, { ...current, traces: current.traces.map((item) =>
+    item.id === traceId ? { ...item, waypoints } : item) });
+}
+
 export function updatePcbTrace(document, pcb, traceId, changes) {
   const current = normalizePcbRouting(document, pcb);
   const trace = current.traces.find((item) => item.id === traceId);
   if (!trace) throw new Error('The selected trace is no longer on this board.');
   if (changes.width !== undefined && (!Number.isFinite(changes.width) ||
-      changes.width < 0.15 || changes.width > 5)) throw new Error('Trace width must be 0.15–5 mm.');
+      changes.width < (trace.freeAngle ? .005 : .15) || changes.width > (trace.freeAngle ? 40 : 5))) {
+    throw new Error(trace.freeAngle ? 'Trace width must be 0.005–40 mm.' : 'Trace width must be 0.15–5 mm.');
+  }
   if (changes.color !== undefined && !/^#[0-9a-f]{6}$/i.test(changes.color)) {
     throw new Error('Choose a six-digit trace color.');
   }
   if (changes.layer !== undefined && !['F.Cu', 'B.Cu'].includes(changes.layer)) {
     throw new Error('Choose the top or bottom copper layer.');
+  }
+  if (changes.layer && changes.layer !== trace.layer) {
+    const pins = padNets(document, current);
+    if ([trace.from, trace.to].some((ref) => {
+      const { layers } = pins.get(key(ref)) || {};
+      return layers && !layers.includes(changes.layer);
+    })) throw new Error('One or both endpoints are unavailable on that layer.');
   }
   if (changes.isolation !== undefined && (!Number.isFinite(changes.isolation) ||
       changes.isolation < 0 || changes.isolation > 5)) throw new Error('Trace isolation must be 0–5 mm.');
@@ -246,7 +298,9 @@ export function getPcbConnectionGroups(document, current) {
     if (terminals.length < 2) continue;
     const viaTerminals = current.vias.filter((via) => via.netId === net.id)
       .map((via) => ({ viaId: via.id, x: via.x, y: via.y }));
-    const parent = new Map([...terminals, ...viaTerminals].map((terminal) =>
+    const junctionTerminals = (current.junctions || []).filter((junction) => junction.netId === net.id)
+      .map(({ id, x, y }) => ({ junctionId: id, x, y }));
+    const parent = new Map([...terminals, ...viaTerminals, ...junctionTerminals].map((terminal) =>
       [key(terminal), key(terminal)]));
     const find = (value) => {
       if (!parent.has(value)) return null;
@@ -315,20 +369,31 @@ function traceSegments(trace) {
 
 function traceConflicts(pcb, footprints) {
   const issues = [];
-  const landings = landingPoints(footprints, pcb.vias);
-  const tracks = pcb.traces.map((trace) => ({ trace, segments: traceSegments(trace) }));
-  for (const [index, { trace: a, segments: first }] of tracks.entries()) {
+  const landings = landingPoints(footprints, pcb.vias, pcb.junctions);
+  const tracks = pcb.traces.map((trace, order) => {
+    const padding = trace.width / 2 + pcb.options.clearance / 2;
+    const xs = trace.points.map(({ x }) => x), ys = trace.points.map(({ y }) => y);
+    return { trace, order, segments: traceSegments(trace), minX: Math.min(...xs) - padding, maxX: Math.max(...xs) + padding,
+      minY: Math.min(...ys) - padding, maxY: Math.max(...ys) + padding };
+  });
+  tracks.sort((a, b) => a.minX - b.minX);
+  for (const [index, { trace: a, order: aOrder, segments: first, maxX, maxY, minY }] of tracks.entries()) {
     for (let next = index + 1; next < tracks.length; next += 1) {
-      const { trace: b, segments: second } = tracks[next];
+      const { trace: b, order: bOrder, segments: second, minX: x, minY: bottom, maxY: top } = tracks[next];
+      if (x > maxX) break;
+      if (bottom > maxY || top < minY) continue;
       if (a.layer !== b.layer) continue;
+      if (a.freeAngle && b.freeAngle && a.netId && a.netId === b.netId) continue;
       const clearance = (a.width + b.width) / 2 + pcb.options.clearance;
       const shared = sharedLandings(a, b, landings, pcb.options.clearance);
       if (!first.some(([p, q]) => second.some(([r, s]) => copperConflict(p, q, r, s, clearance, shared)))) continue;
-      issues.push({ code: a.netId === b.netId ? 'trace-overlap' : 'short', traceId: b.id, otherTraceId: a.id,
-        message: `Traces ${a.id} and ${b.id} cross or violate clearance on ${a.layer}.` });
+      const [earlier, later] = aOrder < bOrder ? [a, b] : [b, a];
+      issues.push({ first: Math.min(aOrder, bOrder), second: Math.max(aOrder, bOrder),
+        issue: { code: a.netId === b.netId ? 'trace-overlap' : 'short', traceId: later.id, otherTraceId: earlier.id,
+          message: `Traces ${earlier.id} and ${later.id} cross or violate clearance on ${a.layer}.` } });
     }
   }
-  return issues;
+  return issues.sort((a, b) => a.first - b.first || a.second - b.second).map(({ issue }) => issue);
 }
 
 export function newPcbTraceConflict(document, previous, next) {
@@ -348,8 +413,8 @@ export function validatePcbRouting(document, pcb = document?.pcb) {
   const pads = footprints.flatMap((footprint) =>
     footprint.pads.map((pad) => ({ ...pad, componentId: footprint.componentId })));
   const byPin = padNets(document, current);
-  const boardEdges = current.board.points.map((start, index, vertices) =>
-    [start, vertices[(index + 1) % vertices.length]]);
+  const boardEdges = [current.board.points, ...(current.board.cutouts || [])].flatMap((ring) =>
+    ring.map((start, index) => [start, ring[(index + 1) % ring.length]]));
   const features = [
     ...current.vias.map((via) => ({ ...via, radius: via.diameter / 2,
       label: `Via ${via.id}` })),
@@ -382,12 +447,14 @@ export function validatePcbRouting(document, pcb = document?.pcb) {
       issues.push({ code: 'outside-board', traceId: trace.id,
         message: `Trace ${trace.id} leaves the board outline.` });
     }
-    if (segments.some(([a, b]) => {
+    if (!trace.freeAngle && segments.some(([a, b]) => {
       const dx = Math.abs(b.x - a.x), dy = Math.abs(b.y - a.y);
       return dx > EPS && dy > EPS && (trace.bendAngle === 90 || Math.abs(dx - dy) > 0.002);
     })) issues.push({ code: 'invalid-bend', traceId: trace.id,
       message: `Trace ${trace.id} has a segment outside its ${trace.bendAngle}° routing mode.` });
     for (const pad of pads) {
+      if (pad.layers && !pad.layers.includes(trace.layer)) continue;
+      if (trace.freeAngle && trace.netId && pad.netId === trace.netId) continue;
       if ([trace.from, trace.to].some((ref) => key(ref) === key(pad))) continue;
       if (segments.some(([a, b]) => pointSegmentDistance(pad, a, b) <
           clearance + (pad.diameter ?? 2.2) / 2 - EPS)) {
@@ -407,6 +474,8 @@ export function validatePcbRouting(document, pcb = document?.pcb) {
       }
     }
     for (const via of current.vias) {
+      if (via.layers && !via.layers.includes(trace.layer)) continue;
+      if (trace.freeAngle && trace.netId && via.netId === trace.netId) continue;
       if (trace.from.viaId === via.id || trace.to.viaId === via.id) continue;
       if (segments.some(([a, b]) => pointSegmentDistance(via, a, b) <
           clearance + via.diameter / 2 - EPS)) {

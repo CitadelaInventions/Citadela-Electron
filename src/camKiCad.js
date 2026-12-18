@@ -1,4 +1,5 @@
 import { anglePath, arcThrough, evenOddRings, gap, joinCopper, shapePath, strokePaths, unionSolid } from './camImportGeometry.js';
+import { editableBoard } from './pcbNativeImport.js';
 
 function readTree(source) {
   const root = [], stack = [root];
@@ -54,9 +55,16 @@ function graphicPath(node) {
   }
 }
 
-export function readKiCad(source) {
+export function readKiCad(source, editable = false) {
   const tree = readTree(source);
   const board = { layers: [], outlinePaths: [], drills: [], warnings: [] };
+  const native = editable && editableBoard(Number(part(part(tree, 'general'), 'thickness')?.[1]) || 1.6);
+  if (native) board.editable = native;
+  const nets = new Map(children(tree, 'net').map(([, id, name]) => [id, name]));
+  const netOf = (node) => {
+    const [, id, name] = part(node, 'net') || [];
+    return name ?? nets.get(id) ?? id ?? '';
+  };
   const names = (part(tree, 'layers') || []).filter(Array.isArray).map((definition) => definition[1]).filter(copperLayer);
   const layers = new Map(names.map((name) => [name, { solid: [], zones: [] }]));
   const problems = new Set();
@@ -77,7 +85,9 @@ export function readKiCad(source) {
     const distance = Math.abs(w - h) / 2;
     const slot = oval && distance > .001 ? [1, -1].map((sign) => transform(
       { x: w > h ? sign * distance : 0, y: h > w ? sign * distance : 0 }, center, angle)) : undefined;
-    board.drills.push({ ...center, diameter, path: slot });
+    const hole = { ...center, diameter, path: slot };
+    board.drills.push(hole);
+    return hole;
   }
   function graphic(node, center = { x: 0, y: 0 }, angle = 0) {
     const name = part(node, 'layer')?.[1];
@@ -92,22 +102,28 @@ export function readKiCad(source) {
     else {
       const width = Number(part(part(node, 'stroke'), 'width')?.[1] ?? part(node, 'width')?.[1] ?? 0);
       const fill = part(node, 'fill')?.[1];
-      if (fill === 'solid' || fill === 'yes') add(name, [path]);
-      if (width > 0) add(name, strokePaths([path], width));
+      const rings = fill === 'solid' || fill === 'yes' ? [path] : [];
+      if (width > 0) rings.push(...strokePaths([path], width));
+      add(name, rings);
+      if (native && rings.length) native.copper.push({ layer: name, rings: unionSolid(rings) });
     }
   }
   function footprint(node) {
     const center = xy(part(node, 'at')), angle = rotation(node);
+    const title = children(node, 'property').find((entry) => entry[1] === 'Reference')?.[2]
+      || children(node, 'fp_text').find((entry) => entry[1] === 'reference')?.[2];
+    const model = { name: node[1], ref: title, origin: center, pads: [] };
     for (const pad of children(node, 'pad')) {
       const [, number, type, shape] = pad;
       const pos = transform(xy(part(pad, 'at')), center, angle);
       const degrees = rotation(pad);
       const [, w, h] = part(pad, 'size') || [];
       const drillData = part(pad, 'drill');
-      if (drillData) drill(pos, drillData, degrees);
-      if (type === 'np_thru_hole') continue;
+      const hole = drillData && drill(pos, drillData, degrees);
       const padLayers = part(pad, 'layers')?.slice(1) || [];
-      const usedLayers = padLayers.includes('*.Cu') ? names : padLayers.filter(copperLayer);
+      const usedLayers = type === 'np_thru_hole' ? [] : padLayers.includes('*.Cu') ? names : padLayers.filter(copperLayer);
+      const editablePad = { number, center: pos, layers: usedLayers, net: netOf(pad), rings: [], drill: hole };
+      if (native && (usedLayers.length || hole)) model.pads.push(editablePad);
       if (!usedLayers.length) continue;
       if (!['circle', 'oval', 'rect', 'roundrect'].includes(shape) || part(pad, 'chamfer') || part(pad, 'padstack')) {
         problems.add(`Pad ${number || 'without number'} uses unsupported ${shape} or padstack geometry.`);
@@ -116,7 +132,9 @@ export function readKiCad(source) {
       const rounding = Number(part(pad, 'roundrect_rratio')?.[1] || 0) * Math.min(Number(w), Number(h));
       const path = shapePath(pos, Number(w), Number(h), shape, degrees, rounding);
       for (const name of usedLayers) add(name, [path]);
+      if (native) editablePad.rings = [path];
     }
+    if (native) native.footprints.push(model);
     for (const child of node) if (Array.isArray(child) && child[0].startsWith('fp_')) graphic(child, center, angle);
   }
   for (const node of tree.slice(1).filter(Array.isArray)) {
@@ -125,17 +143,21 @@ export function readKiCad(source) {
     else if (type === 'segment' || type === 'arc') {
       const start = xy(part(node, 'start')), end = xy(part(node, 'end'));
       const path = type === 'arc' ? arcThrough(start, xy(part(node, 'mid')), end) : [start, end];
-      add(name, strokePaths([path], Number(part(node, 'width')?.[1])));
+      const width = Number(part(node, 'width')?.[1]);
+      add(name, strokePaths([path], width));
+      if (native) native.tracks.push({ layer: name, points: path, width, net: netOf(node) });
     } else if (type === 'via') {
       const center = xy(part(node, 'at'));
-      drill(center, part(node, 'drill'));
+      const hole = drill(center, part(node, 'drill'));
       const [, first, last] = part(node, 'layers') || [];
       const start = names.indexOf(first), end = names.indexOf(last);
       if (start < 0 || end < 0 || part(node, 'padstack')) problems.add('A via uses an unsupported layer span or padstack.');
       else {
         const diameter = Number(part(node, 'size')?.[1]);
         const ring = shapePath(center, diameter, diameter, 'circle');
-        for (const layer of names.slice(Math.min(start, end), Math.max(start, end) + 1)) add(layer, [ring]);
+        const span = names.slice(Math.min(start, end), Math.max(start, end) + 1);
+        for (const layer of span) add(layer, [ring]);
+        if (native) native.vias.push({ ...center, diameter, drill: hole.diameter, layers: span, net: netOf(node) });
       }
     } else if (type === 'zone') {
       if (part(node, 'keepout') || part(node, 'rule_area')) continue;
@@ -143,7 +165,11 @@ export function readKiCad(source) {
       if (!filled.length && part(node, 'fill')?.[1] === 'yes') problems.add('A copper zone is unfilled. Refill zones in KiCad and save the board.');
       for (const polygon of filled) {
         const layer = part(polygon, 'layer')?.[1] || name;
-        if (layer) add(layer, evenOddRings([points(polygon)]), true);
+        if (layer) {
+          const rings = evenOddRings([points(polygon)]);
+          add(layer, rings, true);
+          if (native) native.copper.push({ layer, rings, zone: true });
+        }
         else problems.add('A filled zone has no copper layer.');
       }
     } else if (type.startsWith('gr_')) graphic(node);

@@ -123,6 +123,10 @@ In **CNC → Simulation**, load or preview the G-code, then connect a controller
 
 **PCB → Fit Board to Parts** fits a rectangular outline around the placed parts, traces, vias, holes and silkscreen. It keeps their relative positions and can be undone.
 
+**PCB → Import PCB** opens native KiCad and EasyEDA boards as editable Citadela projects. Move or rotate footprints to carry their connected track ends, and double-click an imported track to add a bend. Save the edits with **Save**, or send the edited outer copper to **CNC Manufacturing → Open in CNC Designer**. Imports with incomplete copper or fixed fills remain available for reference. Refill and verify those layers in the source CAD before generating milling paths.
+
+**Tutorials** opens interactive circuits for the built-in components and demos based on the electrical models used by custom parts. Hover or click a schematic or 3D terminal to see its full pin name.
+
 **CNC Designer → Import PCB** accepts Gerber and Excellon files together or in a ZIP, KiCad `.kicad_pcb` boards, EasyEDA Standard PCB JSON, and EasyEDA Pro archives with readable board data, including `.epro` and `.epro2`. For Altium, Eagle, OrCAD, DipTrace and other PCB editors, use their Gerber and drill export. Preview the copper, outline and holes, select a milling side, and confirm the stock thickness and isolation width. When the importer flags missing copper or unsupported shapes, export the board as Gerbers before generating toolpaths.
 
 Use **CNC Designer → Preview PCB isolation** to generate just the imported isolation using the bit, feeds, and clearance from **PCB → CNC Manufacturing**. The cut width uses the actual pocket depth for tapered bits. If the standard Designer preview cannot fit the stock tool inside a pocket, it names the blocked object and estimates the widest region when possible.
