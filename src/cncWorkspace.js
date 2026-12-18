@@ -332,6 +332,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     },
     setVisible(value) {
       visible = value;
+      machine.setVisible(value);
       if (value) getScene().setVisible(true);
       else {
         stop();

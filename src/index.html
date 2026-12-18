@@ -211,7 +211,8 @@
                 <button id="pcbIsolationPreview" class="pcb-tool" type="button" aria-pressed="false" title="Show isolation geometry for the active copper layer">Show isolation</button>
               </div>
               <div class="pcb-option-field"><label for="pcbCncCopperLayer">Copper layer</label><select id="pcbCncCopperLayer"><option value="F.Cu">Front copper</option><option value="B.Cu">Back copper</option></select></div>
-              <div class="pcb-option-field"><label for="pcbIsolationWidth">Default trace isolation <span>mm per side</span></label><input id="pcbIsolationWidth" type="number" min="0" max="5" step="0.05" value="0.25" /></div>
+              <div class="pcb-option-field"><label for="pcbIsolationWidth"><strong id="pcbIsolationWidthLabel">Default trace isolation</strong> <span>mm per side</span></label><input id="pcbIsolationWidth" type="number" min="0" max="5" step="any" value="0.25" required /></div>
+              <label class="pcb-isolation-toggle"><input id="pcbFixedTraceIsolation" type="checkbox" /> Use fixed isolation for all traces</label>
               <div id="pcbSelectedIsolationField" class="pcb-option-field" hidden><label for="pcbSelectedIsolation"><strong id="pcbSelectedIsolationLabel">Trace isolation</strong> <span>mm per side</span></label><input id="pcbSelectedIsolation" type="number" min="0" max="5" step="any" /></div>
               <p id="pcbIsolationHint" class="pcb-options-note">Select a trace to set its isolation.</p>
               <button id="pcbExportSvg" class="pcb-tool pcb-cnc-export" type="button" title="Export the selected copper layer, isolation, outline and drills at 1:1 scale">Export SVG</button>
@@ -363,18 +364,29 @@
                 </div>
                 <h3 class="cnc-machine-heading">Jog</h3>
                 <div class="cnc-setup cnc-jog-values">
-                  <label>Step (mm) <input id="cncJogStep" type="number" min=".001" max="25" step="any" value="1" /></label>
-                  <label>Feed (mm/min) <input id="cncJogFeed" type="number" min="1" max="5000" step="any" value="100" /></label>
+                  <label>XY step (mm) <input id="cncJogXyStep" type="number" min=".001" max="25" step="any" value="1" required /></label>
+                  <label>Z step (mm) <input id="cncJogZStep" type="number" min=".001" max="25" step="any" value=".1" required /></label>
+                  <label>XY feed (mm/min) <input id="cncJogXyFeed" type="number" min="1" max="5000" step="any" value="100" required /></label>
+                  <label>Z feed (mm/min) <input id="cncJogZFeed" type="number" min="1" max="5000" step="any" value="50" required /></label>
                   <label class="cnc-full">XY jog clearance above surface (mm) <input id="cncJogClearance" type="number" min=".1" max="100" step="any" value="2" /></label>
                 </div>
-                <div class="cnc-jog-grid" role="group" aria-label="Jog machine axes">
-                  <button class="pcb-tool" type="button" data-jog="y+" disabled>Y+</button>
-                  <button class="pcb-tool" type="button" data-jog="z+" disabled>Z+</button>
-                  <button class="pcb-tool" type="button" data-jog="x−" disabled>X−</button>
-                  <button class="pcb-tool" type="button" data-jog="x+" disabled>X+</button>
-                  <button class="pcb-tool" type="button" data-jog="y−" disabled>Y−</button>
-                  <button class="pcb-tool" type="button" data-jog="z−" disabled>Z−</button>
+                <div class="cnc-jog-controller" role="group" aria-label="Jog machine axes">
+                  <div class="cnc-jog-dpad" role="group" aria-label="XY jog">
+                    <button class="pcb-tool" type="button" data-jog="y+" aria-label="Jog Y positive" disabled><span aria-hidden="true">↑</span> Y+</button>
+                    <button class="pcb-tool" type="button" data-jog="x-" aria-label="Jog X negative" disabled><span aria-hidden="true">←</span> X−</button>
+                    <span class="cnc-jog-hub" aria-hidden="true">XY</span>
+                    <button class="pcb-tool" type="button" data-jog="x+" aria-label="Jog X positive" disabled><span aria-hidden="true">→</span> X+</button>
+                    <button class="pcb-tool" type="button" data-jog="y-" aria-label="Jog Y negative" disabled><span aria-hidden="true">↓</span> Y−</button>
+                  </div>
+                  <div class="cnc-jog-rocker" role="group" aria-label="Z jog">
+                    <button class="pcb-tool" type="button" data-jog="z+" aria-label="Jog Z positive" disabled><span aria-hidden="true">↑</span> Z+</button>
+                    <button class="pcb-tool" type="button" data-jog="z-" aria-label="Jog Z negative" disabled><span aria-hidden="true">↓</span> Z−</button>
+                  </div>
+                  <button id="cncKeyboardJog" class="pcb-tool" type="button" aria-label="Keyboard jog" aria-pressed="false" aria-describedby="cncJogKeys" disabled>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6.5 9h.01m3.7 0h.01m3.7 0h.01m3.7 0h.01M6.5 12.5h.01m3.7 0h.01m3.7 0h.01m3.7 0h.01M8 16h8"/></svg>
+                  </button>
                   <button id="cncCancelJog" class="pcb-tool" type="button" disabled>Cancel jog</button>
+                  <p id="cncJogKeys" class="cnc-jog-keys" hidden>Arrows move XY · PgUp/PgDn move Z · Esc turns keyboard jog off</p>
                 </div>
                 <details class="cnc-machine-details">
                   <summary>Firmware settings</summary>

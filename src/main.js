@@ -455,10 +455,13 @@ function togglePcbPresentation(button, key) {
 
 function updateSelectedTraceIsolation() {
   const trace = doc.pcb?.traces?.find((item) => item.id === pcbSelectedTraceId);
+  const fixed = doc.pcb?.options?.fixedTraceIsolation;
   const input = $('pcbSelectedIsolation');
-  $('pcbSelectedIsolationField').hidden = !trace;
-  $('pcbIsolationHint').hidden = Boolean(trace);
-  input.disabled = !trace;
+  $('pcbSelectedIsolationField').hidden = !trace || fixed;
+  $('pcbIsolationHint').hidden = Boolean(trace) && !fixed;
+  $('pcbIsolationHint').textContent = fixed ? 'Applies to all traces on both copper layers.' : 'Select a trace to set its isolation.';
+  $('pcbIsolationWidthLabel').textContent = fixed ? 'Fixed trace isolation' : 'Default trace isolation';
+  input.disabled = !trace || fixed;
   input.value = trace?.isolation ?? '';
   $('pcbSelectedIsolationLabel').textContent = trace ? `Trace ${trace.id} isolation` : 'Trace isolation';
 }

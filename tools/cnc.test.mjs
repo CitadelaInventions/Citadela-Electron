@@ -65,4 +65,19 @@ const back = planPcbMilling(document, settings);
 const unmirrored = planPcbMilling(document, { ...settings, mirrorBack: false });
 const firstXY = (text) => Number(text.match(/G0 X([\d.]+)/)[1]);
 assert.ok(Math.abs(firstXY(back.text) + firstXY(unmirrored.text) - document.pcb.board.width) < 0.0002);
+
+const original = document.pcb.traces[0];
+const paired = { ...document, pcb: normalizePcbRouting(document, { ...document.pcb, traces: [
+  { ...original, isolation: .08 }, { ...original, id: 'T2', layer: 'B.Cu', isolation: .7 },
+] }) };
+const layerIsolation = (pcb, layer) => getPcbLayerGeometry(pcb, getPcbFootprints(paired, pcb), layer).isolation;
+const fixed = updatePcbOptions(paired, paired.pcb, { isolationWidth: .45, fixedTraceIsolation: true });
+assert.deepEqual(fixed.traces.map(({ isolation }) => isolation), [.08, .7], 'Remember per-trace values in fixed mode.');
+assert.deepEqual(layerIsolation(fixed, 'F.Cu'), layerIsolation(fixed, 'B.Cu'), 'Use the fixed width on both sides.');
+assert.notDeepEqual(layerIsolation(paired.pcb, 'F.Cu'), layerIsolation(fixed, 'F.Cu'));
+const restored = updatePcbOptions(paired, fixed, { fixedTraceIsolation: false, isolationWidth: paired.pcb.options.isolationWidth });
+assert.deepEqual(layerIsolation(restored, 'B.Cu'), layerIsolation(paired.pcb, 'B.Cu'));
+const zero = updatePcbOptions(paired, fixed, { isolationWidth: 0 });
+assert.deepEqual(layerIsolation(zero, 'F.Cu'), []);
+assert.deepEqual(layerIsolation(zero, 'B.Cu'), []);
 console.log('CNC tests passed: cutter geometry, isolation fit, depth passes, retracts, mirroring, and G-code playback.');

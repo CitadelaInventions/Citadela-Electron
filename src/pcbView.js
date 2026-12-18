@@ -68,6 +68,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     optionInputs: {
       traceWidth: document.getElementById('pcbTraceWidth'),
       isolationWidth: document.getElementById('pcbIsolationWidth'),
+      fixedTraceIsolation: document.getElementById('pcbFixedTraceIsolation'),
       bendAngle: document.getElementById('pcbBendAngle'),
       gridSize: document.getElementById('pcbGridSize'),
       clearance: document.getElementById('pcbClearance'),
@@ -472,7 +473,8 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     if (controls.airwireCount) controls.airwireCount.textContent = String(airwires.length);
     if (controls.rotate) controls.rotate.disabled = selected?.kind !== 'component';
     for (const [name, input] of Object.entries(controls.optionInputs)) {
-      if (input && document.activeElement !== input) input.value = String(pcb.options[name]);
+      if (input?.type === 'checkbox') input.checked = pcb.options[name];
+      else if (input && document.activeElement !== input) input.value = String(pcb.options[name]);
     }
     if (cncCopperLayer) cncCopperLayer.value = pcb.options.copperLayer;
     for (const input of [controls.workspaceGrid, controls.optionInputs.gridSize]) {
@@ -1044,11 +1046,16 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   }
   for (const [name, input] of [...Object.entries(controls.optionInputs), ['copperLayer', cncCopperLayer]]) {
     listen(input, 'change', () => {
+      if (name === 'isolationWidth' && !input.checkValidity()) {
+        input.value = String((currentPcb || layout()).options.isolationWidth);
+        routeHint('Enter an isolation width from 0 to 5 mm per side.', true, true);
+        return;
+      }
       const raw = input.value;
-      const value = input.type === 'number' || name === 'bendAngle' ||
+      const value = input.type === 'checkbox' ? input.checked : input.type === 'number' || name === 'bendAngle' ||
         name === 'gridSize' ? Number(raw) : raw;
       const next = updatePcbOptions(circuit(), currentPcb || layout(), { [name]: value });
-      input.value = String(next.options[name]);
+      if (input.type !== 'checkbox') input.value = String(next.options[name]);
       if (propose(next)) render(next);
     });
   }

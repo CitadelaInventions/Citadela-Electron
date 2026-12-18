@@ -813,9 +813,52 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .cnc-machine-coordinates { margin: 4px 0 11px; color: #30595f; font: 11px Consolas, monospace; }
 .cnc-machine-heading { margin: 13px 0 0; color: var(--brand-dark); font-size: 13px; }
 .cnc-zero-row, .cnc-jog-values { margin-block: 9px; align-items: end; }
-.cnc-jog-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin: 6px 0 13px; }
-.cnc-jog-grid .pcb-tool { justify-content: center; padding-inline: 5px; }
-#cncCancelJog { grid-column: span 2; }
+.pcb-isolation-toggle { display: flex; align-items: center; gap: 7px; color: #315d64; font-size: 11px; font-weight: 700; }
+.pcb-isolation-toggle input { accent-color: var(--brand); }
+.cnc-jog-controller {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 47px;
+  grid-template-areas: "xy z" "cancel keys" "hint hint";
+  gap: 8px 11px;
+  margin: 8px 0 13px;
+  padding: 10px;
+  border: 1px solid #d5e8e5;
+  border-radius: 17px;
+  background: #eaf5f3;
+}
+.cnc-jog-dpad {
+  grid-area: xy;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 44px));
+  grid-template-rows: repeat(3, 35px);
+  grid-template-areas: ". north ." "west hub east" ". south .";
+  justify-content: center;
+  gap: 2px;
+}
+.cnc-jog-controller [data-jog] { height: 100%; min-width: 0; gap: 3px; padding-inline: 3px; }
+.cnc-jog-controller [data-jog] span { font-size: 15px; }
+.cnc-jog-controller [data-jog="y+"] { grid-area: north; border-radius: 10px 10px 4px 4px; }
+.cnc-jog-controller [data-jog="y-"] { grid-area: south; border-radius: 4px 4px 10px 10px; }
+.cnc-jog-controller [data-jog="x-"] { grid-area: west; border-radius: 10px 4px 4px 10px; }
+.cnc-jog-controller [data-jog="x+"] { grid-area: east; border-radius: 4px 10px 10px 4px; }
+.cnc-jog-hub {
+  grid-area: hub;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #d7e9e5;
+  color: #36666d;
+  font-size: 10px;
+  font-weight: 750;
+}
+.cnc-jog-rocker { grid-area: z; align-self: center; display: grid; grid-template-rows: repeat(2, 35px); gap: 2px; }
+.cnc-jog-rocker button:first-child { border-radius: 10px 10px 4px 4px; }
+.cnc-jog-rocker button:last-child { border-radius: 4px 4px 10px 10px; }
+#cncKeyboardJog { grid-area: keys; padding-inline: 0; }
+#cncKeyboardJog[aria-pressed="true"] { border-color: #3b8e87; background: #cdeee7; color: #165550; }
+#cncKeyboardJog svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; }
+#cncCancelJog { grid-area: cancel; }
+.cnc-jog-keys { grid-area: hint; margin: 0; color: #365e65; font-size: 10.5px; line-height: 1.45; }
 .cnc-machine-details { padding: 8px; margin-top: 9px; border: 1px solid #d5e8e4; border-radius: 8px; color: #315d64; font-size: 11px; }
 .cnc-machine-details summary { font-weight: 700; cursor: pointer; }
 .cnc-machine-details summary + button { margin-top: 8px; }

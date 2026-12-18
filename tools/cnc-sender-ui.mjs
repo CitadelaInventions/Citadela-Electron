@@ -64,7 +64,41 @@ export async function checkCncSender(page) {
     const machinePanel = page.getByRole('tabpanel', { name: 'Machine' });
     await machinePanel.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('cncDroFrame').textContent === 'G54 · mm');
+    const keyboard = machinePanel.getByRole('button', { name: 'Keyboard jog' });
+    const up = machinePanel.getByRole('button', { name: 'Jog Y positive' });
+    for (const [label, value] of [['XY step (mm)', '1.75'], ['Z step (mm)', '.2'],
+      ['XY feed (mm/min)', '420'], ['Z feed (mm/min)', '65']]) {
+      await machinePanel.getByLabel(label, { exact: true }).fill(value);
+    }
+    async function waitForStep(command) {
+      await page.waitForFunction((text) => document.getElementById('cncConsoleLog').textContent.includes(text), command);
+      await page.waitForFunction(() => !document.querySelector('[data-jog="y+"]').disabled);
+      assert.ok(received.includes(command));
+    }
+    await up.click();
+    await waitForStep('$J=G91 G21 Y1.75 F420');
+    assert.equal(await keyboard.getAttribute('aria-pressed'), 'false');
+    await keyboard.click();
+    assert.equal(await keyboard.getAttribute('aria-pressed'), 'true');
+    const zStep = machinePanel.getByLabel('Z step (mm)', { exact: true });
+    await zStep.press('ArrowDown');
+    await zStep.fill('.2');
+    await keyboard.focus();
+    await page.keyboard.down('ArrowLeft');
+    await page.keyboard.down('ArrowLeft');
+    await page.keyboard.up('ArrowLeft');
+    await waitForStep('$J=G91 G21 X-1.75 F420');
+    await page.keyboard.press('PageUp');
+    await waitForStep('$J=G91 G21 Z0.2 F65');
+    await page.keyboard.press('Escape');
+    assert.equal(await keyboard.getAttribute('aria-pressed'), 'false');
+    await page.keyboard.press('ArrowDown');
+    await keyboard.click();
     await page.getByRole('tab', { name: 'Simulation' }).click();
+    assert.equal(await page.locator('#cncKeyboardJog').getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(received.filter((command) => command.startsWith('$J=')), [
+      '$J=G91 G21 Y1.75 F420', '$J=G91 G21 X-1.75 F420', '$J=G91 G21 Z0.2 F65',
+    ], 'Ignore held keys, arrows in form fields, and arrows while disarmed.');
     await page.locator('#cncLoadFile').setInputFiles({
       name: 'sender-check.nc', mimeType: 'text/plain',
       buffer: Buffer.from('G0 X4\nG1 X8 F100\nM30'),
@@ -99,6 +133,14 @@ export async function checkCncSender(page) {
 export async function checkPcbTransfer(page) {
   await page.getByRole('tab', { name: 'PCB', exact: true }).click();
   await page.getByRole('tab', { name: 'CNC Manufacturing' }).click();
+  const global = page.getByLabel('Use fixed isolation for all traces');
+  await global.check();
+  const width = page.getByLabel(/Fixed trace isolation/);
+  await width.fill('.45');
+  await width.press('Tab');
+  assert.equal(await width.inputValue(), '0.45');
+  assert.equal(await page.locator('#pcbSelectedIsolationField').isVisible(), false);
+  assert.match(await page.locator('#pcbIsolationHint').textContent(), /both copper layers/);
   await page.getByRole('button', { name: 'Open in CNC Designer' }).click();
   await page.waitForFunction(() => document.querySelector('.stage').dataset.view === 'designer');
   const objects = page.getByLabel('CNC design objects');

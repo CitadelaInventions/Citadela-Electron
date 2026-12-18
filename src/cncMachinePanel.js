@@ -1,6 +1,11 @@
 const formatAxes = (point) => point
   ? `X ${point.x.toFixed(3)}   Y ${point.y.toFixed(3)}   Z ${point.z.toFixed(3)}` : 'XYZ —';
 
+const JOG_KEYS = new Map([
+  ['ArrowLeft', 'x-'], ['ArrowRight', 'x+'], ['ArrowDown', 'y-'], ['ArrowUp', 'y+'],
+  ['PageDown', 'z-'], ['PageUp', 'z+'],
+]);
+
 const SETTING_NAMES = {
   10: 'Status report', 13: 'Report inches', 20: 'Soft limits', 21: 'Hard limits',
   22: 'Homing cycle', 23: 'Homing direction', 24: 'Homing feed', 25: 'Homing seek',
@@ -23,12 +28,31 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
   const log = node('cncConsoleLog');
   const menu = node('cncContextMenu');
   const jogHere = node('cncJogHere');
-  const jogButtons = [...node('cncMachinePanel').querySelectorAll('[data-jog]')];
+  const machinePanel = node('cncMachinePanel');
+  const keyboardJog = node('cncKeyboardJog');
+  const jogButtons = [...machinePanel.querySelectorAll('[data-jog]')];
+  const jogFields = { xy: { step: node('cncJogXyStep'), feed: node('cncJogXyFeed') },
+    z: { step: node('cncJogZStep'), feed: node('cncJogZFeed') } };
   const lines = [];
   let live = { connected: false, state: 'Disconnected', settings: [] };
   let switching = false;
   let settingsKey = '';
   let target;
+  let visible = false;
+  let keyboardArmed = false;
+  let stepPending = false;
+
+  for (const fields of Object.values(jogFields)) for (const input of Object.values(fields)) {
+    const key = `citadela.${input.id}`;
+    try {
+      input.value = localStorage.getItem(key) ?? input.defaultValue;
+      if (!input.checkValidity()) input.value = input.defaultValue;
+    } catch { input.value = input.defaultValue; }
+    input.addEventListener('change', () => {
+      if (!input.checkValidity()) return;
+      try { localStorage.setItem(key, input.value); } catch { /* Jog settings remain editable. */ }
+    });
+  }
 
   function showError(error) {
     errorOutput.textContent = String(error?.message ?? error).replace(/^Error invoking remote method .*?: Error: /, '');
@@ -65,6 +89,58 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
     return '';
   }
 
+  function canStep() {
+    return live.connected && !live.busy && !live.job?.active && live.state === 'Idle' && !stepPending;
+  }
+
+  function paintJog() {
+    const ready = canStep();
+    for (const button of jogButtons) button.disabled = !ready;
+    keyboardJog.disabled = !keyboardArmed && (!ready || !visible || machinePanel.hidden);
+    keyboardJog.setAttribute('aria-pressed', String(keyboardArmed));
+    keyboardJog.title = keyboardArmed ? 'Turn off keyboard jogging' : 'Turn on keyboard jogging';
+    node('cncJogKeys').hidden = !keyboardArmed;
+  }
+
+  function disarmKeyboard() {
+    if (!keyboardArmed) return;
+    keyboardArmed = false;
+    paintJog();
+  }
+
+  async function step(direction) {
+    if (!visible || machinePanel.hidden || !canStep()) return;
+    const axis = direction[0];
+    const fields = jogFields[axis === 'z' ? 'z' : 'xy'];
+    if (!fields.step.reportValidity() || !fields.feed.reportValidity()) return;
+    stepPending = true;
+    paintJog();
+    try {
+      await act('jog', { mode: 'step', axis,
+        distance: fields.step.valueAsNumber * (direction.endsWith('+') ? 1 : -1),
+        feed: fields.feed.valueAsNumber });
+    } finally {
+      stepPending = false;
+      paintJog();
+    }
+  }
+
+  function keyboardStep(event) {
+    if (!keyboardArmed || !visible || machinePanel.hidden || !menu.hidden || event.defaultPrevented ||
+      event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      document.querySelector('dialog[open]') ||
+      event.target.closest?.('input, textarea, select, [contenteditable], [role="textbox"]')) return;
+    const direction = JOG_KEYS.get(event.key);
+    if (!direction && event.key !== 'Escape') return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (direction) void step(direction);
+    else {
+      disarmKeyboard();
+      if (stepPending || live.state === 'Jog') void act('cancel-jog');
+    }
+  }
+
   function paint() {
     const options = getSender();
     const tcp = options.driver === 'tcp';
@@ -90,7 +166,8 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
     node('cncReadSettings').disabled = !idleOrAlarm;
     node('cncWriteSetting').disabled = !idle || !settings.value;
     node('cncConsoleSend').disabled = !idleOrAlarm && !(live.connected && !live.busy && live.state === 'Check');
-    jogButtons.forEach((button) => { button.disabled = !idle; });
+    if (!live.connected || job || ['Alarm', 'Door', 'Estop', 'Connection error'].includes(live.state)) disarmKeyboard();
+    paintJog();
     node('cncMachineState').textContent = live.connected
       ? `${live.path} · ${live.state}${live.workSystem ? ` · ${live.workSystem}` : ''}${live.identity ? ` · ${live.identity}` : ''}`
       : 'Disconnected';
@@ -156,6 +233,8 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
       node(`cnc${kind}Tab`).setAttribute('aria-selected', String(selected));
       node(`cnc${kind}Panel`).hidden = !selected;
     }
+    if (!machine) disarmKeyboard();
+    paintJog();
     if (machine && !live.connected && getSender().driver === 'serial') void list();
   }
   node('cncSimulationTab').addEventListener('click', () => chooseTab(false));
@@ -178,17 +257,20 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
   node('cncResume').addEventListener('click', () => {
     if (window.confirm('Resume the controller’s paused motion?')) void act('resume');
   });
-  node('cncCancelJog').addEventListener('click', () => act('cancel-jog'));
+  node('cncCancelJog').addEventListener('click', () => {
+    disarmKeyboard();
+    void act('cancel-jog');
+  });
+  keyboardJog.addEventListener('click', () => {
+    if (keyboardArmed) disarmKeyboard();
+    else if (visible && !machinePanel.hidden && canStep()) { keyboardArmed = true; paintJog(); }
+  });
   node('cncZeroWork').addEventListener('click', () => {
     const axes = node('cncZeroAxes').value;
     if (window.confirm(`Set G54 work zero for ${axes.toUpperCase()} at the current position?`)) void act('zero', { axes });
   });
   for (const button of jogButtons) {
-    button.addEventListener('click', () => act('jog', {
-      mode: 'step', axis: button.dataset.jog[0],
-      distance: node('cncJogStep').valueAsNumber * (button.dataset.jog.endsWith('+') ? 1 : -1),
-      feed: node('cncJogFeed').valueAsNumber,
-    }));
+    button.addEventListener('click', () => step(button.dataset.jog));
   }
   node('cncReadSettings').addEventListener('click', () => act('read-settings'));
   settings.addEventListener('change', () => { refreshSettingValue(); paint(); });
@@ -216,17 +298,27 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
     closeMenu();
     const block = currentJogBlock();
     if (block) { showError(block); return; }
+    if (!jogFields.xy.feed.reportValidity()) return;
     if (point && window.confirm(`Jog to G54 X ${point.x.toFixed(3)}, Y ${point.y.toFixed(3)} mm? Z stays at ${live.work.z.toFixed(3)} mm.`)) {
       void act('jog', { mode: 'work', x: point.x, y: point.y,
-        minimumZ: jogClearance(), feed: node('cncJogFeed').valueAsNumber });
+        minimumZ: jogClearance(), feed: jogFields.xy.feed.valueAsNumber });
     }
   });
   function clickOutside(event) { if (!menu.hidden && !menu.contains(event.target)) closeMenu(); }
   function escapeMenu(event) { if (event.key === 'Escape') closeMenu(); }
+  function visibilityChanged() { if (document.hidden) disarmKeyboard(); }
   document.addEventListener('pointerdown', clickOutside);
+  document.addEventListener('keydown', keyboardStep, true);
   document.addEventListener('keydown', escapeMenu);
+  document.addEventListener('visibilitychange', visibilityChanged);
+  window.addEventListener('blur', disarmKeyboard);
   return {
     closeMenu,
+    setVisible(value) {
+      visible = value;
+      if (!visible) disarmKeyboard();
+      paintJog();
+    },
     refreshTransport() {
       paint();
       if (!live.connected && getSender().driver === 'serial' && !node('cncMachinePanel').hidden) void list();
@@ -246,7 +338,10 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
     dispose() {
       unsubscribe?.();
       document.removeEventListener('pointerdown', clickOutside);
+      document.removeEventListener('keydown', keyboardStep, true);
       document.removeEventListener('keydown', escapeMenu);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+      window.removeEventListener('blur', disarmKeyboard);
     },
   };
 }

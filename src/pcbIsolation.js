@@ -57,18 +57,20 @@ export function getPcbLayerGeometry(pcb, footprints, layer) {
   const expanded = [];
   const drills = [];
   const endpointIsolation = new Map();
+  const defaultIsolation = pcb.options?.isolationWidth ?? 0;
+  const fixed = pcb.options?.fixedTraceIsolation === true;
   const refKey = (ref) => ref.viaId ? `via:${ref.viaId}` :
     ref.junctionId ? `junction:${ref.junctionId}` : `pad:${ref.componentId}:${ref.pinId}`;
   for (const trace of pcb.traces) {
     if (trace.layer !== layer) continue;
+    const isolation = fixed ? defaultIsolation : trace.isolation;
     copper.push(...bufferTrace(trace.points, trace.width / 2));
-    if (trace.isolation > 0) expanded.push(...bufferTrace(trace.points, trace.width / 2 + trace.isolation));
+    if (isolation > 0) expanded.push(...bufferTrace(trace.points, trace.width / 2 + isolation));
     for (const endpoint of [trace.from, trace.to].filter(Boolean)) {
       const key = refKey(endpoint);
-      endpointIsolation.set(key, Math.max(endpointIsolation.get(key) ?? 0, trace.isolation));
+      endpointIsolation.set(key, Math.max(endpointIsolation.get(key) ?? 0, isolation));
     }
   }
-  const defaultIsolation = pcb.options?.isolationWidth ?? 0;
   function addRings(rings, isolation) {
     copper.push(...rings);
     if (isolation > 0) {

@@ -36,6 +36,7 @@ export function normalizePcbOptions(input = {}) {
     gridSize: round(clamp(finite(raw.gridSize, DEFAULT_OPTIONS.gridSize), 0.1, 5)),
     clearance: round(clamp(finite(raw.clearance, DEFAULT_OPTIONS.clearance), 0.1, 2)),
     isolationWidth: round(clamp(finite(raw.isolationWidth, DEFAULT_OPTIONS.isolationWidth), 0, 5)),
+    fixedTraceIsolation: raw.fixedTraceIsolation === true,
     boardThickness: round(clamp(finite(raw.boardThickness, DEFAULT_OPTIONS.boardThickness), 0.6, 3.2)),
     solderMaskColor: color(raw.solderMaskColor, DEFAULT_OPTIONS.solderMaskColor),
   };
