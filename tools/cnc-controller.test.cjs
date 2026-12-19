@@ -87,6 +87,20 @@ async function exerciseConnection() {
   port.report('ok');
   await settings;
   port.report('<Idle|WPos:0,0,0>');
+  const { connectionId } = await machine.command('snapshot');
+  await assert.rejects(machine.command('tool-touch-off', { id: connectionId + 1, machineZ: 3, height: 1 }), /verified G54/);
+  port.report('<Idle|MPos:4,5,6|WCO:1,2,3|FS:0,0>');
+  await assert.rejects(machine.command('tool-touch-off', { id: connectionId, machineZ: 5, height: 1 }), /verified G54/);
+  const touched = machine.command('tool-touch-off', { id: connectionId, machineZ: 6, height: 1 });
+  assert.equal(port.writes.at(-1), 'G21 G10 L20 P1 Z1\n');
+  port.report('ok');
+  await touched;
+  port.report('<Idle|MPos:4,5,6|WCO:1,2,5>');
+  const start = (await machine.command('snapshot')).work;
+  await assert.rejects(machine.command('start-job', { key: 'drill', start, text: 'G0 Z2\nM30',
+    setup: { id: connectionId, x: 1, y: 2, z: 5, clearance: 2 } }), /Retract/);
+  await assert.rejects(machine.command('start-job', { key: 'drill', start, text: 'G0 Z2\nM30',
+    setup: { id: connectionId, x: 0, y: 2, z: 5, clearance: 1 } }), /setup changed/);
   time += 2000;
   await assert.rejects(machine.command('home'), /live controller status/);
   await machine.command('disconnect');

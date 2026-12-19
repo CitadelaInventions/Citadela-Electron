@@ -36,7 +36,7 @@ export async function checkCncDesigner(app, page, profile) {
   };
   await page.getByLabel('Place shape').selectOption('rectangle');
   await clickAt(30, 30);
-  await inspector.getByLabel('Operation').selectOption('outside');
+  await inspector.locator('select[name="operation"]').selectOption('outside');
   await inspector.getByLabel('Cut depth').fill('3');
   await inspector.getByLabel('Holding tabs').check();
   await inspector.getByLabel('Tab count').fill('3');
@@ -45,7 +45,7 @@ export async function checkCncDesigner(app, page, profile) {
   await page.getByRole('button', { name: '3D', exact: true }).click();
   await page.getByLabel('Place shape').selectOption('point');
   await design.getByLabel('3D CNC design').click();
-  assert.equal(await inspector.getByLabel('Operation').inputValue(), 'drill');
+  assert.equal(await inspector.locator('select[name="operation"]').inputValue(), 'drill');
   await page.getByRole('button', { name: '2D', exact: true }).click();
   await page.getByRole('button', { name: '＋ Text' }).click();
   await clickAt(73, 52);
@@ -78,7 +78,7 @@ export async function checkCncDesigner(app, page, profile) {
   await converter.getByRole('button', { name: 'Place on board' }).click();
   await clickAt(79, 24);
   assert.equal(await design.locator('[data-cnc-object]').count(), 4);
-  await inspector.getByLabel('Operation').selectOption('path');
+  await inspector.locator('select[name="operation"]').selectOption('path');
   await inspector.getByRole('button', { name: 'Preview toolpath' }).click();
   await page.waitForFunction(() => document.getElementById('cncFileName').textContent === 'Citadela-CNC-Design.nc', null, { timeout: 8000 });
   const gcodePath = path.join(profile, 'design-job.nc');
@@ -90,6 +90,23 @@ export async function checkCncDesigner(app, page, profile) {
   const contents = readFileSync(gcodePath, 'utf8');
   assert.match(contents, /Drill point[\s\S]+G1 Z-3/);
   assert.match(contents, /Rectangle[\s\S]+G1 Z-2\.7 F80/);
+
+  await page.getByRole('tab', { name: 'CNC Designer' }).click();
+  await inspector.getByLabel('Multi-operation job', { exact: true }).check();
+  await inspector.getByRole('button', { name: 'Preview toolpath' }).click();
+  await page.waitForFunction(() => document.getElementById('cncFileName').textContent.endsWith('.citadela-cnc'));
+  const stages = page.getByLabel('Preview operation');
+  assert.ok(await stages.locator('option').count() >= 3);
+  const bundlePath = path.join(profile, 'design-job.citadela-cnc');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, bundlePath);
+  await page.getByRole('button', { name: 'Export CNC job' }).click();
+  await page.waitForFunction(() => document.getElementById('statusText').textContent.includes('design-job.citadela-cnc'));
+  assert.equal(JSON.parse(readFileSync(bundlePath, 'utf8')).format, 'citadela-cnc-sequence');
+  await page.getByRole('tab', { name: 'CNC Designer' }).click();
+  await inspector.getByLabel('Multi-operation job', { exact: true }).uncheck();
+  await page.getByRole('tab', { name: 'CNC', exact: true }).click();
 
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].webContents.send('cnc:event', {
@@ -187,6 +204,17 @@ export async function checkEditablePcbAndTutorials(app, page, profile) {
   page.once('dialog', (confirmation) => confirmation.accept());
   await page.getByRole('button', { name: 'Open in CNC Designer' }).click();
   await page.waitForFunction(() => document.querySelector('.stage').dataset.view === 'designer');
+  await page.getByText('Object browser', { exact: true }).click();
+  await page.getByText('PCB parts by net', { exact: true }).click();
+  await page.getByText(/^SIGNAL ·/).click();
+  await page.getByLabel(/^Group Trace T1/).check();
+  await page.getByLabel(/^Group Via V1/).check();
+  await page.getByLabel('Group name', { exact: true }).fill('Trace and via');
+  await page.getByRole('button', { name: 'Group checked objects' }).click();
+  await page.getByLabel('Show selection only').check();
+  assert.equal(await page.locator('#cncDesignPlan [data-cnc-object]').count(), 2);
+  assert.equal(await page.locator('#cncDesignPlan [data-cnc-object="pcb:via:V1"]').count(), 1);
+  await page.getByLabel('Show selection only').uncheck();
   await page.getByRole('button', { name: 'Preview PCB isolation', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.stage').dataset.view === 'cnc');
 }

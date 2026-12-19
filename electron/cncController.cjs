@@ -82,6 +82,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
   let connection = null;
   let closing = false;
   let lastJob = null;
+  let connectionId = 0;
   let positionUnverified = false;
   let sender = { polling: true, interval: REPORT_INTERVAL, single: false, step: false };
   const ports = async () => (await listPorts()).map(({ path, manufacturer }) =>
@@ -93,6 +94,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     const fresh = c.reportAt !== null && now() - c.reportAt <= Math.max(MAX_REPORT_AGE, sender.interval * 3) && !c.fault;
     return {
       connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing || c.configuringWifi || c.job.active() || awaitingHome(c)),
+      connectionId: c.id,
       state: c.fault ? 'Connection error' : fresh ? c.report.state : 'Waiting for status',
       path: c.path, firmware: c.firmware, identity: c.identity, driver: c.driver, sender,
       wifi: c.firmware === 'grblhal' && c.driver === 'serial' && c.settings.has('73') && c.settings.has('70'),
@@ -289,7 +291,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     if (connection || closing) throw new Error('A CNC connection is already opening.');
     const port = driver === 'tcp' ? makeNetwork({ host, port: networkPort })
       : makePort({ path, baudRate: baud, autoOpen: false, dataBits: 8, stopBits: 1, parity: 'none' });
-    const c = connection = { port, path, firmware, driver, buffer: '', pending: null, report: null, reportAt: null,
+    const c = connection = { id: ++connectionId, port, path, firmware, driver, buffer: '', pending: null, report: null, reportAt: null,
       scale: null, offset: null, workSystem: null, identity: '', settings: new Map(), fault: null, needsSync: true,
       homeId: 0, homePosition: null, homeCompletedAt: null };
     c.job = createJobSender({ write: (data) => write(c, data), now, changed: () => {
@@ -366,6 +368,17 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         throw new Error('Start requires Idle, a verified position and active G54 work coordinates.');
       }
       if (typeof request.key !== 'string' || request.key.length > 80) throw new Error('Load a G-code program first.');
+      function verifySetup(state) {
+        if (!request.setup) return;
+        const { id, x, y, z, clearance } = request.setup;
+        if (state.connectionId !== id || !state.machine || !state.work || ![x, y, clearance].every(Number.isFinite) ||
+            (z !== undefined && (!Number.isFinite(z) || Math.abs(state.machine.z - state.work.z - z) > .005)) ||
+            Math.abs(state.machine.x - state.work.x - x) > .005 || Math.abs(state.machine.y - state.work.y - y) > .005) {
+          throw new Error('The controller or the verified G54 setup changed.');
+        }
+        if (state.work.z + .0005 < clearance) throw new Error(`Retract to at least Z ${clearance} mm before starting this operation.`);
+      }
+      verifySetup(live);
       if (!request.start || AXES.some((axis) => !Number.isFinite(request.start[axis]) ||
           Math.abs(request.start[axis] - live.work[axis]) > .05)) throw new Error('The confirmed start position changed. Review it before starting.');
       const blocks = prepareJob(request.text);
@@ -380,6 +393,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
           AXES.some((axis) => Math.abs(current.work[axis] - live.work[axis]) > .05)) {
         throw new Error('The active machine position changed. Review it before starting.');
       }
+      verifySetup(current);
       c.job.start(blocks, request.key, { ...sender, buffer: c.report.buffer });
       return;
     }
@@ -450,6 +464,18 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       c.offset = null;
       const axes = [...request.axes.toUpperCase()].map((axis) => `${axis}0`).join(' ');
       return send(c, `G10 L20 P1 ${axes}`, { motion: true });
+    }
+    if (action === 'tool-touch-off') {
+      const { id, machineZ, height } = request;
+      if (live.connectionId !== id || live.workSystem !== 'G54' || !live.work || !live.machine ||
+          live.spindle > 0 || positionUnverified || !Number.isFinite(machineZ) || Math.abs(machineZ - live.machine.z) > .005) {
+        throw new Error('Refresh the verified G54 position before setting the new tool’s Z reference.');
+      }
+      if (!Number.isFinite(height) || height < 0 || height > 100) throw new Error('Enter a touch-off height from 0 to 100 mm.');
+      c.offset = null;
+      await send(c, `G21 G10 L20 P1 Z${fmt(height)}`, { motion: true });
+      if (connection === c) write(c, '?');
+      return;
     }
     if (action === 'setting') {
       const { id, value } = request;

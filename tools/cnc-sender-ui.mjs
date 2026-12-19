@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { DEFAULT_STOCK } from '../src/cncDesignModel.js';
+import { planCncSequence } from '../src/cncSequence.js';
 
 export async function checkCncSender(page) {
   let phase = 'Idle';
   let x = 0;
   let line = 0;
+  let machineZ = 3;
+  let offsetZ = 0;
   let pending = '';
   let connection;
   const received = [];
@@ -13,7 +17,7 @@ export async function checkCncSender(page) {
     socket.setEncoding('ascii');
     socket.on('data', (data) => {
       for (const byte of data) {
-        if (byte === '?') socket.write(`<${phase}|WPos:${x},0,3|WCO:0,0,0|Ln:${line}|FS:100,0>\r\n`);
+        if (byte === '?') socket.write(`<${phase}|WPos:${x},0,${machineZ - offsetZ}|WCO:0,0,${offsetZ}|Ln:${line}|FS:100,0>\r\n`);
         else if (byte === '!') { received.push(byte); phase = 'Hold:0'; }
         else if (byte === '~') { received.push(byte); phase = 'Run'; }
         else if (byte === '\n') {
@@ -24,6 +28,12 @@ export async function checkCncSender(page) {
           if (block === '$$') socket.write('$13=0\r\n');
           if (block === '$G') socket.write('[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\r\n');
           if (block.startsWith('N2G1')) { phase = 'Run'; line = 2; x = 6; }
+          const touch = /^G21 G10 L20 P1 Z(.*)$/.exec(block);
+          if (touch) offsetZ = machineZ - Number(touch[1]);
+          const jog = /^\$J=G91 G21 Z([\d.-]+) F/.exec(block);
+          if (jog) machineZ += Number(jog[1]);
+          const rapid = /^N\d+G0Z([\d.-]+)$/.exec(block);
+          if (rapid) machineZ = offsetZ + Number(rapid[1]);
           socket.write('ok\r\n');
         } else pending += byte;
       }
@@ -118,6 +128,35 @@ export async function checkCncSender(page) {
     line = 0;
     x = 8;
     await page.waitForFunction(() => document.getElementById('cncRunPercent').textContent.startsWith('100%'));
+
+    const stock = { ...DEFAULT_STOCK, clearance: 2 };
+    const base = { width: 5, height: 5, depth: .2, rotation: 0 };
+    const combined = planCncSequence(stock, [
+      { ...base, name: 'Mill line', type: 'line', operation: 'path', x: 10, y: 10 },
+      { ...base, name: 'Drill hole', type: 'point', operation: 'drill', x: 27, y: 16, requiredDiameter: .8 },
+    ]);
+    await page.locator('#cncLoadFile').setInputFiles({ name: combined.file, mimeType: 'application/json', buffer: Buffer.from(combined.text) });
+    await page.waitForFunction(() => document.getElementById('cncFileName').textContent.endsWith('.citadela-cnc'));
+    await actions.getByRole('button', { name: 'Start', exact: true }).click();
+    const toolChange = page.getByRole('dialog', { name: 'Change CNC bit' });
+    await toolChange.waitFor();
+    assert.match(await toolChange.textContent(), /Drill bit · 0\.8 mm/);
+    assert.equal(received.some((block) => /G0X27Y16/.test(block)), false, 'The drill operation must wait for tool change.');
+    const next = toolChange.getByRole('button', { name: 'Run next operation' });
+    assert.equal(await next.isDisabled(), true);
+    await toolChange.getByLabel('Touch-off height above stock (mm)').fill('1');
+    await toolChange.getByRole('button', { name: 'Set work Z here' }).click();
+    await page.waitForFunction(() => document.getElementById('cncToolChangeZ').value === '1.000 mm' &&
+      document.getElementById('cncToolChangeStatus').textContent.startsWith('Work Z set.'));
+    assert.ok(received.includes('G21 G10 L20 P1 Z1'));
+    assert.equal(await next.isDisabled(), true, 'Wait for cutter clearance after touching off.');
+    await toolChange.getByLabel('Z jog step (mm)').fill('1.5');
+    await toolChange.getByRole('button', { name: 'Jog Z+', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cncToolChangeZ').value === '2.500 mm');
+    await next.click();
+    await toolChange.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.getElementById('cncRunPercent').textContent.startsWith('100%'));
+    assert.ok(received.some((block) => /G0X27Y16/.test(block)));
     await page.getByRole('tab', { name: 'Machine' }).click();
     await machinePanel.getByRole('button', { name: 'Disconnect' }).click();
     await page.waitForFunction(() => document.getElementById('cncMachineState').textContent === 'Disconnected');

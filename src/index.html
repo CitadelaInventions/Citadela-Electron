@@ -260,6 +260,13 @@
                   <button type="button" id="cncDesignPcb" class="pcb-tool">Use PCB size</button>
                 </form>
               </details>
+              <details class="cnc-machine-details" id="cncObjectBrowser">
+                <summary>Object browser</summary>
+                <label class="cnc-browser-toggle"><input type="checkbox" id="cncSoloObjects" /> Show selection only</label>
+                <div id="cncObjectTree" class="cnc-object-tree" aria-label="CNC object browser"></div>
+                <label class="cnc-design-item-picker">Group name <input id="cncObjectGroupName" maxlength="60" /></label>
+                <button type="button" class="pcb-tool" id="cncObjectGroupAdd" disabled>Group checked objects</button>
+              </details>
               <label class="cnc-design-item-picker">Objects <select id="cncDesignItems" aria-label="CNC design objects"></select></label>
               <form id="cncDesignItem" class="cnc-setup" hidden>
                 <label class="cnc-full">Name<input name="name" maxlength="60" required /></label>
@@ -274,6 +281,7 @@
                 <label data-cnc-shape>Height · mm<input name="height" type="number" min=".1" max="2000" step="any" required /></label>
                 <label>Rotation · °<input name="rotation" type="number" min="-360" max="360" step="any" required /></label>
                 <label>Cut depth · mm<input name="depth" type="number" min=".001" max="100" step="any" required /></label>
+                <label class="cnc-full" data-cnc-tool>Bit override · mm<input name="toolDiameter" type="number" min=".01" max="30" step="any" placeholder="Use stock bit" /></label>
                 <label class="cnc-full" data-cnc-text>Text<textarea name="text" rows="2" maxlength="100"></textarea></label>
                 <label data-cnc-text>Font<input name="font" list="cncDesignFonts" maxlength="60" required /></label>
                 <label data-cnc-text>Alignment<select name="align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
@@ -290,6 +298,7 @@
                 <button type="button" class="pcb-tool" id="cncDesignPcbPreview" hidden>Preview PCB isolation</button>
                 <button type="button" class="pcb-tool" id="cncDesignExport">Export G-code</button>
               </div>
+              <label class="cnc-browser-toggle"><input id="cncDesignMulti" type="checkbox" /> Multi-operation job</label>
               <p id="cncDesignStatus" class="cnc-status" role="status"></p>
             </section>
             <section id="cncPanel" class="detail-section cnc-panel" aria-label="CNC playback">
@@ -313,8 +322,9 @@
               </section>
               <div id="cncSimulationPanel" role="tabpanel" aria-labelledby="cncSimulationTab">
               <h2>CNC preview</h2>
-              <label class="cnc-file-picker">Load G-code<input id="cncLoadFile" type="file" accept=".nc,.ngc,.gcode,.tap,.txt" /></label>
+              <label class="cnc-file-picker">Load G-code or CNC job<input id="cncLoadFile" type="file" accept=".nc,.ngc,.gcode,.tap,.txt,.citadela-cnc" /></label>
               <strong id="cncFileName">No program loaded</strong>
+              <label id="cncStageField" class="cnc-design-item-picker" hidden>Preview operation <select id="cncStagePicker"></select></label>
               <p id="cncJobSummary" class="cnc-status"></p>
               <p id="cncJobNotice" class="cnc-status"></p>
               <div class="cnc-buttons">
@@ -480,6 +490,32 @@
           </div>
         </aside>
       </main>
+      <dialog id="cncToolChange" class="workspace-modal cnc-tool-change" aria-labelledby="cncToolChangeTitle">
+        <header><h2 id="cncToolChangeTitle">Change CNC bit</h2></header>
+        <p id="cncToolChangeOperation"></p>
+        <strong id="cncToolChangeBit"></strong>
+        <p>Wait for the spindle to stop, install the bit, then jog Z until the tip touches the stock or a gauge block.</p>
+        <div class="cnc-change-z"><span>G54 WPos Z</span><output id="cncToolChangeZ">—</output></div>
+        <div class="cnc-setup">
+          <label>Z jog step (mm)<input id="cncToolChangeStep" type="number" min=".001" max="25" step="any" value=".1" required /></label>
+          <label>Z jog feed (mm/min)<input id="cncToolChangeFeed" type="number" min="1" max="5000" step="any" value="50" required /></label>
+          <label class="cnc-full">Touch-off height above stock (mm)<input id="cncToolChangeHeight" type="number" min="0" max="100" step="any" value="0" required /></label>
+        </div>
+        <p class="cnc-status">Use 0 for direct contact with the stock, or enter the thickness of the gauge block.</p>
+        <div class="cnc-buttons">
+          <button type="button" class="pcb-tool" id="cncToolChangeUp">Jog Z+</button>
+          <button type="button" class="pcb-tool" id="cncToolChangeDown">Jog Z−</button>
+          <button type="button" class="pcb-tool" id="cncToolChangeCancelJog">Cancel jog</button>
+          <button type="button" class="pcb-tool" id="cncToolChangeRefresh">Refresh Z</button>
+        </div>
+        <div class="cnc-buttons">
+          <button type="button" class="pcb-tool" id="cncToolChangeSet">Set work Z here</button>
+          <button type="button" class="pcb-tool pcb-route-tool" id="cncToolChangeContinue">Run next operation</button>
+          <button type="button" class="pcb-tool cnc-stop" id="cncToolChangeEnd">End job</button>
+        </div>
+        <p id="cncToolChangeStatus" class="cnc-status" role="status"></p>
+        <p id="cncToolChangeError" class="cnc-error" role="alert"></p>
+      </dialog>
       <dialog id="tutorialDialog" class="workspace-modal tutorial-modal" aria-labelledby="tutorialTitle">
         <header><h2 id="tutorialTitle">Tutorials</h2><form method="dialog"><button class="pcb-tool" aria-label="Close tutorials">Close</button></form></header>
         <div class="tutorial-layout">

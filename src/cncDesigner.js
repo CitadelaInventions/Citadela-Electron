@@ -3,6 +3,8 @@ import { svgArtworkPaths, traceImage, traceText } from './cncArtwork.js';
 import { createCncDesignView3d } from './cncDesignView3d.js';
 import { effectiveCutDiameter } from './pcbMilling.js';
 import { installCncBoardImport } from './cncBoardImportDialog.js';
+import { createCncObjectBrowser } from './cncObjectBrowser.js';
+import { planCncSequence } from './cncSequence.js';
 
 const STORAGE = 'citadela-cnc-design';
 const SVG = 'http://www.w3.org/2000/svg';
@@ -114,6 +116,7 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
   const hint = lookup('cncDesignHint');
   const status = lookup('cncDesignStatus');
   const pcbPreview = lookup('cncDesignPcbPreview');
+  const multiInput = lookup('cncDesignMulti');
   const textCache = new WeakMap();
   let scene;
   let is3d = false;
@@ -122,17 +125,24 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
   let gesture;
   let drawings = [];
   let items = [];
+  let pcbBrowser = [];
+  let groups = [];
+  let focus = new Set();
+  let solo = false;
   let stock = { ...DEFAULT_STOCK };
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE));
     if (saved?.stock && Array.isArray(saved.items)) {
       for (const key of Object.keys(stock)) if (Number.isFinite(saved.stock[key])) stock[key] = saved.stock[key];
       items = saved.items.filter((item) => SHAPES[item.type]);
+      if (Array.isArray(saved.pcbBrowser)) pcbBrowser = saved.pcbBrowser;
+      if (Array.isArray(saved.groups)) groups = saved.groups;
+      multiInput.checked = saved.multi === true;
     }
   } catch { /* start with blank stock */ }
 
   function persist() {
-    try { localStorage.setItem(STORAGE, JSON.stringify({ stock, items })); }
+    try { localStorage.setItem(STORAGE, JSON.stringify({ stock, items, pcbBrowser, groups, multi: multiInput.checked })); }
     catch { status.textContent = 'Storage is full. Export the toolpath before closing the app.'; }
   }
 
@@ -165,6 +175,7 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
     }
     for (const [group, enabled] of [
       ['shape', !drill && selected.type !== 'text'], ['text', !drill && selected.type === 'text'],
+      ['tool', multiInput.checked && !selected.requiredDiameter && !selected.referenceOnly],
       ['tabs', !drill && !selected.openGeometry && selected.type !== 'line' && selected.operation !== 'pocket'],
       ['tab-size', !drill && !selected.openGeometry && selected.type !== 'line' && selected.operation !== 'pocket' && selected.tabs],
     ]) {
@@ -185,14 +196,21 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
   }
 
   function draw() {
-    drawings = items.map((item) => {
+    const toDraw = items.filter(({ id }) => !solo || !focus.size || focus.has(id));
+    const anchor = items.find((item) => item.pcbRole === 'copper') || items.find((item) => item.pcbImport);
+    if (anchor && focus.size) for (const { parts } of pcbBrowser) for (const part of parts) {
+      if (!focus.has(part.id)) continue;
+      toDraw.push({ ...anchor, ...part, operation: 'path', openGeometry: !part.closed, enabled: false, depth: 0,
+        art: { layers: [{ fraction: 1, paths: part.paths }] } });
+    }
+    drawings = toDraw.map((item) => {
       const layers = designGeometry(item, geometry(item));
       const points = layers.flatMap(({ paths }) => paths.flat());
       const bounds = points.reduce((rect, { x, y }) => ({
         left: Math.min(rect.left, x), right: Math.max(rect.right, x),
         bottom: Math.min(rect.bottom, y), top: Math.max(rect.top, y),
       }), { left: Infinity, right: -Infinity, bottom: Infinity, top: -Infinity });
-      return { item, layers, bounds, selected: item === selected };
+      return { item, layers, bounds, selected: focus.has(item.id) };
     });
     if (is3d && scene) { scene.update(stock, drawings); return; }
     const margin = Math.max(stock.width, stock.height) * .085;
@@ -225,8 +243,25 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
 
   function refresh() {
     inspector();
+    browser.render();
     draw();
     pcbPreview.hidden = !pcbIsolationItems().length;
+  }
+
+  const browser = createCncObjectBrowser({ getItems: () => items, getPcb: () => pcbBrowser, groups,
+    onFocus(ids, isolated) {
+      focus = new Set(ids);
+      solo = isolated;
+      selected = ids.length === 1 ? items.find((item) => item.id === ids[0]) : null;
+      inspector();
+      draw();
+    },
+    onSave: persist,
+  });
+  function chooseItem(item) {
+    selected = item;
+    focus = new Set(item ? [item.id] : []);
+    browser.sync([...focus]);
   }
 
   function pcbIsolationItems() {
@@ -263,7 +298,7 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
     item.x = rounded(cap(point.x, halfW, stock.width - halfW));
     item.y = rounded(cap(point.y, halfH, stock.height - halfH));
     items.push(item);
-    selected = item;
+    chooseItem(item);
     status.textContent = '';
     finishPlacement();
     refresh();
@@ -288,10 +323,11 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
       }
       const id = event.target.closest('[data-cnc-object]')?.dataset.cncObject;
       const pad = Math.max(.55, Math.max(stock.width, stock.height) * .009);
-      const picked = id ? items.find((item) => item.id === id) : drawings.findLast(({ bounds }) =>
+      const picked = id ? items.find((item) => item.id === id) : drawings.findLast(({ item, bounds }) =>
+        !item.id.startsWith('pcb:') &&
         point.x >= bounds.left - pad && point.x <= bounds.right + pad &&
         point.y >= bounds.bottom - pad && point.y <= bounds.top + pad)?.item;
-      selected = picked;
+      chooseItem(picked);
       if (picked) {
         gesture = { id: event.pointerId, item: picked, x: picked.x, y: picked.y, point };
         canvas.setPointerCapture(event.pointerId);
@@ -348,15 +384,16 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
   });
   itemForm.addEventListener('input', ({ target }) => {
     if (!selected || !target.name || !target.checkValidity()) return;
-    selected[target.name] = fieldValue(target);
+    if (target.name === 'toolDiameter' && !target.value) delete selected.toolDiameter;
+    else selected[target.name] = fieldValue(target);
     if (target.name === 'operation' && ['drill', 'pocket'].includes(selected.operation)) selected.tabs = false;
-    if (['operation', 'tabs', 'name'].includes(target.name)) inspector();
+    if (['operation', 'tabs', 'name'].includes(target.name)) { inspector(); browser.render(); }
     pcbPreview.hidden = !pcbIsolationItems().length;
     draw();
     persist();
   });
   itemPicker.addEventListener('change', () => {
-    selected = items.find((item) => item.id === itemPicker.value);
+    chooseItem(items.find((item) => item.id === itemPicker.value));
     refresh();
   });
   shapePicker.addEventListener('change', () => {
@@ -366,7 +403,7 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
   lookup('cncDesignText').addEventListener('click', () => place('text'));
   lookup('cncDesignDelete').addEventListener('click', () => {
     items = items.filter((item) => item !== selected);
-    selected = null;
+    chooseItem(null);
     refresh();
     persist();
   });
@@ -377,11 +414,17 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
     draw();
     persist();
   });
+  function syncMulti() {
+    lookup('cncDesignExport').textContent = multiInput.checked ? 'Export CNC job' : 'Export G-code';
+    inspector();
+  }
+  multiInput.addEventListener('change', () => { syncMulti(); persist(); });
   for (const [id, output] of [['cncDesignPreview', openPreview], ['cncDesignExport', save]]) {
     lookup(id).addEventListener('click', async () => {
       if (!stockForm.reportValidity() || (selected && !itemForm.reportValidity())) return;
       try {
-        const job = planCncDesign(stock, items.map((item) => ({ ...item, renderArt: geometry(item) })));
+        const prepared = items.map((item) => ({ ...item, renderArt: geometry(item) }));
+        const job = multiInput.checked ? planCncSequence(stock, prepared, getPcbMillingSettings) : planCncDesign(stock, prepared);
         status.textContent = job.notice;
         await output(job);
       } catch (error) {
@@ -419,7 +462,11 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
     }
     const imported = design.items.map((item) => ({ ...item, id: crypto.randomUUID() }));
     items = [...manual, ...imported];
-    selected = imported[0];
+    pcbBrowser = design.browser || [];
+    for (const group of groups) group.members = group.members.filter((id) => !id.startsWith('pcb:') && items.some((item) => item.id === id));
+    browser.reset();
+    solo = false;
+    chooseItem(imported[0]);
     fields(stockForm, stock);
     finishPlacement();
     refresh();
@@ -429,6 +476,7 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
   }
   installCncBoardImport(importPcb, getPcbMillingSettings, openBoard);
   fields(stockForm, stock);
+  syncMulti();
   refresh();
   finishPlacement();
   return {

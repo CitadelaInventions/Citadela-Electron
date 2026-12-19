@@ -4,6 +4,8 @@ import { createCncScene } from './cncScene.js';
 import { createCncMachinePanel } from './cncMachinePanel.js';
 import { createCncSenderOptions } from './cncSenderOptions.js';
 import { trackLiveProgress } from './cncLiveProgress.js';
+import { readCncSequence } from './cncSequence.js';
+import { createCncToolChange } from './cncToolChange.js';
 
 const STORAGE_KEY = 'citadela-cnc-tool-settings';
 
@@ -16,6 +18,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   const seek = element('cncProgress');
   const speed = element('cncPlaybackSpeed');
   const startInputs = ['cncStartX', 'cncStartY', 'cncStartZ', 'cncSurfaceZ'].map(element);
+  const stagePicker = element('cncStagePicker');
   let scene;
   let source;
   let generated;
@@ -34,6 +37,8 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let liveJobId;
   let liveDisplay = false;
   let starting = false;
+  let stageIndex = 0;
+  let sequence;
   const command = (action, data) => window.cncMachine?.command(action, data);
   const machine = createCncMachinePanel({
     onLiveState: (state) => {
@@ -41,11 +46,17 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       sender?.state(state);
       if (scene) scene.setMachineState(state);
       updateLiveJob();
+      toolChange.update();
     },
     getSurface: () => previewSurface,
     getSender: () => sender.settings,
   });
   sender = createCncSenderOptions(() => machine.refreshTransport());
+  const toolChange = createCncToolChange({ command, getState: () => liveState, continueJob: nextOperation,
+    endJob: () => {
+      if (liveState?.state === 'Jog') void command('cancel-jog').catch(() => {});
+      endSequence('Multi-operation job ended.');
+    } });
   function getScene() {
     if (!scene) {
       scene = createCncScene(element('cncViewport'), machine.openMenu);
@@ -79,6 +90,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     const valid = generated && generated.key === signature();
     setupExport.disabled = !valid;
     previewExport.disabled = !source?.designer && (!valid || source !== generated);
+    previewExport.textContent = source?.stages ? 'Export CNC job' : 'Export G-code';
     element('cncBackToSetup').textContent = source?.designer ? 'Back to CNC Designer' : 'PCB setup';
     if (generated && !valid) element('pcbMillingStatus').textContent = 'Preview again to include the latest board or tool settings.';
   }
@@ -87,18 +99,21 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     const state = liveState;
     const job = state?.job && state.job.key === jobKey ? state.job : null;
     const running = Boolean(state?.job?.active);
+    const locked = running || starting || Boolean(sequence);
     const connectionReady = state?.connected && !state.busy && !state.positionUnverified &&
       state.state === 'Idle' && state.workSystem === 'G54' && state.work;
-    element('cncRunStart').disabled = starting || !source || !connectionReady;
+    element('cncRunStart').disabled = locked || !source || !connectionReady || Boolean(source.stages && !state.machine);
     element('cncRunPause').disabled = !job?.active || job.phase !== 'streaming';
     const resume = element('cncRunResume');
     resume.disabled = !job?.canResume;
     resume.textContent = job?.phase === 'step' ? 'Next step' : 'Resume';
     element('cncRunStop').disabled = !state?.connected || !running || ['stopping', 'resetting'].includes(state.job.phase);
-    element('cncLoadFile').disabled = running || starting;
-    element('cncApplyStart').disabled = running || starting;
-    play.disabled = seek.disabled = element('cncRestart').disabled = !program || running || starting;
-    element('cncRunFile').textContent = source?.file ?? 'Load a program in Simulation.';
+    element('cncLoadFile').disabled = locked;
+    element('cncApplyStart').disabled = locked;
+    stagePicker.disabled = locked;
+    play.disabled = seek.disabled = element('cncRestart').disabled = !program || locked;
+    element('cncRunFile').textContent = sequence ? `Operation ${sequence.index + 1} of ${source.stages.length} · ${source.stages[sequence.index].name}`
+      : source?.file ?? 'Load a program in Simulation.';
     let status = 'Connect a controller in Machine.';
     if (state?.connected) {
       status = connectionReady ? 'Ready in G54.' : state.positionUnverified
@@ -113,11 +128,15 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       status = `${description} · ${job.accepted}/${job.total} blocks accepted`;
       if (job.message) status += ` · ${job.message}`;
     }
+    if (sequence?.phase === 'tool-change') status = 'Waiting for the next bit and verified work Z.';
     element('cncRunStatus').textContent = status;
     return job;
   }
 
   function updateLiveJob() {
+    if (sequence && (!liveState?.connected || liveState.connectionId !== sequence.id || liveState.positionUnverified)) {
+      endSequence('The multi-operation job ended when the verified connection or position was lost.');
+    }
     const job = showLive();
     if (!job || !liveProgram || !scene) return;
     if (job.id !== liveJobId) {
@@ -128,8 +147,27 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     }
     const progress = progressFor(job, liveState.work);
     if (liveDisplay) scene.displayLive(progress, liveProgram);
-    element('cncRunProgress').value = progress.percent;
-    element('cncRunPercent').textContent = `${progress.percent}%${progress.estimated && job.active ? ' estimated' : ''}${progress.line ? ` · Line ${progress.line}` : ''}`;
+    const percent = sequence ? Math.floor((sequence.index * 100 + progress.percent) / source.stages.length) : progress.percent;
+    element('cncRunProgress').value = percent;
+    element('cncRunPercent').textContent = `${percent}%${progress.estimated && job.active ? ' estimated' : ''}${progress.line ? ` · Line ${progress.line}` : ''}`;
+    if (sequence?.phase === 'running' && !starting) {
+      if (job.phase === 'complete') {
+        const index = sequence.index + 1;
+        if (index >= source.stages.length) endSequence();
+        else {
+          sequence.phase = 'tool-change';
+          toolChange.open({ ...sequence, index, count: source.stages.length, stage: source.stages[index] });
+          showLive();
+        }
+      } else if (['failed', 'stopped'].includes(job.phase)) endSequence();
+    }
+  }
+
+  function endSequence(message) {
+    sequence = null;
+    toolChange.close();
+    if (message) element('cncRunError').textContent = message;
+    showLive();
   }
 
   function shapeChanged() {
@@ -173,17 +211,21 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     else animationId = requestAnimationFrame(tick);
   }
 
-  function load(job) {
-    if (liveState?.job?.active || starting) throw new Error('Stop the live CNC job before replacing the program.');
+  function load(job, index = 0) {
+    if (liveState?.job?.active || starting || sequence) throw new Error('End the live CNC job before replacing the program.');
     const [x, y, z, surface] = startInputs.map((input) => input.valueAsNumber);
     if (!Number.isFinite(surface) || Math.abs(surface) > 500) throw new Error('Enter a PCB surface Z between −500 and 500 mm.');
-    const parsed = parseGcode(job.text, { start: { x, y, z } });
+    const parsed = parseGcode(job.stages?.[index].text ?? job.text, { start: { x, y, z } });
     previewSurface = surface;
     const view = getScene();
     view.setProgram(parsed, { surface, outline: job.outline });
     view.displayLive(null);
     stop();
     source = job;
+    stageIndex = index;
+    element('cncStageField').hidden = !job.stages;
+    stagePicker.replaceChildren(...(job.stages ?? []).map(({ name, bit }, i) => new Option(`${i + 1}. ${name} · ${bit}`, String(i))));
+    stagePicker.value = String(index);
     jobKey = crypto.randomUUID();
     liveProgram = null;
     progressFor = null;
@@ -193,7 +235,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     elapsed = 0;
     element('cncFileName').textContent = job.file;
     const duration = Math.max(1, Math.ceil(parsed.seconds));
-    element('cncJobSummary').textContent = `${parsed.moves.length.toLocaleString()} moves · ${Math.floor(duration / 60)}m ${duration % 60}s estimated`;
+    element('cncJobSummary').textContent = `${job.stages ? `Operation ${index + 1} of ${job.stages.length} · ` : ''}${parsed.moves.length.toLocaleString()} moves · ${Math.floor(duration / 60)}m ${duration % 60}s estimated`;
     element('cncError').textContent = '';
     seek.disabled = play.disabled = element('cncRestart').disabled = false;
     element('cncRunProgress').value = 0;
@@ -243,12 +285,24 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     if (!file) return;
     try {
       if (file.size > 10_000_000) throw new Error('Choose a G-code file up to 10 MB.');
-      load({ file: file.name, text: await file.text() });
-      element('cncJobNotice').textContent = '';
+      const text = await file.text();
+      const job = /\.citadela-cnc$/i.test(file.name) ? readCncSequence(text, file.name) : { file: file.name, text };
+      if (job.stages) { loadSequence(job); }
+      else load(job);
+      element('cncJobNotice').textContent = job.notice || '';
     } catch (error) {
       element('cncError').textContent = error.message;
     } finally { input.value = ''; }
   });
+  stagePicker.addEventListener('change', () => {
+    try { loadSequence(source, Number(stagePicker.value)); }
+    catch (error) { element('cncError').textContent = error.message; }
+  });
+  function loadSequence(job, index = 0) {
+    startInputs.forEach((field, i) => { field.value = [0, 0, job.stages[index].startZ, 0][i]; });
+    load({ ...job, designer: true }, index);
+    element('cncJobNotice').textContent = [job.notice, job.stages[index].notice].filter(Boolean).join(' · ');
+  }
 
   element('cncApplyStart').addEventListener('click', () => {
     if (!source) {
@@ -260,7 +314,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       else element('cncError').textContent = 'Enter a valid surface Z.';
       return;
     }
-    try { load(source); }
+    try { load(source, stageIndex); }
     catch (error) { element('cncError').textContent = error.message; }
   });
   play.addEventListener('click', () => {
@@ -293,22 +347,54 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     scene.setProgram(program, { surface: previewSurface, outline: source.outline });
   }
 
-  element('cncRunStart').addEventListener('click', async () => {
-    if (element('cncRunStart').disabled || !source) return;
+  async function runStage(stage, setup) {
     const state = liveState;
-    const file = source.file;
-    if (!window.confirm(`Run ${file} on ${state.path} in G54? Verify work zero, cutter clearance and spindle setup. The machine may move immediately.`)) return;
     starting = true;
     stop();
     showLive();
     element('cncRunError').textContent = '';
     try {
-      liveProgram = parseGcode(source.text, { start: state.work });
-      await command('start-job', { key: jobKey, text: source.text, start: state.work });
+      liveProgram = parseGcode(stage.text, { start: state.work });
+      jobKey = crypto.randomUUID();
+      if (source.stages) {
+        stageIndex = sequence.index;
+        stagePicker.value = String(stageIndex);
+        program = liveProgram;
+        previewSurface = 0;
+      }
+      await command('start-job', { key: jobKey, text: stage.text, start: state.work, setup });
     } catch (error) {
       liveProgram = null;
-      element('cncRunError').textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, '');
-    } finally { starting = false; showLive(); }
+      throw error;
+    } finally { starting = false; updateLiveJob(); }
+  }
+  async function nextOperation(setup) {
+    if (!sequence || sequence.phase !== 'tool-change') throw new Error('No tool change is pending.');
+    const session = sequence;
+    session.index += 1;
+    session.phase = 'running';
+    try { await runStage(source.stages[session.index], setup); }
+    catch (error) {
+      if (sequence === session) { session.index -= 1; session.phase = 'tool-change'; showLive(); }
+      throw error;
+    }
+    if (sequence === session && session.phase === 'running') toolChange.close();
+  }
+  element('cncRunStart').addEventListener('click', async () => {
+    if (element('cncRunStart').disabled || !source) return;
+    const state = liveState;
+    const first = source.stages?.[0];
+    const label = first ? `${source.stages.length} operations starting with ${first.name} using ${first.bit}` : source.file;
+    if (!window.confirm(`Run ${label} on ${state.path} in G54? Verify work zero, cutter clearance and spindle setup. The machine may move immediately.`)) return;
+    let setup;
+    if (first) {
+      const { connectionId: id, work, machine } = state;
+      const x = machine.x - work.x, y = machine.y - work.y, z = machine.z - work.z;
+      setup = { id, x, y, z, clearance: first.startZ };
+      sequence = { id, x, y, index: 0, phase: 'running' };
+    }
+    try { await runStage(first ?? source, setup); }
+    catch (error) { endSequence(error.message.replace(/^Error invoking remote method .*?: Error: /, '')); }
   });
   for (const [id, action] of [['cncRunPause', 'pause-job'], ['cncRunResume', 'resume-job'], ['cncRunStop', 'stop-job']]) {
     element(id).addEventListener('click', async () => {
@@ -324,6 +410,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     readMillingSettings: readSettings,
     isDesignerJob: () => Boolean(source?.designer),
     previewDesign(job) {
+      if (job.stages) { loadSequence(job); openPreview(); element('cncSimulationTab').click(); return; }
       startInputs.forEach((field, index) => { field.value = [0, 0, job.startZ, job.surface][index]; });
       load({ ...job, designer: true });
       element('cncJobNotice').textContent = job.notice;
@@ -341,6 +428,6 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       }
     },
     fit: () => scene?.fit(),
-    dispose() { stop(); machine.dispose(); scene?.dispose(); },
+    dispose() { stop(); toolChange.close(); machine.dispose(); scene?.dispose(); },
   };
 }

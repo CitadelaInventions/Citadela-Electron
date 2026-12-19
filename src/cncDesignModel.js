@@ -131,7 +131,7 @@ export function planCncDesign(settings, items) {
   const skipped = [];
   for (const item of ordered) {
     if ((item.operation === 'drill' || item.openGeometry) && item.requiredDiameter && Math.abs(settings.diameter - item.requiredDiameter) > .005) {
-      throw new Error(`${item.name} requires a ${item.requiredDiameter} mm bit. Export each cutter size as a separate job.`);
+      throw new Error(`${item.name} requires a ${item.requiredDiameter} mm bit. Enable Multi-operation job to schedule different bits together.`);
     }
     if (item.depth > settings.thickness) overcut += 1;
     const layers = designGeometry(item, item.renderArt || item.art);

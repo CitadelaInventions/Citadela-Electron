@@ -1,6 +1,42 @@
-import { getPcbFootprints } from './pcbLayout.js';
+import { getPcbFootprints, getPcbNets } from './pcbLayout.js';
 import { getPcbLayerGeometry } from './pcbIsolation.js';
 import { normalizePcbRouting } from './pcbRouting.js';
+
+function pcbBrowser(document, pcb, footprints, layer, normalized) {
+  const netList = getPcbNets(document, pcb);
+  const nets = new Map(netList.map(({ id, name }) => [id, name]));
+  const groups = new Map();
+  function add(net, id, label, paths, closed = false) {
+    const key = net || 'unassigned';
+    if (!groups.has(key)) groups.set(key, { id: key, name: nets.get(key) || 'Other PCB parts', parts: [] });
+    groups.get(key).parts.push({ id: `pcb:${id}`, name: label, closed, paths: paths.map((path) => path.map(normalized)) });
+  }
+  function roundShape({ x, y }, diameter) {
+    return Array.from({ length: 20 }, (_, i) => {
+      const angle = i * 2 * Math.PI / 20;
+      return { x: x + Math.cos(angle) * diameter / 2, y: y + Math.sin(angle) * diameter / 2 };
+    });
+  }
+  for (const trace of pcb.traces) {
+    if (trace.layer === layer) add(trace.netId, `trace:${trace.id}`, `Trace ${trace.id} · ${trace.width} mm`, [trace.points]);
+  }
+  for (const via of pcb.vias) {
+    if (!via.layers || via.layers.includes(layer)) add(via.netId, `via:${via.id}`, `Via ${via.id} · Ø ${via.drill} mm`, [roundShape(via, via.diameter)], true);
+  }
+  const pinNets = new Map();
+  for (const net of netList) for (const terminal of net.terminals) {
+    pinNets.set(`${terminal.componentId}:${terminal.pinId}`, net.id);
+  }
+  for (const part of footprints) for (const pad of part.pads) {
+    if (pad.layers && !pad.layers.includes(layer)) continue;
+    const key = `${part.componentId}:${pad.pinId}`;
+    add(pinNets.get(key), `pad:${key}`, `${part.reference || part.componentId} · Pad ${pad.number}`,
+      pad.rings?.length ? pad.rings : [roundShape(pad, pad.diameter)], true);
+  }
+  for (const hole of pcb.holes) add('', `hole:${hole.id}`, `Hole ${hole.id} · Ø ${hole.diameter} mm`,
+    hole.path ? [hole.path] : [roundShape(hole, hole.diameter)], !hole.path);
+  return [...groups.values()].sort((a, b) => Number(a.id === 'unassigned') - Number(b.id === 'unassigned') || a.name.localeCompare(b.name));
+}
 
 export function createPcbCncDesign(document, { mirrorBack, depth }) {
   const pcb = normalizePcbRouting(document);
@@ -54,5 +90,6 @@ export function createPcbCncDesign(document, { mirrorBack, depth }) {
       { requiredDiameter: diameter, openGeometry: true }));
   }
   return { items, stock: { width: board.width, height: board.height, thickness },
+    browser: pcbBrowser(document, pcb, footprints, layer, normalized),
     notice: referenceOnly ? 'PCB imported. Copper isolation is for reference until the source geometry and fills are verified.' : undefined };
 }

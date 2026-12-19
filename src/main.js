@@ -2233,20 +2233,22 @@ async function exportSvg() {
 }
 
 async function saveGcode(job) {
+  const label = job.stages ? 'CNC job' : 'G-code';
+  const filename = job.stages ? 'Citadela-CNC-Job.citadela-cnc' : job.file;
   try {
     if (window.circuitFiles?.saveGcode) {
-      const result = await window.circuitFiles.saveGcode(job.file, job.text);
-      if (!result.canceled) status(`G-code saved to ${result.path}`);
+      const result = await window.circuitFiles.saveGcode(filename, job.text);
+      if (!result.canceled) status(`${label} saved to ${result.path}`);
       return;
     }
     const url = URL.createObjectURL(new Blob([job.text], { type: 'text/plain' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = job.file;
+    link.download = filename;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    status(`G-code downloaded · ${job.file}`);
-  } catch (error) { status(`Could not export G-code: ${error.message}`, true); }
+    status(`${label} downloaded · ${filename}`);
+  } catch (error) { status(`Could not export ${label}: ${error.message}`, true); }
 }
 
 async function open() {

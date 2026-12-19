@@ -968,15 +968,21 @@ ipcMain.handle('pcb:save-gcode', async (event, filename, contents) => {
     throw new Error('G-code export is available in the main window.');
   }
   const isDesign = filename === 'Citadela-CNC-Design.nc';
+  const isSequence = filename === 'Citadela-CNC-Job.citadela-cnc';
   const validFilename = isDesign || (typeof filename === 'string' && /^Citadela-Isolation-(front|back)\.nc$/.test(filename));
   const header = isDesign ? '; Citadela CNC Designer\n' : '; Citadela Electron PCB isolation\n';
-  if (!validFilename || typeof contents !== 'string' || contents.length > 10_000_000 ||
-      !contents.startsWith(header) || !contents.endsWith('\nM30\n')) {
+  if ((!validFilename && !isSequence) || typeof contents !== 'string' || contents.length > 10_000_000 ||
+      (!isSequence && (!contents.startsWith(header) || !contents.endsWith('\nM30\n')))) {
     throw new Error('The G-code is invalid or too large.');
   }
+  if (isSequence) {
+    const parsed = JSON.parse(contents);
+    if (parsed?.format !== 'citadela-cnc-sequence' || parsed.version !== 1 || !Array.isArray(parsed.stages) ||
+        !parsed.stages.length || parsed.stages.length > 100) throw new Error('Invalid Citadela CNC job.');
+  }
   const result = await dialog.showSaveDialog(window, {
-    title: 'Export CNC G-code', defaultPath: filename,
-    filters: [{ name: 'CNC G-code', extensions: ['nc', 'gcode'] }],
+    title: isSequence ? 'Export multi-operation CNC job' : 'Export CNC G-code', defaultPath: filename,
+    filters: [isSequence ? { name: 'Citadela CNC job', extensions: ['citadela-cnc'] } : { name: 'CNC G-code', extensions: ['nc', 'gcode'] }],
   });
   if (result.canceled || !result.filePath) return { canceled: true };
   await fs.writeFile(result.filePath, contents, 'utf8');

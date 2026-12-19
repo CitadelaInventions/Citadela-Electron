@@ -810,6 +810,37 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .cnc-drawing.is-reference { opacity: .53; }
 #cncDesignPcbPreview[hidden] { display: none; }
 #cncDesignStatus { white-space: pre-line; }
+.cnc-browser-toggle {
+  display: flex; align-items: center; gap: 7px; color: #245c63;
+  margin: 8px 0; font-size: 11px; font-weight: 720;
+}
+.cnc-browser-toggle input, .cnc-tree-row input { accent-color: var(--brand); }
+.cnc-object-tree {
+  max-height: 270px; overflow: auto; margin: 8px 0; padding: 5px;
+  border: 1px solid #d5e8e5; border-radius: 9px; background: #f7fcfb;
+}
+.cnc-object-tree summary { padding: 5px; font-size: 11px; font-weight: 700; color: #245c63; overflow-wrap: anywhere; }
+.cnc-tree-children { margin-left: 8px; padding-left: 3px; border-left: 1px solid #d5e8e5; }
+.cnc-tree-row { display: flex; align-items: center; gap: 4px; min-height: 25px; padding-inline: 3px; }
+.cnc-tree-row button {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 4px 5px; border: 0; border-radius: 5px; background: transparent; color: #245c63;
+  text-align: left; font-size: 10px;
+}
+.cnc-tree-row button:is(:hover, [aria-pressed="true"]) { color: #155756; background: #d7efea; }
+.cnc-object-tree p { margin: 6px; color: var(--muted); font-size: 11px; }
+.cnc-design-item-picker[hidden] { display: none; }
+.cnc-design-item-picker input { padding: 5px 6px; border: 1px solid #c9e2dd; border-radius: 6px; }
+.cnc-tool-change p { color: #335b62; font-size: 12px; line-height: 1.5; }
+.cnc-tool-change .cnc-error { color: #93342c; }
+.cnc-tool-change strong { color: #154e55; }
+.cnc-tool-change .cnc-buttons { margin-top: 9px; }
+.cnc-change-z {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 11px 14px; margin: 12px 0; border: 1px solid #c8e2de;
+  border-radius: 9px; color: #1b555b; background: #eaf6f3; font-weight: 750;
+}
+.cnc-change-z output { font: 700 20px/1.1 Consolas, monospace; }
 .cnc-machine-coordinates { margin: 4px 0 11px; color: #30595f; font: 11px Consolas, monospace; }
 .cnc-machine-heading { margin: 13px 0 0; color: var(--brand-dark); font-size: 13px; }
 .cnc-zero-row, .cnc-jog-values { margin-block: 9px; align-items: end; }
