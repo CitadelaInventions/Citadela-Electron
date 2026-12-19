@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { surfaceFaces } from './cncSurfaceProbe.js';
 
 function disposeRoot(root) {
   root.traverse((item) => { item.geometry?.dispose(); item.material?.dispose(); });
@@ -19,7 +20,8 @@ export function createCncScene(container, onContext) {
   controls.enableDamping = false;
   const root = new THREE.Group();
   const machineEnvelope = new THREE.Group();
-  scene.add(root, machineEnvelope);
+  const measured = new THREE.Group();
+  scene.add(root, machineEnvelope, measured);
   const liveTip = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10),
     new THREE.MeshBasicMaterial({ color: '#0864bf', depthTest: false }));
   liveTip.renderOrder = 5;
@@ -39,6 +41,8 @@ export function createCncScene(container, onContext) {
   let areaKey;
   let fittedHome;
   let machineArea;
+  let surfaceVisible = false;
+  let surfaceBounds;
 
   function resize() {
     const { width, height } = container.getBoundingClientRect();
@@ -54,8 +58,8 @@ export function createCncScene(container, onContext) {
   }
 
   function fit() {
-    const bounds = programBounds?.clone() ?? new THREE.Box3();
-    if (areaBounds) bounds.union(areaBounds);
+    const bounds = surfaceVisible && surfaceBounds ? surfaceBounds.clone() : programBounds?.clone() ?? new THREE.Box3();
+    if (areaBounds && !(surfaceVisible && surfaceBounds)) bounds.union(areaBounds);
     if (!bounds.isEmpty()) {
       focus = bounds.getCenter(new THREE.Vector3());
       const { x, y, z } = bounds.getSize(new THREE.Vector3());
@@ -222,8 +226,39 @@ export function createCncScene(container, onContext) {
   const observer = new ResizeObserver(() => { if (visible && resize()) render(); });
   observer.observe(container);
   controls.addEventListener('change', render);
+  function setMeasuredVisibility(value) {
+    surfaceVisible = value;
+    measured.visible = value;
+    root.visible = machineEnvelope.visible = !(value && surfaceBounds);
+    render();
+  }
   return {
     setProgram, setPosition, displayLive, fit,
+    setMeasuredVisibility,
+    setMeasuredSurface(drawing) {
+      disposeRoot(measured);
+      surfaceBounds = null;
+      if (drawing?.points.length) {
+        const { points, nx, ny } = drawing;
+        const vertices = points.map(({ x, y, z }) => new THREE.Vector3(x, y, z));
+        surfaceBounds = new THREE.Box3().setFromPoints(vertices);
+        const { min, max } = surfaceBounds;
+        const low = new THREE.Color('#116495');
+        const high = new THREE.Color('#edb653');
+        const palette = vertices.flatMap(({ z }) => low.clone().lerp(high, (z - min.z) / Math.max(max.z - min.z, .0001)).toArray());
+        const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(palette, 3));
+        const faces = surfaceFaces(points, nx, ny);
+        measured.add(new THREE.Points(geometry.clone(), new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, vertexColors: true })));
+        geometry.setIndex(faces.flat());
+        geometry.computeVertexNormals();
+        measured.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, vertexColors: true,
+          polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
+        if (faces.length) measured.add(new THREE.LineSegments(new THREE.WireframeGeometry(geometry),
+          new THREE.LineBasicMaterial({ color: '#143f4b', transparent: true, opacity: .48 })));
+      }
+      setMeasuredVisibility(surfaceVisible);
+    },
     setSurface(value) {
       if (!Number.isFinite(value)) return;
       surfaceZ = value;
@@ -252,6 +287,7 @@ export function createCncScene(container, onContext) {
       canvas.removeEventListener('contextmenu', context);
       disposeRoot(root);
       disposeRoot(machineEnvelope);
+      disposeRoot(measured);
       liveTip.geometry.dispose();
       liveTip.material.dispose();
       renderer.dispose();

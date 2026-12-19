@@ -1,7 +1,9 @@
 'use strict';
 
 const { createJobSender, prepareJob } = require('./cncJob.cjs');
+const { runCncMotion } = require('./cncProbing.cjs');
 const { isIP } = require('node:net');
+const { setTimeout: delay } = require('node:timers/promises');
 const AXES = ['x', 'y', 'z'];
 const FIRMWARE = new Set(['grbl', 'grblhal']);
 const BAUD_RATES = new Set([9600, 19200, 38400, 57600, 115200, 230400, 250000, 460800, 921600]);
@@ -38,7 +40,10 @@ function statusReport(line, previousOffset, scale, previousRates = {}) {
   const workSystem = fields.get('WCS');
   const sourceLine = fields.get('Ln');
   const buffer = fields.get('Bf')?.split(',')[1];
+  const override = fields.get('Ov')?.split(',')[2];
   return { state, machine: inMm(machine), work: inMm(work), offset, rawFeed,
+    probeTriggered: fields.get('Pn')?.includes('P') ?? false,
+    spindleOverride: /^\d+$/.test(override ?? '') ? Number(override) : previousRates?.spindleOverride ?? null,
     line: /^\d+$/.test(sourceLine ?? '') ? Number(sourceLine) : null,
     buffer: /^\d+$/.test(buffer ?? '') ? Number(buffer) : null,
     stopped: stateText === 'Hold:0' || stateText === 'Door:0' || stateText === 'Door:1',
@@ -93,7 +98,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     if (!c) return { connected: false, state: 'Disconnected', settings: [], job: lastJob, sender };
     const fresh = c.reportAt !== null && now() - c.reportAt <= Math.max(MAX_REPORT_AGE, sender.interval * 3) && !c.fault;
     return {
-      connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing || c.configuringWifi || c.job.active() || awaitingHome(c)),
+      connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing || c.configuringWifi || c.job.active() || c.operation || awaitingHome(c)),
       connectionId: c.id,
       state: c.fault ? 'Connection error' : fresh ? c.report.state : 'Waiting for status',
       path: c.path, firmware: c.firmware, identity: c.identity, driver: c.driver, sender,
@@ -101,6 +106,8 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       job: c.job.view() ?? lastJob, positionUnverified,
       work: fresh ? c.report.work : null, machine: fresh ? c.report.machine : null,
       feed: fresh ? c.report.feed : null, spindle: fresh ? c.report.spindle : null,
+      operation: c.operation?.type ?? null, probeTriggered: fresh ? c.report.probeTriggered : null,
+      spindleOverride: fresh ? c.report.spindleOverride : null,
       homeId: c.homeId, homed: Boolean(c.homePosition), workArea: workArea(c, fresh ? c.report : null),
       workSystem: c.workSystem, fault: c.fault,
       settings: [...c.settings].sort(([a], [b]) => Number(a) - Number(b)),
@@ -123,7 +130,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       positionUnverified = false;
     }
     if (error) pending.reject(new Error(error));
-    else pending.resolve();
+    else pending.resolve(pending.contact);
     if (pending.motion && !sender.polling && connection === c && !c.fault && c.port.isOpen) write(c, '?');
     publish();
   }
@@ -132,6 +139,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     if (connection !== c) return;
     c.fault = error?.message || String(error);
     c.reportAt = null;
+    if (c.operation) positionUnverified = true;
     c.job.lost('The connection failed while sending. Check the machine locally.');
     settle(c, c.fault);
     log(c.fault);
@@ -191,6 +199,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         c.offset = report.offset;
         c.report = report;
         c.reportAt = now();
+        c.reportIndex += 1;
         if (report.workSystem) c.workSystem = report.workSystem;
         if (awaitingHome(c) && report.state === 'Idle' && report.machine) {
           c.homePosition = report.machine;
@@ -209,6 +218,8 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       if (/^(?:Grbl(?=\s|HAL)|\[(?:VER|FIRMWARE):)/i.test(line)) {
         c.identity = line;
         if (/^Grbl/i.test(line)) {
+          c.resetCount += 1;
+          if (c.operation) positionUnverified = true;
           if (!c.job.finishStopped()) c.job.lost('The controller restarted during the program. Verify the machine position.');
           c.scale = null;
           c.offset = null;
@@ -232,6 +243,11 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         }
       }
       if (/^\[GC:/i.test(line)) c.workSystem = line.match(/\bG(?:5[4-9](?:\.[123])?)\b/)?.[0] ?? null;
+      const contact = line.match(/^\[PRB:([^:]+):([01])\]$/i);
+      if (contact && c.scale !== null && /^G21 G90 G54 G94 G38\.[23] /.test(c.pending?.command ?? '')) {
+        const point = vector(contact[1]);
+        if (point) c.pending.contact = { ...Object.fromEntries(AXES.map((axis) => [axis, point[axis] * c.scale])), success: contact[2] === '1' };
+      }
       if (/^ok$/i.test(line)) {
         if (c.job.active()) c.job.acknowledge();
         else settle(c);
@@ -248,7 +264,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
   async function disconnect() {
     const c = connection;
     if (!c) return;
-    if (c.job.active()) throw new Error('Stop the program before disconnecting.');
+    if (c.job.active() || c.operation) throw new Error('Stop the program or motion before disconnecting.');
     lastJob = c.job.view() ?? lastJob;
     connection = null;
     closing = true;
@@ -293,7 +309,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       : makePort({ path, baudRate: baud, autoOpen: false, dataBits: 8, stopBits: 1, parity: 'none' });
     const c = connection = { id: ++connectionId, port, path, firmware, driver, buffer: '', pending: null, report: null, reportAt: null,
       scale: null, offset: null, workSystem: null, identity: '', settings: new Map(), fault: null, needsSync: true,
-      homeId: 0, homePosition: null, homeCompletedAt: null };
+      homeId: 0, homePosition: null, homeCompletedAt: null, reportIndex: 0, resetCount: 0 };
     c.job = createJobSender({ write: (data) => write(c, data), now, changed: () => {
       if (['stopping', 'failed'].includes(c.job.view()?.phase)) positionUnverified = true;
       publish();
@@ -304,6 +320,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       if (connection !== c) return;
       clearInterval(c.poll);
       c.job.lost('Connection closed while sending. Check the machine locally.');
+      if (c.operation) positionUnverified = true;
       lastJob = c.job.view() ?? lastJob;
       connection = null;
       settle(c, 'The CNC serial port closed.');
@@ -323,11 +340,85 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     }
   }
 
+  function stopMotion(c) {
+    const operation = c.operation;
+    if (operation.stop) return operation.stop;
+    positionUnverified = true;
+    operation.cancelled = true;
+    operation.stop = (async () => {
+      const previous = c.reportIndex;
+      write(c, '!');
+      for (let tries = 0; tries < 10 && connection === c && c.port.isOpen; tries += 1) {
+        write(c, '?');
+        await delay(100);
+        if (c.reportIndex > previous && (c.report?.stopped || ['Idle', 'Alarm'].includes(c.report?.state))) break;
+      }
+      if (connection !== c || !c.port.isOpen) return;
+      // Discard the remainder of an interrupted motion and require a verified position again.
+      c.reportAt = null;
+      const marker = c.resetCount;
+      write(c, Buffer.from([0x18]));
+      for (let tries = 0; tries < 30 && connection === c && c.resetCount === marker; tries += 1) await delay(100);
+      if (connection === c && c.resetCount === marker) fault(c, new Error('Controller reset was not confirmed. Check the machine locally.'));
+    })();
+    publish();
+    return operation.stop;
+  }
+
+  async function controlledMotion(c, action, request, live) {
+    if (!live.work || !live.machine || live.workSystem !== 'G54' || live.positionUnverified) {
+      throw new Error('Motion requires verified, live G54 work coordinates.');
+    }
+    const operation = c.operation = { type: action, resetCount: c.resetCount };
+    publish();
+    const check = () => {
+      if (operation.cancelled) throw new Error('CNC motion stopped. Verify the machine position before continuing.');
+      if (connection !== c || c.fault || operation.resetCount !== c.resetCount) throw new Error('The active controller connection was lost or reset.');
+    };
+    const wait = async (test = () => true, timeout = 6500) => {
+      const started = Date.now();
+      while (Date.now() - started < timeout) {
+        check();
+        const previous = c.reportIndex;
+        write(c, '?');
+        await delay(100);
+        check();
+        if (c.reportIndex === previous) continue;
+        if (['Alarm', 'Door', 'Hold', 'Estop', 'Sleep'].includes(c.report?.state)) throw new Error(`Controller entered ${c.report.state}.`);
+        const state = snapshot();
+        if (state.state === 'Idle' && state.workSystem === 'G54' && state.machine && state.work && test(state)) return state;
+      }
+      throw new Error('The controller did not verify the expected G54 position.');
+    };
+    try {
+      return await runCncMotion(action, request, live, {
+        send: (line, timeout) => { check(); return send(c, line, { timeout, motion: true }); },
+        wait, current: () => ({ work: c.report?.work ?? live.work }),
+        setWorkZ: (height) => {
+          check();
+          c.offset = null;
+          return send(c, `G21 G10 L20 P1 Z${fmt(height)}`, { motion: true });
+        },
+        sample: (data) => emit({ type: 'surface-sample', ...data }),
+      });
+    } catch (error) {
+      if (connection === c && !operation.cancelled && (c.fault || ['Run', 'Jog', 'Hold', 'Door'].includes(c.report?.state))) {
+        await stopMotion(c);
+      }
+      throw error;
+    } finally {
+      await operation.stop;
+      c.operation = null;
+      if (connection === c && !c.fault) write(c, '?');
+      publish();
+    }
+  }
+
   async function command(action, request = {}) {
     if (action === 'list') return ports();
     if (action === 'snapshot') return snapshot();
     if (action === 'sender-options') {
-      if (connection?.job.active()) throw new Error('Finish or stop the program before changing sender options.');
+      if (connection?.job.active() || connection?.operation) throw new Error('Finish or stop CNC motion before changing sender options.');
       const { polling, interval, single, step = false } = request;
       if (typeof polling !== 'boolean' || typeof single !== 'boolean' || typeof step !== 'boolean' ||
           !Number.isInteger(interval) || interval < 100 || interval > 2000) throw new Error('Use a status interval of 100–2000 ms.');
@@ -341,6 +432,35 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     const c = connection;
     if (!c?.port.isOpen) throw new Error('Connect a CNC controller first.');
     if (action === 'status') { write(c, '?'); return; }
+    if (action === 'stop-motion' && c.operation) return stopMotion(c);
+    if (c.operation) throw new Error('Finish the current motion or use Stop motion.');
+    if (action === 'spindle-override') {
+      const { percent } = request;
+      if (c.fault || !['Idle', 'Run', 'Hold'].includes(snapshot().state) || !Number.isInteger(percent) || percent < 10 || percent > 200) {
+        throw new Error('Set a spindle override from 10% to 200% while the controller is available.');
+      }
+      // Grbl sets latch bits for real-time overrides. Wait for the reported change before sending another step.
+      if (c.overriding) throw new Error('Wait for the spindle override to finish.');
+      if (!Number.isInteger(c.report.spindleOverride)) throw new Error('The controller does not report spindle overrides.');
+      c.overriding = true;
+      try {
+        while (c.report.spindleOverride !== percent) {
+          const current = c.report.spindleOverride;
+          const delta = percent - current;
+          const code = percent === 100 ? 0x99 : delta >= 10 ? 0x9a : delta <= -10 ? 0x9b : delta > 0 ? 0x9c : 0x9d;
+          write(c, Buffer.from([code]));
+          for (let attempts = 0; attempts < 10 && connection === c && c.report?.spindleOverride === current; attempts += 1) {
+            write(c, '?');
+            await delay(100);
+          }
+          const value = c.report?.spindleOverride;
+          if (connection !== c || c.fault || !Number.isInteger(value) || Math.abs(value - percent) >= Math.abs(current - percent)) {
+            throw new Error('The controller did not confirm the requested spindle override step.');
+          }
+        }
+      } finally { c.overriding = false; }
+      return;
+    }
     if (action === 'stop-job') {
       if (!c.job.active()) throw new Error('There is no active program.');
       c.job.stop();
@@ -363,11 +483,14 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     }
     if (c.fault || live.state === 'Waiting for status') throw new Error('Wait for a live controller status.');
     if (live.busy) throw new Error('Wait for the current CNC command to finish.');
-    if (action === 'start-job') {
+    if (action === 'start-job' || action === 'start-macro') {
       if (live.state !== 'Idle' || live.workSystem !== 'G54' || !live.work || positionUnverified) {
         throw new Error('Start requires Idle, a verified position and active G54 work coordinates.');
       }
       if (typeof request.key !== 'string' || request.key.length > 80) throw new Error('Load a G-code program first.');
+      if (action === 'start-macro' && (typeof request.text !== 'string' || request.text.length > 8000)) {
+        throw new Error('Enter a G-code macro of up to 8,000 characters.');
+      }
       function verifySetup(state) {
         if (!request.setup) return;
         const { id, x, y, z, clearance } = request.setup;
@@ -386,7 +509,10 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         throw new Error('A G-code block exceeds the controller’s reported receive buffer.');
       }
       const { parseGcode } = await import('../src/gcodePreview.js');
-      parseGcode(request.text, { start: live.work });
+      try { parseGcode(request.text, { start: live.work }); }
+      catch (error) {
+        if (action !== 'start-macro' || error.message !== 'The file has no XYZ moves to preview.') throw error;
+      }
       const current = snapshot();
       if (c !== connection || c.job.active() || current.state !== 'Idle' || current.busy ||
           current.positionUnverified || current.workSystem !== 'G54' || !current.work ||
@@ -448,6 +574,20 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       return send(c, '$$');
     }
     if (live.state !== 'Idle') throw new Error('Wait for the controller to report Idle.');
+    if (['tool-probe', 'surface-scan', 'position-preset'].includes(action)) {
+      if (c.overriding) throw new Error('Wait for the spindle override to finish.');
+      return controlledMotion(c, action, request, live);
+    }
+    if (action === 'spindle') {
+      if (request.mode === 'off') return send(c, 'M5', { motion: true });
+      const maximum = Number(c.settings.get('30'));
+      const minimum = Math.max(1, Number(c.settings.get('31') ?? 0));
+      if (!['cw', 'ccw'].includes(request.mode) || !Number.isInteger(request.rpm) || request.rpm < minimum || request.rpm > maximum ||
+          !Number.isFinite(maximum) || Number(c.settings.get('32')) === 1) {
+        throw new Error('Select a speed within the controller’s spindle RPM range. Manual spindle start requires milling mode.');
+      }
+      return send(c, `${request.mode === 'cw' ? 'M3' : 'M4'} S${request.rpm}`, { motion: true });
+    }
     if (action === 'jog') {
       if (request.mode === 'work') {
         if (live.workSystem !== 'G54' || !live.work) throw new Error('Workspace jogging requires a live G54 work position.');
@@ -490,7 +630,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     throw new Error('Unknown CNC operation.');
   }
 
-  return { command, disconnect, isSending: () => Boolean(connection?.job.active()) };
+  return { command, disconnect, isSending: () => Boolean(connection?.job.active() || connection?.operation) };
 }
 
 module.exports = { createCncController, statusReport, jogCommand };

@@ -380,7 +380,7 @@ try {
       .some((part) => part.type === 'arduino_uno' && part.firmware?.hex));
   }
   await checkCncDesigner(app, page, profile);
-  await checkCncSender(page);
+  await checkCncSender(page, app, profile);
   await checkPcbTransfer(page);
   await checkExternalPcbImport(page);
   await checkEditablePcbAndTutorials(app, page, profile);

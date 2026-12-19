@@ -960,6 +960,16 @@ ipcMain.handle('cnc:command', (event, action, request) => {
   if (!window || event.sender !== window.webContents) throw new Error('Open CNC in the main window.');
   if (action === 'pendant-start') return cncPendant.start(request?.port, request?.lan === true);
   if (action === 'pendant-stop') return cncPendant.stop();
+  if (action === 'save-surface') {
+    const text = request?.text;
+    if (typeof text !== 'string' || text.length > 200_000 || !text.startsWith('# Citadela measured surface, G54 millimetres\n')) {
+      throw new Error('Scan a surface before exporting it.');
+    }
+    return dialog.showSaveDialog(window, { defaultPath: 'Citadela-Surface.obj',
+      filters: [{ name: 'Wavefront 3D surface', extensions: ['obj'] }] }).then(async (result) => {
+      if (!result.canceled && result.filePath) await fs.writeFile(result.filePath, text, 'utf8');
+    });
+  }
   return cncController.command(action, request);
 });
 

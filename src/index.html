@@ -305,6 +305,8 @@
               <div class="cnc-panel-tabs" role="tablist" aria-label="CNC tools">
                 <button id="cncSimulationTab" type="button" role="tab" aria-controls="cncSimulationPanel" aria-selected="true">Simulation</button>
                 <button id="cncMachineTab" type="button" role="tab" aria-controls="cncMachinePanel" aria-selected="false">Machine</button>
+                <button id="cncSurfaceTab" type="button" role="tab" aria-controls="cncSurfacePanel" aria-selected="false">Surface probe</button>
+                <button id="cncMacroTab" type="button" role="tab" aria-controls="cncMacroPanel" aria-selected="false">Macros</button>
               </div>
               <section class="cnc-live-job" aria-label="Run G-code on machine">
                 <h2>Run on machine</h2>
@@ -398,6 +400,33 @@
                   <button id="cncCancelJog" class="pcb-tool" type="button" disabled>Cancel jog</button>
                   <p id="cncJogKeys" class="cnc-jog-keys" hidden>Arrows move XY · PgUp/PgDn move Z · Esc turns keyboard jog off</p>
                 </div>
+                <details class="cnc-machine-details" open>
+                  <summary>G54 position presets</summary>
+                  <form id="cncPositionPresets" class="cnc-setup">
+                    <label>Min XYZ (mm)<input name="min" value="0, 0, 0" required /></label>
+                    <button id="cncMinPos" type="submit" value="min" class="pcb-tool" formnovalidate disabled>Min Pos</button>
+                    <label>Max XYZ (mm)<input name="max" placeholder="100, 100, 5" required /></label>
+                    <button id="cncMaxPos" type="submit" value="max" class="pcb-tool" formnovalidate disabled>Max Pos</button>
+                    <label class="cnc-full">Travel clearance Z (mm)<input name="safe" type="number" step="any" value="5" required /></label>
+                  </form>
+                  <p class="cnc-status">The machine moves at clearance in XY, then moves to the target Z.</p>
+                </details>
+                <details class="cnc-machine-details" open>
+                  <summary>Spindle</summary>
+                  <div class="cnc-setup">
+                    <label class="cnc-full">Command speed <output id="cncSpindleCommandValue">—</output>
+                      <input id="cncSpindleRpm" type="range" min="1" max="1000" value="500" disabled /></label>
+                    <label>Direction<select id="cncSpindleDirection"><option value="cw">Clockwise</option><option value="ccw">Counterclockwise</option></select></label>
+                    <div class="cnc-buttons">
+                      <button id="cncSpindleSet" class="pcb-tool" type="button" disabled>Start / apply</button>
+                      <button id="cncSpindleOff" class="pcb-tool cnc-stop" type="button" disabled>Spindle off</button>
+                    </div>
+                    <label class="cnc-full">Speed override <output id="cncSpindleOverrideValue">—</output>
+                      <input id="cncSpindleOverride" type="range" min="10" max="200" value="100" disabled /></label>
+                    <button id="cncSpindleOverrideSet" class="pcb-tool" type="button" disabled>Apply override</button>
+                  </div>
+                </details>
+                <button id="cncMachineStopMotion" type="button" class="pcb-tool cnc-stop" hidden>Stop motion</button>
                 <details class="cnc-machine-details">
                   <summary>Firmware settings</summary>
                   <button id="cncReadSettings" class="pcb-tool" type="button" disabled>Read settings</button>
@@ -417,6 +446,48 @@
                 </details>
                 <p id="cncMachineError" class="cnc-error" role="alert"></p>
               </div>
+              <section id="cncSurfacePanel" role="tabpanel" aria-labelledby="cncSurfaceTab" hidden>
+                <h2>Surface probe</h2>
+                <p class="cnc-status">Use a moving probe or conductive stock. For a fixed-height contact plate that moves with the probe point, enter its thickness.</p>
+                <form id="cncSurfaceSettings" class="cnc-setup">
+                  <label>Min X (mm)<input type="number" name="xMin" value="0" step="any" required /></label>
+                  <label>Max X (mm)<input type="number" name="xMax" value="40" step="any" required /></label>
+                  <label>Min Y (mm)<input type="number" name="yMin" value="0" step="any" required /></label>
+                  <label>Max Y (mm)<input type="number" name="yMax" value="30" step="any" required /></label>
+                  <button type="button" id="cncSurfaceWorkspace" class="pcb-tool cnc-full" disabled>Use homed workspace bounds</button>
+                  <label>Sample spacing (mm)<input type="number" name="spacing" min=".1" max="2000" value="10" step="any" required /></label>
+                  <label>Plate thickness (mm)<input type="number" name="thickness" min="0" max="100" value="0" step="any" required /></label>
+                  <label>Safe Z (mm)<input type="number" name="safe" value="5" step="any" required /></label>
+                  <label>Lowest probe Z (mm)<input type="number" name="limit" value="-2" step="any" required /></label>
+                  <label>Travel feed (mm/min)<input type="number" name="fast" min="1" max="5000" value="300" step="any" required /></label>
+                  <label>Probe feed (mm/min)<input type="number" name="feed" min="1" max="500" value="30" step="any" required /></label>
+                  <div class="cnc-buttons cnc-full">
+                    <button id="cncSurfaceStart" class="pcb-tool pcb-route-tool" type="submit" disabled>Start scan</button>
+                    <button id="cncSurfaceStop" class="pcb-tool cnc-stop" type="button" disabled>Stop motion</button>
+                    <button id="cncSurfaceRefresh" class="pcb-tool" type="button" disabled>Refresh input</button>
+                  </div>
+                </form>
+                <p id="cncSurfaceInput" class="cnc-status"></p>
+                <progress id="cncSurfaceProgress" max="1" value="0" aria-label="Surface scan progress"></progress>
+                <p id="cncSurfaceStatus" class="cnc-status" role="status">Home the machine to use surface probing.</p>
+                <p id="cncSurfaceError" class="cnc-error" role="alert"></p>
+                <div class="cnc-buttons">
+                  <button id="cncSurfaceFit" class="pcb-tool" type="button" disabled>Fit surface</button>
+                  <button id="cncSurfaceExport" class="pcb-tool" type="button" disabled>Export 3D surface (.obj)</button>
+                  <button id="cncSurfaceClear" class="pcb-tool" type="button" disabled>Clear surface</button>
+                </div>
+              </section>
+              <section id="cncMacroPanel" role="tabpanel" aria-labelledby="cncMacroTab" hidden>
+                <h2>Macros</h2>
+                <label class="cnc-design-item-picker">Saved macro<select id="cncMacroPicker"></select></label>
+                <pre id="cncMacroPreview" aria-label="Macro commands"></pre>
+                <div class="cnc-buttons">
+                  <button class="pcb-tool pcb-route-tool" id="cncMacroRun" type="button" disabled>Run macro</button>
+                  <button class="pcb-tool" id="cncMacroEdit" type="button">Edit macros</button>
+                </div>
+                <p id="cncMacroStatus" class="cnc-status" role="status"></p>
+                <p id="cncMacroError" class="cnc-error" role="alert"></p>
+              </section>
             </section>
 
             <section class="detail-section measurements" aria-labelledby="measureTitle">
@@ -494,7 +565,7 @@
         <header><h2 id="cncToolChangeTitle">Change CNC bit</h2></header>
         <p id="cncToolChangeOperation"></p>
         <strong id="cncToolChangeBit"></strong>
-        <p>Wait for the spindle to stop, install the bit, then jog Z until the tip touches the stock or a gauge block.</p>
+        <p>Wait for the spindle to stop and install the new bit.</p>
         <div class="cnc-change-z"><span>G54 WPos Z</span><output id="cncToolChangeZ">—</output></div>
         <div class="cnc-setup">
           <label>Z jog step (mm)<input id="cncToolChangeStep" type="number" min=".001" max="25" step="any" value=".1" required /></label>
@@ -513,6 +584,21 @@
           <button type="button" class="pcb-tool pcb-route-tool" id="cncToolChangeContinue">Run next operation</button>
           <button type="button" class="pcb-tool cnc-stop" id="cncToolChangeEnd">End job</button>
         </div>
+        <details class="cnc-machine-details" id="cncToolChangeProbePanel">
+          <summary>Automatic Z touch probe</summary>
+          <p class="cnc-status">Place the probe plate on the stock beneath the bit and verify the input. Remove the plate after retraction.</p>
+          <form id="cncToolChangeProbeForm" class="cnc-setup">
+            <label>Plate thickness (mm)<input name="thickness" type="number" min="0" max="100" step="any" value="1.5" required /></label>
+            <label>Max downward travel (mm)<input name="travel" type="number" min=".001" max="100" step="any" value="10" required /></label>
+            <label>Probe feed (mm/min)<input name="feed" type="number" min="1" max="500" step="any" value="30" required /></label>
+            <label>Retract work Z (mm)<input name="safe" type="number" step="any" value="5" required /></label>
+            <output id="cncToolChangeProbeInput" class="cnc-full cnc-status"></output>
+            <div class="cnc-buttons cnc-full">
+              <button type="submit" class="pcb-tool" id="cncToolChangeProbe">Probe, zero and retract</button>
+              <button type="button" class="pcb-tool cnc-stop" id="cncToolChangeProbeStop" disabled>Stop motion</button>
+            </div>
+          </form>
+        </details>
         <p id="cncToolChangeStatus" class="cnc-status" role="status"></p>
         <p id="cncToolChangeError" class="cnc-error" role="alert"></p>
       </dialog>
@@ -541,7 +627,7 @@
       </dialog>
       <dialog id="workspaceOptions" class="workspace-modal" aria-labelledby="workspaceOptionsTitle">
         <header><h2 id="workspaceOptionsTitle">Options</h2><form method="dialog"><button class="pcb-tool" aria-label="Close options">Close</button></form></header>
-        <div class="cnc-panel-tabs" role="tablist" aria-label="Color settings"></div>
+        <div class="cnc-panel-tabs" role="tablist" aria-label="Workspace settings"></div>
         <div id="workspaceColorPanels"></div>
         <section id="workspaceSenderPanel" role="tabpanel" aria-labelledby="workspaceSenderTab" hidden>
           <form id="cncSenderForm" class="cnc-setup">
@@ -573,6 +659,19 @@
               <button id="cncPendantCopy" type="button" class="pcb-tool" disabled>Copy pendant link</button>
             </div>
             <p id="cncPendantStatus" class="cnc-full cnc-status" role="status">Read-only machine status.</p>
+          </form>
+        </section>
+        <section id="workspaceMacroPanel" role="tabpanel" aria-labelledby="workspaceMacroTab" hidden>
+          <form id="cncMacroEditor" class="cnc-setup">
+            <label>Macro<select id="cncMacroLibrary"></select></label>
+            <button type="button" id="cncMacroNew" class="pcb-tool">New macro</button>
+            <label class="cnc-full">Name<input name="name" maxlength="60" required /></label>
+            <label class="cnc-full">G-code<textarea name="code" rows="8" maxlength="8000" required spellcheck="false" placeholder="G91 G1 Z2 F100"></textarea></label>
+            <div class="cnc-buttons cnc-full">
+              <button type="submit" class="pcb-tool">Save macro</button>
+              <button type="button" id="cncMacroDelete" class="pcb-tool cnc-stop" disabled>Delete macro</button>
+            </div>
+            <p id="cncMacroEditorStatus" class="cnc-status cnc-full" role="status"></p>
           </form>
         </section>
       </dialog>

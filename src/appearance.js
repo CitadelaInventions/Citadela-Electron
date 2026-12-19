@@ -108,14 +108,16 @@ export function installAppearance(update) {
     tab.addEventListener('click', () => chooseTab(tab));
   }
   if (!document.body.classList.contains('popout-preview')) {
-    const sender = document.createElement('button');
-    sender.type = 'button';
-    sender.id = 'workspaceSenderTab';
-    sender.textContent = 'Sender Options';
-    sender.setAttribute('role', 'tab');
-    sender.setAttribute('aria-controls', 'workspaceSenderPanel');
-    tabs.append(sender);
-    sender.addEventListener('click', () => chooseTab(sender));
+    for (const [kind, title] of [['Sender', 'Sender Options'], ['Macro', 'Macro Editing']]) {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.id = `workspace${kind}Tab`;
+      tab.textContent = title;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-controls', `workspace${kind}Panel`);
+      tabs.append(tab);
+      tab.addEventListener('click', () => chooseTab(tab));
+    }
   }
   tabs.firstElementChild.click();
   read();

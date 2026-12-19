@@ -1,3 +1,5 @@
+import { createCncManualControls } from './cncManualControls.js';
+
 const formatAxes = (point) => point
   ? `X ${point.x.toFixed(3)}   Y ${point.y.toFixed(3)}   Z ${point.z.toFixed(3)}` : 'XYZ —';
 
@@ -14,7 +16,7 @@ const SETTING_NAMES = {
   130: 'X travel', 131: 'Y travel', 132: 'Z travel',
 };
 
-export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
+export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, getSurface, getSender }) {
   const node = (id) => document.getElementById(id);
   const api = window.cncMachine;
   const port = node('cncMachinePort');
@@ -41,6 +43,7 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
   let visible = false;
   let keyboardArmed = false;
   let stepPending = false;
+  const manual = createCncManualControls(act);
 
   for (const fields of Object.values(jogFields)) for (const input of Object.values(fields)) {
     const key = `citadela.${input.id}`;
@@ -148,7 +151,7 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
     const idle = live.connected && !live.busy && live.state === 'Idle';
     const idleOrAlarm = idle || (live.connected && !live.busy && live.state === 'Alarm');
     connect.textContent = live.connected ? 'Disconnect' : 'Connect';
-    connect.disabled = switching || job || (!live.connected && !(tcp ? options.host : port.value));
+    connect.disabled = switching || job || Boolean(live.operation) || (!live.connected && !(tcp ? options.host : port.value));
     refresh.disabled = switching || live.connected || tcp;
     refresh.hidden = tcp;
     node('cncMachineDeviceField').hidden = tcp;
@@ -159,9 +162,9 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
     node('cncRefreshStatus').disabled = !live.connected;
     for (const field of [port, baud, firmware]) field.disabled = live.connected || switching;
     node('cncHome').disabled = !idleOrAlarm;
-    node('cncHold').disabled = !live.connected || job;
+    node('cncHold').disabled = !live.connected || job || Boolean(live.operation);
     node('cncResume').disabled = !live.connected || job || live.state !== 'Hold';
-    node('cncCancelJog').disabled = !live.connected || job;
+    node('cncCancelJog').disabled = !live.connected || job || Boolean(live.operation);
     node('cncZeroWork').disabled = !idle || live.workSystem !== 'G54' || !live.work;
     node('cncReadSettings').disabled = !idleOrAlarm;
     node('cncWriteSetting').disabled = !idle || !settings.value;
@@ -184,10 +187,12 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
     const block = currentJogBlock();
     jogHere.disabled = Boolean(block);
     jogHere.title = block;
+    manual.paint(live);
     if (live.fault) showError(live.fault);
   }
 
   function event(message) {
+    if (message.type === 'surface-sample') { onSurfaceSample(message); return; }
     if (message.type === 'console') {
       lines.push(message.message);
       if (lines.length > 200) lines.shift();
@@ -228,17 +233,20 @@ export function createCncMachinePanel({ onLiveState, getSurface, getSender }) {
     target = null;
   }
 
-  function chooseTab(machine) {
-    for (const [kind, selected] of [['Simulation', !machine], ['Machine', machine]]) {
+  function chooseTab(tab) {
+    for (const kind of ['Simulation', 'Machine', 'Surface', 'Macro']) {
+      const selected = kind === tab;
       node(`cnc${kind}Tab`).setAttribute('aria-selected', String(selected));
       node(`cnc${kind}Panel`).hidden = !selected;
     }
-    if (!machine) disarmKeyboard();
+    if (tab !== 'Machine') disarmKeyboard();
     paintJog();
-    if (machine && !live.connected && getSender().driver === 'serial') void list();
+    if (tab === 'Machine' && !live.connected && getSender().driver === 'serial') void list();
+    onTab(tab);
   }
-  node('cncSimulationTab').addEventListener('click', () => chooseTab(false));
-  node('cncMachineTab').addEventListener('click', () => chooseTab(true));
+  for (const tab of ['Simulation', 'Machine', 'Surface', 'Macro']) {
+    node(`cnc${tab}Tab`).addEventListener('click', () => chooseTab(tab));
+  }
   refresh.addEventListener('click', list);
   node('cncRefreshStatus').addEventListener('click', () => act('status'));
   port.addEventListener('change', paint);

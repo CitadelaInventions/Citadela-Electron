@@ -6,6 +6,8 @@ import { createCncSenderOptions } from './cncSenderOptions.js';
 import { trackLiveProgress } from './cncLiveProgress.js';
 import { readCncSequence } from './cncSequence.js';
 import { createCncToolChange } from './cncToolChange.js';
+import { createCncSurfaceProbe } from './cncSurfaceProbe.js';
+import { createCncMacros } from './cncMacros.js';
 
 const STORAGE_KEY = 'citadela-cnc-tool-settings';
 
@@ -40,13 +42,23 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let stageIndex = 0;
   let sequence;
   const command = (action, data) => window.cncMachine?.command(action, data);
+  const surface = createCncSurfaceProbe({ command, show: (drawing) => getScene().setMeasuredSurface(drawing), fit: () => getScene().fit() });
+  const macros = createCncMacros(command);
   const machine = createCncMachinePanel({
     onLiveState: (state) => {
       liveState = state;
       sender?.state(state);
       if (scene) scene.setMachineState(state);
       updateLiveJob();
+      surface.paint(state);
       toolChange.update();
+    },
+    onSurfaceSample: surface.sample,
+    onTab: (tab) => {
+      if (scene) {
+        scene.setMeasuredVisibility(tab === 'Surface');
+        scene.fit();
+      }
     },
     getSurface: () => previewSurface,
     getSender: () => sender.settings,
@@ -62,6 +74,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       scene = createCncScene(element('cncViewport'), machine.openMenu);
       scene.setVisible(visible);
       scene.setProgram(null, { surface: previewSurface });
+      scene.setMeasuredVisibility(!element('cncSurfacePanel').hidden);
       if (liveState) scene.setMachineState(liveState);
     }
     return scene;
@@ -98,16 +111,21 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   function showLive() {
     const state = liveState;
     const job = state?.job && state.job.key === jobKey ? state.job : null;
+    const macro = state?.job?.key?.startsWith('macro-') ? state.job : null;
+    const controlJob = job ?? macro;
     const running = Boolean(state?.job?.active);
     const locked = running || starting || Boolean(sequence);
+    macros.paint(state, locked);
     const connectionReady = state?.connected && !state.busy && !state.positionUnverified &&
       state.state === 'Idle' && state.workSystem === 'G54' && state.work;
     element('cncRunStart').disabled = locked || !source || !connectionReady || Boolean(source.stages && !state.machine);
-    element('cncRunPause').disabled = !job?.active || job.phase !== 'streaming';
+    element('cncRunPause').disabled = !controlJob?.active || controlJob.phase !== 'streaming';
     const resume = element('cncRunResume');
-    resume.disabled = !job?.canResume;
-    resume.textContent = job?.phase === 'step' ? 'Next step' : 'Resume';
-    element('cncRunStop').disabled = !state?.connected || !running || ['stopping', 'resetting'].includes(state.job.phase);
+    resume.disabled = !controlJob?.canResume;
+    resume.textContent = controlJob?.phase === 'step' ? 'Next step' : 'Resume';
+    const stopButton = element('cncRunStop');
+    stopButton.textContent = state?.operation ? 'Stop motion' : 'Stop';
+    stopButton.disabled = !state?.connected || (!state.operation && (!running || ['stopping', 'resetting'].includes(state.job.phase)));
     element('cncLoadFile').disabled = locked;
     element('cncApplyStart').disabled = locked;
     stagePicker.disabled = locked;
@@ -121,13 +139,15 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
         : state.state === 'Waiting for status' ? 'Use Refresh status in Machine for a fresh position.'
           : 'Wait for Idle and active G54 work coordinates.';
     }
-    if (job) {
+    if (controlJob) {
       const description = { streaming: 'Running', pausing: 'Requesting feed hold', paused: 'Paused',
         step: 'Waiting for next step', stopping: 'Stopping', resetting: 'Resetting controller',
-        complete: 'Complete', stopped: 'Stopped', failed: 'Failed' }[job.phase];
-      status = `${description} · ${job.accepted}/${job.total} blocks accepted`;
-      if (job.message) status += ` · ${job.message}`;
+        complete: 'Complete', stopped: 'Stopped', failed: 'Failed' }[controlJob.phase];
+      status = `${macro ? 'Macro · ' : ''}${description} · ${controlJob.accepted}/${controlJob.total} blocks accepted`;
+      if (controlJob.message) status += ` · ${controlJob.message}`;
     }
+    if (state?.operation === 'surface-scan') status = 'Probing the surface.';
+    if (state?.operation === 'position-preset') status = 'Moving to the position preset.';
     if (sequence?.phase === 'tool-change') status = 'Waiting for the next bit and verified work Z.';
     element('cncRunStatus').textContent = status;
     return job;
@@ -398,7 +418,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   });
   for (const [id, action] of [['cncRunPause', 'pause-job'], ['cncRunResume', 'resume-job'], ['cncRunStop', 'stop-job']]) {
     element(id).addEventListener('click', async () => {
-      try { await command(action); element('cncRunError').textContent = ''; }
+      try { await command(action === 'stop-job' && liveState?.operation ? 'stop-motion' : action); element('cncRunError').textContent = ''; }
       catch (error) { element('cncRunError').textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
     });
   }

@@ -231,7 +231,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await checkCncDesigner(app, page, profile);
-    await checkCncSender(page);
+    await checkCncSender(page, app, profile);
     await checkPcbTransfer(page);
     await checkExternalPcbImport(page);
     await checkEditablePcbAndTutorials(app, page, profile);

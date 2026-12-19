@@ -1,32 +1,42 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { DEFAULT_STOCK } from '../src/cncDesignModel.js';
 import { planCncSequence } from '../src/cncSequence.js';
 
-export async function checkCncSender(page) {
+export async function checkCncSender(page, app, profile) {
   let phase = 'Idle';
   let x = 0;
+  let y = 0;
   let line = 0;
   let machineZ = 3;
   let offsetZ = 0;
+  let rpm = 0;
+  let override = 100;
+  let pin = false;
   let pending = '';
   let connection;
   const received = [];
   const machine = net.createServer((socket) => {
     connection = socket;
-    socket.setEncoding('ascii');
+    socket.setEncoding('latin1');
     socket.on('data', (data) => {
       for (const byte of data) {
-        if (byte === '?') socket.write(`<${phase}|WPos:${x},0,${machineZ - offsetZ}|WCO:0,0,${offsetZ}|Ln:${line}|FS:100,0>\r\n`);
+        if (byte === '?') socket.write(`<${phase}|WPos:${x},${y},${machineZ - offsetZ}|WCO:0,0,${offsetZ}|Ln:${line}|FS:100,${rpm}|Ov:100,100,${override}${pin ? '|Pn:P' : ''}>\r\n`);
         else if (byte === '!') { received.push(byte); phase = 'Hold:0'; }
         else if (byte === '~') { received.push(byte); phase = 'Run'; }
+        else if (byte.charCodeAt(0) === 0x9b) override -= 10;
         else if (byte === '\n') {
           const block = pending;
           pending = '';
           received.push(block);
           if (block === '$I') socket.write('[VER:1.1h]\r\n');
-          if (block === '$$') socket.write('$13=0\r\n');
+          if (block === '$$') socket.write('$13=0\r\n$23=0\r\n$27=1\r\n$30=10000\r\n$31=1000\r\n$32=0\r\n$130=200\r\n$131=120\r\n$132=80\r\n');
           if (block === '$G') socket.write('[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\r\n');
+          if (block === '$H') { x = y = 80; machineZ = 25; }
+          if (block === 'M5') rpm = 0;
+          if (/^M3 S/.test(block)) rpm = Number(block.split('S')[1]);
           if (block.startsWith('N2G1')) { phase = 'Run'; line = 2; x = 6; }
           const touch = /^G21 G10 L20 P1 Z(.*)$/.exec(block);
           if (touch) offsetZ = machineZ - Number(touch[1]);
@@ -34,6 +44,20 @@ export async function checkCncSender(page) {
           if (jog) machineZ += Number(jog[1]);
           const rapid = /^N\d+G0Z([\d.-]+)$/.exec(block);
           if (rapid) machineZ = offsetZ + Number(rapid[1]);
+          const sample = /^G21 G90 G54 G94 G38\.([23]) Z([\d.-]+) F/.exec(block);
+          if (sample) {
+            pin = sample[1] === '2';
+            machineZ = pin ? Number((1 + x / 100 + y / 100).toFixed(3)) : offsetZ + Number(sample[2]);
+            socket.write(`[PRB:${x},${y},${machineZ}:${Number(pin)}]\r\n`);
+          }
+          const move = /^G21 G90 G54 G94 G1 (.*) F/.exec(block);
+          if (move) {
+            for (const [, axis, value] of move[1].matchAll(/([XYZ])(-?[\d.]+)/g)) {
+              if (axis === 'X') x = Number(value);
+              if (axis === 'Y') y = Number(value);
+              if (axis === 'Z') { machineZ = offsetZ + Number(value); pin = false; }
+            }
+          }
           socket.write('ok\r\n');
         } else pending += byte;
       }
@@ -157,6 +181,78 @@ export async function checkCncSender(page) {
     await toolChange.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.getElementById('cncRunPercent').textContent.startsWith('100%'));
     assert.ok(received.some((block) => /G0X27Y16/.test(block)));
+
+    await actions.getByRole('button', { name: 'Start', exact: true }).click();
+    await toolChange.waitFor();
+    await toolChange.getByText('Automatic Z touch probe', { exact: true }).click();
+    await toolChange.getByLabel('Plate thickness (mm)', { exact: true }).fill('1.25');
+    await toolChange.getByLabel('Retract work Z (mm)', { exact: true }).fill('4');
+    await toolChange.getByRole('button', { name: 'Probe, zero and retract' }).click();
+    await page.waitForFunction(() => document.getElementById('cncToolChangeStatus').textContent.startsWith('Work Z set and bit retracted.') ||
+      document.getElementById('cncToolChangeError').textContent);
+    assert.equal(await toolChange.locator('#cncToolChangeError').textContent(), '');
+    assert.equal(await toolChange.locator('#cncToolChangeZ').textContent(), '4.000 mm');
+    assert.ok(received.includes('G21 G10 L20 P1 Z1.25'));
+    await next.click();
+    await toolChange.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.getElementById('cncRunPercent').textContent.startsWith('100%'));
+
+    await page.getByRole('tab', { name: 'Machine' }).click();
+    await machinePanel.getByRole('button', { name: 'Home machine' }).click();
+    await page.waitForFunction(() => !document.getElementById('cncMinPos').disabled);
+    await machinePanel.getByLabel('Max XYZ (mm)').fill('10, 12, 3');
+    await machinePanel.getByRole('button', { name: 'Max Pos', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cncDro-y').textContent === '12.000' &&
+      document.getElementById('cncDro-z').textContent === '3.000' && !document.getElementById('cncMinPos').disabled);
+    await machinePanel.getByRole('button', { name: 'Min Pos', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cncDro-y').textContent === '0.000' &&
+      document.getElementById('cncDro-z').textContent === '0.000' && !document.getElementById('cncMinPos').disabled);
+    await machinePanel.getByRole('button', { name: 'Start / apply', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cncDroSpindle').textContent === '5500 rpm');
+    await page.locator('#cncSpindleOverride').evaluate((input) => { input.value = '90'; input.dispatchEvent(new Event('input')); });
+    await machinePanel.getByRole('button', { name: 'Apply override', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cncSpindleOverrideValue').textContent.endsWith('live 90%'));
+    await machinePanel.getByRole('button', { name: 'Spindle off', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cncDroSpindle').textContent === '0 rpm');
+
+    await page.getByRole('tab', { name: 'Surface probe' }).click();
+    const surface = page.getByRole('tabpanel', { name: 'Surface probe' });
+    await surface.getByRole('button', { name: 'Use homed workspace bounds' }).click();
+    for (const [label, value] of [['Min X (mm)', '0'], ['Max X (mm)', '10'], ['Min Y (mm)', '0'], ['Max Y (mm)', '10']]) {
+      await surface.getByLabel(label, { exact: true }).fill(value);
+    }
+    await surface.getByRole('button', { name: 'Start scan', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cncSurfaceStatus').textContent.startsWith('4 points') ||
+      document.getElementById('cncSurfaceError').textContent);
+    assert.equal(await surface.locator('#cncSurfaceError').textContent(), '');
+    assert.equal(received.filter((block) => /^G21 G90 G54 G94 G38\.2 Z-2 F30$/.test(block)).length, 4);
+    const objPath = join(profile, 'surface.obj');
+    await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, objPath);
+    await surface.getByRole('button', { name: 'Export 3D surface (.obj)' }).click();
+    let obj;
+    for (let tries = 0; tries < 40 && !obj; tries += 1) {
+      try { obj = await readFile(objPath, 'utf8'); }
+      catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    assert.equal(obj?.match(/^v /gm)?.length, 4);
+    assert.equal(obj?.match(/^f /gm)?.length, 2);
+
+    await page.getByRole('tab', { name: 'Macros', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit macros' }).click();
+    const editor = page.getByRole('tabpanel', { name: 'Macro Editing' });
+    await editor.getByLabel('Name', { exact: true }).fill('Coolant off');
+    await editor.getByLabel('G-code', { exact: true }).fill('M9');
+    await editor.getByRole('button', { name: 'Save macro' }).click();
+    await options.getByRole('button', { name: 'Close options' }).click();
+    await page.getByRole('button', { name: 'Run macro', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cncMacroStatus').textContent === 'Coolant off · Complete' ||
+      document.getElementById('cncMacroError').textContent);
+    assert.equal(await page.locator('#cncMacroError').textContent(), '');
+    assert.ok(received.includes('N1M9'));
+
     await page.getByRole('tab', { name: 'Machine' }).click();
     await machinePanel.getByRole('button', { name: 'Disconnect' }).click();
     await page.waitForFunction(() => document.getElementById('cncMachineState').textContent === 'Disconnected');
