@@ -6,7 +6,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
-import { checkCncSender, checkPcbTransfer, createCncAiFixture } from './cnc-sender-ui.mjs';
+import { checkCncSender, checkPcbTransfer, checkSchemeAiActivity, createCncAiFixture } from './cnc-sender-ui.mjs';
 import { kicadFixture } from './pcb-native-edit.test.mjs';
 
 export async function checkCncDesigner(app, page, profile) {
@@ -237,6 +237,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     await checkPcbTransfer(page);
     await checkExternalPcbImport(page);
     await checkEditablePcbAndTutorials(app, page, profile);
+    await checkSchemeAiActivity(page);
     assert.deepEqual(errors, []);
     console.log('CNC design, artwork export, visualizer colors and digital readout passed.');
   } finally {

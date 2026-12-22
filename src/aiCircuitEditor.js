@@ -444,7 +444,7 @@ function parsedParameter(part, parameter, raw) {
   return value;
 }
 
-function changeValues(document, plan) {
+function changeValues(document, plan, onStep) {
   if (!Array.isArray(plan.changes) || !plan.changes.length || plan.changes.length > 4) {
     return null;
   }
@@ -454,14 +454,16 @@ function changeValues(document, plan) {
     if (!part || typeof change.parameter !== 'string') return null;
     const value = parsedParameter(part, change.parameter, change.value);
     if (value === null) return null;
+    const previous = part.params?.[change.parameter] ?? CATALOG[part.type].defaults[change.parameter];
     part.params = { ...part.params, [change.parameter]: value };
+    onStep(`Changed ${part.name || part.id} · ${change.parameter} from ${previous} to ${value}.`, document, part.id);
     if (!first) first = part;
   }
   return first;
 }
 
 /** Apply a checked semantic edit to a copy of the current circuit. */
-export function applyCircuitEdit(document, plan, prompt = '') {
+export function applyCircuitEdit(document, plan, prompt = '', onStep = () => {}) {
   if (!validDocument(document)) throw new Error('The current circuit has invalid parts or wires.');
   if (!plan || typeof plan !== 'object' ||
       !['add', 'measure', 'control', 'change'].includes(plan.intent)) {
@@ -476,7 +478,7 @@ export function applyCircuitEdit(document, plan, prompt = '') {
     /\b(?:only\s+while|only\s+when|when|while)\b.{0,80}\bswitch\b.{0,40}\b(?:closed|on)\b/i.test(prompt);
   if (switchIndicatorRequested) objective = 'indicate_switch_on';
   if (objective === 'set_value' && plan.intent === 'change') {
-    const changed = changeValues(working, plan);
+    const changed = changeValues(working, plan, onStep);
     if (!changed) throw new Error('I could not match the requested value to a component setting.');
     if (!electricallyValid(working)) {
       throw new Error('That value made the circuit unstable. The current circuit was kept.');
@@ -512,10 +514,13 @@ export function applyCircuitEdit(document, plan, prompt = '') {
       objective, prompt);
   }
   if (!added) throw new Error('I could not connect this edit safely to the current circuit.');
+  const originalParts = new Set(document.components.map(({ id }) => id));
+  const additions = working.components.filter(({ id }) => !originalParts.has(id));
+  const focus = Array.isArray(added) ? added[0] : added;
+  onStep(`Wired ${additions.map(({ name, id }) => name || id).join(', ')} into the draft. The draft has ${working.wires.length} connections.`, working, focus.id);
   if (!electricallyValid(working)) {
     throw new Error('The edited circuit did not simulate reliably. The current circuit was kept.');
   }
-  const focus = Array.isArray(added) ? added[0] : added;
   if (objective === 'indicate_switch_on' &&
       !indicatorFollowsSwitch(working, focus.id, plan.targetIds || [])) {
     throw new Error('The new indicator did not follow the existing switch. The current circuit was kept.');

@@ -29,6 +29,7 @@
           </select>
           <button id="openWorkspaceOptions" class="top-action" type="button" aria-haspopup="dialog" aria-controls="workspaceOptions">Options</button>
           <button id="openSchemeAssistant" class="top-action top-action-ai" type="button" aria-haspopup="dialog" aria-controls="schemeAssistantDialog" title="Build a circuit from a prompt, offline"><span class="action-symbol" aria-hidden="true">✦</span> Ask AI</button>
+          <button id="stopCncAiGlobal" class="top-action cnc-stop" type="button" hidden>Stop AI motion</button>
           <button id="newCircuit" class="top-action" type="button" title="Create a new circuit"><span class="action-symbol" aria-hidden="true">＋</span> New</button>
           <button id="loadCircuit" class="top-action" type="button" title="Open a saved circuit"><span class="action-symbol" aria-hidden="true">↥</span> Open</button>
           <button id="saveCircuit" class="top-action top-action-accent" type="button" title="Save circuit as JSON"><span class="action-symbol" aria-hidden="true">↧</span> Save</button>
@@ -77,6 +78,7 @@
               <button id="rotateButton" class="icon-button" type="button" aria-label="Rotate selected component" title="Rotate selected component (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7V3h-4M20 7a8 8 0 1 0 1 7M9 9l3-2 3 2"/></svg></button>
             </div>
             <div class="toolbar-hint">Drag to move <span>·</span> click pins to wire</div>
+            <button id="openSchemeActivity" class="pcb-tool" type="button" aria-haspopup="dialog" hidden>AI activity</button>
             <button id="showDisplaySettings" class="icon-button display-button" type="button" aria-label="Open display controls" title="Component, electron density, field, and time controls">◐</button>
             <button id="resetView" class="icon-button reset-button" type="button" aria-label="Reset 3D camera" title="Reset 3D camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 6.4M3 4v7h7"/></svg></button>
             <button id="toggleSimulation" class="run-button" type="button" aria-label="Pause simulation"><span class="run-icon" aria-hidden="true"><i></i><i></i></span><span class="run-label">Pause</span></button>
@@ -497,19 +499,24 @@
                   <button id="cncAiRefresh" type="button" class="pcb-tool" disabled>Refresh status</button>
                 </div>
                 <form id="cncAiForm" class="cnc-setup">
-                  <label class="cnc-full">Request<textarea name="prompt" rows="3" maxlength="600" placeholder="Move to G54 X20 Y15, then retract" required></textarea></label>
+                  <label class="cnc-full">Request<textarea name="prompt" rows="3" maxlength="600" placeholder="Run the loaded program or name a saved block macro" required></textarea></label>
                   <label>Safe G54 Z (mm)<input type="number" name="safe" value="5" step=".001" required /></label>
                   <label>XY feed (mm/min)<input type="number" name="xyFeed" value="200" min="1" max="1500" step="any" required /></label>
                   <label>Z feed (mm/min)<input type="number" name="zFeed" value="60" min="1" max="500" step="any" required /></label>
                   <button id="cncAiPrepare" class="pcb-tool" type="submit" disabled>Preview AI plan</button>
                 </form>
-                <p class="cnc-status">Preview XY positioning and Z retraction with the spindle off. Set Safe Z above stock and clamps.</p>
+                <p id="cncAiSources" class="cnc-status"></p>
                 <p id="cncAiAnswer" class="cnc-status" role="status"></p>
                 <pre id="cncAiGcode" class="cnc-code-preview" aria-label="Reviewed G-code" hidden></pre>
+                <div id="cncAiProgramReview" class="cnc-setup" hidden>
+                  <label class="cnc-full">Reviewed operation<select id="cncAiStage"></select></label>
+                  <label class="cnc-full">Program G-code<textarea id="cncAiProgramText" rows="9" readonly spellcheck="false"></textarea></label>
+                </div>
                 <div class="cnc-buttons">
                   <button id="cncAiRun" class="pcb-tool pcb-route-tool" type="button" disabled>Run reviewed plan</button>
                   <button id="cncAiStop" class="pcb-tool cnc-stop" type="button" disabled>Stop motion</button>
                 </div>
+                <details id="cncAiActivity" class="ai-activity" open hidden><summary>AI activity</summary><ol id="cncAiActivityLog" role="log"></ol></details>
                 <p id="cncAiError" class="cnc-error" role="alert"></p>
               </section>
             </section>
@@ -823,6 +830,12 @@
             <label for="schemePrompt">YOUR REQUEST</label>
             <textarea id="schemePrompt" name="schemePrompt" rows="5" maxlength="1000" placeholder="Describe what you want to build or change…" autocomplete="off" spellcheck="true" required></textarea>
             <p id="schemeAssistantStatus" class="scheme-assistant-status" role="status" aria-live="polite" hidden></p>
+            <details id="schemeAiActivity" class="ai-activity" open hidden>
+              <summary>AI activity and preview</summary>
+              <ol id="schemeAiLog" role="log"></ol>
+              <p id="schemeAiCaption" class="cnc-status" hidden></p>
+              <div id="schemeAiPreview" hidden></div>
+            </details>
             <div class="scheme-assistant-footer"><span class="scheme-assistant-local"><span aria-hidden="true"></span> Runs locally</span><button id="generateScheme" type="submit" disabled>Build circuit <span aria-hidden="true">→</span></button></div>
           </form>
         </div>

@@ -42,10 +42,12 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let starting = false;
   let stageIndex = 0;
   let sequence;
+  let aiProgramKey;
   const command = (action, data) => window.cncMachine?.command(action, data);
   const surface = createCncSurfaceProbe({ command, show: (drawing) => getScene().setMeasuredSurface(drawing), fit: () => getScene().fit() });
   const macros = createCncMacros(command);
-  const ai = createCncAi({ command, showPath: (path) => { if (path || scene) getScene().setAiPath(path); } });
+  const ai = createCncAi({ command, getPrograms: aiPrograms, runProgram: runAiProgram,
+    showPath: (path) => { if (path || scene) getScene().setAiPath(path); } });
   const machine = createCncMachinePanel({
     onLiveState: (state) => {
       liveState = state;
@@ -57,6 +59,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     },
     onSurfaceSample: surface.sample,
     onTab: (tab) => {
+      if (tab === 'Ai') ai.showSources();
       if (scene) {
         scene.setMeasuredVisibility(tab === 'Surface');
         scene.setAiVisibility(tab === 'Ai');
@@ -131,6 +134,11 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     const stopButton = element('cncRunStop');
     stopButton.textContent = state?.operation ? 'Stop motion' : 'Stop';
     stopButton.disabled = !state?.connected || (!state.operation && (!running || ['stopping', 'resetting'].includes(state.job.phase)));
+    const globalStop = element('stopCncAiGlobal');
+    const aiMotion = state?.operation === 'ai-motion';
+    const aiProgramRunning = running && state.job.key === aiProgramKey;
+    globalStop.hidden = !aiMotion && !aiProgramRunning;
+    globalStop.disabled = stopButton.disabled;
     element('cncLoadFile').disabled = locked;
     element('cncApplyStart').disabled = locked;
     stagePicker.disabled = locked;
@@ -169,7 +177,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       liveJobId = job.id;
       liveDisplay = true;
       progressFor = trackLiveProgress(liveProgram);
-      scene.setProgram(liveProgram, { surface: previewSurface, outline: source.outline });
+      scene.setProgram(liveProgram, { surface: previewSurface, outline: source?.outline });
     }
     const progress = progressFor(job, liveState.work);
     if (liveDisplay) scene.displayLive(progress, liveProgram);
@@ -190,6 +198,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   }
 
   function endSequence(message) {
+    if (sequence?.reviewToken) void command('ai-discard', { token: sequence.reviewToken }).catch(() => {});
     sequence = null;
     toolChange.close();
     if (message) element('cncRunError').textContent = message;
@@ -388,10 +397,54 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
         program = liveProgram;
         previewSurface = 0;
       }
-      await command('start-job', { key: jobKey, text: stage.text, start: state.work, setup });
+      if (sequence?.reviewToken) {
+        aiProgramKey = jobKey;
+        await command('ai-next', { token: sequence.reviewToken, key: jobKey, setup });
+        ai.setActiveJob(jobKey);
+      }
+      else await command('start-job', { key: jobKey, text: stage.text, start: state.work, setup });
     } catch (error) {
       liveProgram = null;
       throw error;
+    } finally { starting = false; updateLiveJob(); }
+  }
+
+  function aiPrograms() {
+    const saved = macros.blockPrograms();
+    return source ? [{ id: 'loaded', name: source.file.slice(0, 200), kind: 'file',
+      stages: source.stages ?? [{ name: source.file.slice(0, 200), text: source.text }] }, ...saved] : saved;
+  }
+
+  async function runAiProgram(review) {
+    const { program: selected, token } = review;
+    const current = aiPrograms().find(({ id }) => id === selected.id);
+    if (!current || JSON.stringify(current) !== JSON.stringify(selected)) throw new Error('The saved macro or loaded program changed. Preview it again.');
+    if (starting || sequence || liveState?.job?.active) throw new Error('Finish the active CNC job first.');
+    const state = liveState;
+    const key = selected.kind === 'macro' ? `macro-${crypto.randomUUID()}` : crypto.randomUUID();
+    aiProgramKey = key;
+    starting = true;
+    stop();
+    showLive();
+    try {
+      let parsed;
+      try { parsed = parseGcode(selected.stages[0].text, { start: state.work }); }
+      catch (error) {
+        if (selected.kind !== 'macro' || error.message !== 'The file has no XYZ moves to preview.') throw error;
+      }
+      const result = await command('ai-run', { token, key });
+      if (!result?.started) return result;
+      jobKey = key;
+      liveProgram = parsed;
+      if (selected.stages.length > 1) {
+        stageIndex = 0;
+        stagePicker.value = '0';
+        program = parsed;
+        previewSurface = 0;
+        sequence = { id: state.connectionId, x: state.machine.x - state.work.x, y: state.machine.y - state.work.y,
+          index: 0, phase: 'running', reviewToken: token };
+      }
+      return { ...result, key };
     } finally { starting = false; updateLiveJob(); }
   }
   async function nextOperation(setup) {
@@ -428,6 +481,10 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       catch (error) { element('cncRunError').textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
     });
   }
+  element('stopCncAiGlobal').addEventListener('click', () => {
+    openPreview();
+    element('cncRunStop').click();
+  });
 
   shapeChanged();
   showLive();

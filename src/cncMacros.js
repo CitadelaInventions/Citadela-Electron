@@ -123,5 +123,7 @@ export function createCncMacros(command) {
     finally { starting = false; paint(live, locked); }
   });
   refresh();
-  return { paint };
+  return { paint, blockPrograms: () => macros.filter((macro) => Array.isArray(macro.blocks)).slice(0, 50).map((macro) => ({
+    id: `block-${macro.id}`, name: macro.name, kind: 'macro', stages: [{ name: macro.name, text: macro.code }],
+  })) };
 }

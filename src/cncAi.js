@@ -1,4 +1,4 @@
-export function createCncAi({ command, showPath }) {
+export function createCncAi({ command, showPath, getPrograms, runProgram }) {
   const field = (name) => document.getElementById(`cncAi${name}`);
   const form = field('Form');
   const error = field('Error');
@@ -9,11 +9,26 @@ export function createCncAi({ command, showPath }) {
   let waiting = false;
   let running = false;
   let review;
+  let runningKey;
+  let lastPhase;
+  let shownProgram;
+  const stage = field('Stage');
+  const programText = field('ProgramText');
+
+  function log(message) {
+    field('Activity').hidden = false;
+    const item = document.createElement('li');
+    item.textContent = message;
+    field('ActivityLog').append(item);
+  }
 
   function clearPlan() {
     review = null;
     code.textContent = '';
     code.hidden = true;
+    field('ProgramReview').hidden = true;
+    programText.value = '';
+    shownProgram = null;
     showPath(null);
   }
   function paint(state, unavailable) {
@@ -37,7 +52,15 @@ export function createCncAi({ command, showPath }) {
     }
     field('Prepare').disabled = !ready || waiting || running;
     field('Run').disabled = !review || !ready || waiting || running;
-    field('Stop').disabled = state?.operation !== 'ai-motion';
+    const job = runningKey && state?.job?.key === runningKey ? state.job : null;
+    field('Stop').disabled = state?.operation !== 'ai-motion' && (!job?.active || ['stopping', 'resetting'].includes(job.phase));
+    if (job?.phase && job.phase !== lastPhase) {
+      lastPhase = job.phase;
+      const label = { streaming: 'Sending reviewed G-code', pausing: 'Requesting feed hold', paused: 'Feed held', step: 'Waiting for next step',
+        stopping: 'Stopping the controller', resetting: 'Clearing the controller queue', complete: 'Controller confirmed the operation is complete',
+        stopped: 'Controller stopped', failed: 'The controller reported a fault' }[job.phase];
+      log(`${label}${job.message ? ` · ${job.message}` : ''}.`);
+    }
     for (const input of form.querySelectorAll('input, textarea')) input.disabled = waiting || running;
   }
   async function act(action, request) {
@@ -50,7 +73,9 @@ export function createCncAi({ command, showPath }) {
     if (window.confirm('Start the homing cycle? The machine will move.')) void act('home');
   });
   field('Refresh').addEventListener('click', () => act('status'));
-  field('Stop').addEventListener('click', () => act('stop-motion'));
+  field('Stop').addEventListener('click', () => act(live?.operation === 'ai-motion' ? 'stop-motion' : 'stop-job'));
+  function showStage() { programText.value = shownProgram?.stages[Number(stage.value)]?.text ?? ''; }
+  stage.addEventListener('change', showStage);
   form.addEventListener('input', () => {
     if (!review) return;
     clearPlan();
@@ -62,33 +87,63 @@ export function createCncAi({ command, showPath }) {
     if (field('Prepare').disabled) return;
     const { prompt, safe, xyFeed, zFeed } = Object.fromEntries(new FormData(form));
     const { connectionId, homeId } = live;
+    const programs = getPrograms();
     clearPlan();
     waiting = true;
+    runningKey = lastPhase = null;
+    field('ActivityLog').replaceChildren();
+    log(`Verified homing and idle G54 at X ${live.work.x.toFixed(3)}, Y ${live.work.y.toFixed(3)}, Z ${live.work.z.toFixed(3)} mm.`);
+    log(`Asked Qwen 4B to interpret the request with ${programs.length} available program${programs.length === 1 ? '' : 's'} and the homed workspace.`);
     answer.textContent = 'Qwen 4B is preparing a preview…';
     paint(live, locked);
-    const result = await act('ai-prepare', { prompt, safe: Number(safe), xyFeed: Number(xyFeed), zFeed: Number(zFeed) });
+    const result = await act('ai-prepare', { prompt, safe: Number(safe), xyFeed: Number(xyFeed), zFeed: Number(zFeed), programs });
     waiting = false;
     answer.textContent = result?.answer || '';
+    if (result?.answer) log(`Model interpretation · ${result.answer}`);
+    if (!result && error.textContent) log(error.textContent);
     if (result?.token) {
       review = { ...result, connectionId, homeId };
-      code.textContent = result.gcode;
-      code.hidden = false;
-      showPath([result.start, ...result.path]);
+      for (const check of result.checks ?? []) log(check);
+      log('Waiting for operator confirmation.');
+      if (result.program) {
+        shownProgram = result.program;
+        field('ProgramReview').hidden = false;
+        stage.replaceChildren(...result.program.stages.map((operation, index) =>
+          new Option(`${index + 1} · ${operation.name}${operation.bit ? ` · ${operation.bit}` : ''}`, index)));
+        showStage();
+      } else {
+        code.textContent = result.gcode;
+        code.hidden = false;
+      }
+      if (result.path.length) showPath([result.start, ...result.path]);
     }
     paint(live, locked);
   });
   field('Run').addEventListener('click', async () => {
     if (field('Run').disabled) return;
     running = true;
-    const token = review.token;
+    const currentReview = review;
     paint(live, locked);
-    const result = await act('ai-run', { token });
+    let result;
+    log('Opened the confirmation for the reviewed commands.');
+    try { result = currentReview.program ? await runProgram(currentReview) : await act('ai-run', { token: currentReview.token }); }
+    catch (failure) { error.textContent = failure.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
     running = false;
-    clearPlan();
+    if (result?.started) { runningKey = result.key; review = null; }
+    else clearPlan();
     answer.textContent = result?.canceled ? 'Motion canceled.' : result?.position
-      ? `Complete · G54 X ${result.position.x.toFixed(3)} · Y ${result.position.y.toFixed(3)} · Z ${result.position.z.toFixed(3)} mm` : '';
+      ? `Complete · G54 X ${result.position.x.toFixed(3)} · Y ${result.position.y.toFixed(3)} · Z ${result.position.z.toFixed(3)} mm`
+      : result?.started ? `Reviewed ${currentReview.program.name} · see live progress above.` : '';
+    if (answer.textContent) log(answer.textContent);
+    else if (error.textContent) log(error.textContent);
     paint(live, locked);
   });
   paint(null, false);
-  return { paint };
+  return { paint, setActiveJob(key) { runningKey = key; lastPhase = null; }, showSources() {
+    const programs = getPrograms();
+    const loaded = programs.find(({ kind }) => kind === 'file');
+    const macros = programs.filter(({ kind }) => kind === 'macro').map(({ name }) => name);
+    field('Sources').textContent = [loaded ? `Loaded · ${loaded.name}` : 'Load a file in Simulation to run it here.',
+      macros.length ? `Block macros · ${macros.join(', ')}` : 'Create block macros in Options.'].join(' · ');
+  } };
 }

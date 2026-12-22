@@ -44,11 +44,16 @@ contextBridge.exposeInMainWorld('localAI', {
   models: () => ipcRenderer.invoke('ai:models'),
   plan: (prompt, model) => ipcRenderer.invoke('ai:plan', prompt, model),
   planCompact: (prompt, model) => ipcRenderer.invoke('ai:compact-plan', prompt, model),
-  planGroups: (prompt, feedback, model) => ipcRenderer.invoke('ai:group-plan', prompt, feedback, model),
-  planEdit: (prompt, context, catalog, model) =>
-    ipcRenderer.invoke('ai:edit-plan', prompt, context, catalog, model),
-  generate: (prompt, catalog, repair, model) =>
-    ipcRenderer.invoke('ai:generate', prompt, catalog, repair, model),
+  planGroups: (prompt, feedback, model, requestId) => ipcRenderer.invoke('ai:group-plan', prompt, feedback, model, requestId),
+  planEdit: (prompt, context, catalog, model, requestId) =>
+    ipcRenderer.invoke('ai:edit-plan', prompt, context, catalog, model, requestId),
+  generate: (prompt, catalog, repair, model, requestId) =>
+    ipcRenderer.invoke('ai:generate', prompt, catalog, repair, model, requestId),
+  onActivity: (callback) => {
+    const handler = (_event, entry) => callback(entry);
+    ipcRenderer.on('ai:activity', handler);
+    return () => ipcRenderer.removeListener('ai:activity', handler);
+  },
 });
 
 contextBridge.exposeInMainWorld('previewSync', {

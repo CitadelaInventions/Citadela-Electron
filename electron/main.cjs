@@ -17,6 +17,7 @@ const { normalizeAiCatalog, promptCatalog } = require('./aiCatalog.cjs');
 const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase.cjs');
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 const { createCncController } = require('./cncController.cjs');
+const { prepareJob } = require('./cncJob.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
 const { cncAiSchema, cncAiMessages, verifiedWorkspace, sameWorkspace, planSettings, compileAiMotion } = require('./cncAiMotion.cjs');
 
@@ -273,7 +274,7 @@ async function planCompactCircuit(prompt, requestedModel) {
 }
 
 /** Ask the model for user-specific repeated load groups, not a stored circuit. */
-async function planGroupedCircuit(prompt, feedback = '', requestedModel) {
+async function planGroupedCircuit(prompt, feedback = '', requestedModel, report = () => {}) {
   let baseMessages;
   try {
     baseMessages = groupPlanMessages(prompt, feedback);
@@ -294,6 +295,7 @@ async function planGroupedCircuit(prompt, feedback = '', requestedModel) {
       { role: 'user', content: `Your group plan failed this check: ${String(lastError?.message || 'invalid JSON').slice(0, 320)}. Return a complete corrected plan with all requested groups, counts, colors, resistor values, and controls.` },
     ];
     try {
+      report(attempt ? 'Requesting a corrected set of component groups.' : 'Requesting component groups, counts, values and controls from Ollama.');
       const response = await localAiRequest(base, '/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, stream: false,
@@ -324,6 +326,7 @@ async function planGroupedCircuit(prompt, feedback = '', requestedModel) {
       return { available: true, model, plan };
     } catch (error) {
       lastError = error;
+      report(`Component plan check · ${error.message}`);
       if (error?.name === 'TimeoutError' || error?.name === 'AbortError') break;
     }
   }
@@ -334,7 +337,7 @@ async function planGroupedCircuit(prompt, feedback = '', requestedModel) {
 }
 
 /** Ask the local model for edit operations, never a replacement netlist. */
-async function planEditCircuit(prompt, context, catalogInput, requestedModel) {
+async function planEditCircuit(prompt, context, catalogInput, requestedModel, report = () => {}) {
   let catalog;
   let modelCatalog;
   let summary;
@@ -356,6 +359,7 @@ async function planEditCircuit(prompt, context, catalogInput, requestedModel) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let raw = '';
     try {
+      report(attempt ? 'Requesting a corrected edit plan for the same schematic.' : 'Sending the active circuit and selected components to the local edit planner.');
       const response = await localAiRequest(base, '/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, stream: false, format: schema,
@@ -378,6 +382,7 @@ async function planEditCircuit(prompt, context, catalogInput, requestedModel) {
       return { available: true, model, plan };
     } catch (error) {
       lastError = error;
+      report(`Edit plan check · ${error.message}`);
       if (attempt === 1 || error?.name === 'TimeoutError' ||
           error?.name === 'AbortError') break;
       messages.push(
@@ -565,7 +570,7 @@ function rememberDraft(raw, key, model, deadline, prior = null) {
   return id;
 }
 
-async function generateWithLocalModel(prompt, catalogInput, repairInput, requestedModel) {
+async function generateWithLocalModel(prompt, catalogInput, repairInput, requestedModel, report = () => {}) {
   const requestStarted = Date.now();
   if (typeof prompt !== 'string' || !prompt.trim() ||
       prompt.length > MAX_AI_PROMPT_LENGTH) {
@@ -630,6 +635,7 @@ async function generateWithLocalModel(prompt, catalogInput, repairInput, request
     const draft = await runDraftRepairLoop({
       messages, maxAttempts: 3,
       validateDraft: (answer) => {
+        report('Checking the proposed component pins, power connections and netlist.');
         const compiled = compileCircuitNets(answer, catalog, {
           maxComponents: MAX_AI_COMPONENTS, maxWires: MAX_AI_WIRES,
         });
@@ -648,6 +654,7 @@ async function generateWithLocalModel(prompt, catalogInput, repairInput, request
         return normalizeCircuitProposal(compiled, catalog);
       },
       callModel: async (history, attempt) => {
+        report(attempt || prior ? `Requesting a revised circuit draft · pass ${attempt + 1}.` : 'Requesting a complete circuit and netlist from Ollama.');
         const perAttempt = attempt === 0
           ? (prior ? largerModel ? 210000 : 100000
             : largerModel ? 480000 : 240000)
@@ -718,6 +725,28 @@ const cncController = createCncController({
 const cncPendant = createPendant(() => cncController.command('snapshot'));
 let cncAiReview;
 let cncAiPreparing = false;
+let cncAiSequence;
+
+function reviewPrograms(sources) {
+  if (sources == null) return new Map();
+  if (!Array.isArray(sources) || sources.length > 51) throw new Error('Review up to 50 saved macros and the loaded job.');
+  return new Map(sources.map((source) => {
+    const { id, name, kind, stages } = source ?? {};
+    if (typeof id !== 'string' || id.length > 70 || typeof name !== 'string' || !name.trim() || name.length > 200 ||
+        !['macro', 'file'].includes(kind) || !Array.isArray(stages) || !stages.length || stages.length > (kind === 'macro' ? 1 : 100)) {
+      throw new Error('The saved CNC program list is invalid.');
+    }
+    let length = 0;
+    for (const stage of stages) {
+      if (typeof stage?.text !== 'string' || typeof stage.name !== 'string' || stage.name.length > 200 ||
+          (stages.length > 1 && (!Number.isFinite(stage.startZ) || stage.startZ < .1 || stage.startZ > 200 ||
+            typeof stage.bit !== 'string' || stage.bit.length > 200))) throw new Error('A CNC operation is missing program or tool information.');
+      length += stage.text.length;
+    }
+    if (length > (kind === 'macro' ? 8000 : 10_000_000)) throw new Error('The selected program exceeds the sender size limit.');
+    return [id, { id, name, kind, stages }];
+  }));
+}
 
 async function prepareCncAiReview(request) {
   if (cncAiPreparing) throw new Error('Wait for the current CNC request.');
@@ -726,6 +755,7 @@ async function prepareCncAiReview(request) {
   if (!prompt || prompt.length > 600) throw new Error('Enter a CNC request of up to 600 characters.');
   const settings = planSettings(request);
   const workspace = verifiedWorkspace(await cncController.command('snapshot'));
+  const programs = reviewPrograms(request?.programs);
   cncAiPreparing = true;
   try {
     const { base, models, reason } = await localAiChoices();
@@ -737,13 +767,27 @@ async function prepareCncAiReview(request) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: preferredLocalModel, stream: false, think: false, format: cncAiSchema,
           keep_alive: '5m', options: { temperature: 0, num_ctx: 3072, num_predict: 450 },
-          messages: cncAiMessages(prompt, workspace, settings) }),
+          messages: cncAiMessages(prompt, workspace, settings, [...programs.values()].map(({ id, name, kind, stages }) =>
+            ({ id, name, kind, operations: stages.length }))) }),
       }, 120_000);
       proposal = JSON.parse(response?.message?.content || '{}');
     } catch (error) {
       throw new Error(error.name === 'TimeoutError' ? 'The 4B model timed out.' : 'The 4B model could not return a CNC plan.');
     }
-    const answer = typeof proposal?.answer === 'string' ? proposal.answer.trim().slice(0, 300) : '';
+    const answer = typeof proposal?.answer === 'string' ? proposal.answer.trim().slice(0, 600) : '';
+    if (proposal?.programId != null) {
+      const selected = programs.get(proposal.programId);
+      if (!selected) throw new Error('The model must choose one of the available saved programs.');
+      for (const stage of selected.stages) prepareJob(stage.text);
+      const { program } = await cncController.checkReviewedProgram(selected.stages[0].text, workspace, selected.kind === 'macro');
+      if (!sameWorkspace(workspace, verifiedWorkspace(await cncController.command('snapshot')))) throw new Error('The CNC setup changed. Preview the program again.');
+      const token = randomUUID();
+      cncAiReview = { token, workspace, selected, expires: Date.now() + 180_000 };
+      const sampled = program?.moves.filter((_, index, moves) => index % Math.ceil(moves.length / 1200) === 0 || index === moves.length - 1);
+      return { token, answer: `Selected ${selected.name} for review.`, start: workspace.work, path: sampled?.map(({ to }) => to) ?? [], program: selected,
+        checks: [`Selected ${selected.name} from the available ${selected.kind === 'macro' ? 'block macros' : 'loaded file'}.`,
+          `Checked G-code syntax for ${selected.stages.length} operation${selected.stages.length === 1 ? '' : 's'} and the first operation’s G54 travel bounds.`] };
+    }
     const moves = compileAiMotion(proposal, settings, workspace);
     if (!moves.length) return { answer: answer || 'No motion was proposed.' };
     if (!sameWorkspace(workspace, verifiedWorkspace(await cncController.command('snapshot')))) {
@@ -751,11 +795,12 @@ async function prepareCncAiReview(request) {
     }
     const token = randomUUID();
     cncAiReview = { token, proposal, settings, workspace, moves, expires: Date.now() + 180_000 };
-    return { token, answer, start: workspace.work, path: moves.map(({ position }) => position), gcode: moves.map(({ code }) => code).join('\n') };
+    return { token, answer, start: workspace.work, path: moves.map(({ position }) => position), gcode: moves.map(({ code }) => code).join('\n'),
+      checks: ['Checked the proposed path against the live G54 reference and homed XYZ travel bounds.', 'Prepared clearance and positioning moves at the selected feeds.'] };
   } finally { cncAiPreparing = false; }
 }
 
-async function runCncAiReview(token) {
+async function runCncAiReview(token, key) {
   const review = cncAiReview;
   if (!review || token !== review.token || Date.now() >= review.expires) throw new Error('Generate a fresh AI plan before running motion.');
   cncAiReview = null;
@@ -763,13 +808,43 @@ async function runCncAiReview(token) {
     throw new Error('The machine or G54 setup changed. Generate a new plan.');
   }
   const { response } = await dialog.showMessageBox(window, {
-    type: 'warning', title: 'Run reviewed CNC motion', message: 'Run the reviewed positioning moves?',
-    detail: `Keep the spindle off and verify the tool path clears the stock and clamps.\n\n${review.moves.map(({ code }) => code).join('\n')}`,
+    type: 'warning', title: 'Run reviewed CNC motion', message: review.selected ? `Run ${review.selected.name}?` : 'Run the reviewed positioning moves?',
+    detail: review.selected ? `Run the ${review.selected.stages.length} reviewed operation(s) on the connected controller in G54. Verify the work zero, cutter and stock. Use Stop on the CNC tab to interrupt the program.`
+      : `Keep the spindle off and verify the tool path clears the stock and clamps.\n\n${review.moves.map(({ code }) => code).join('\n')}`,
     buttons: ['Cancel', 'Run motion'], defaultId: 0, cancelId: 0,
   });
   if (response !== 1) return { canceled: true };
   if (Date.now() >= review.expires) throw new Error('The AI plan expired. Generate a fresh plan.');
+  if (review.selected) {
+    const { workspace, selected } = review;
+    const stage = selected.stages[0];
+    const { work, machine, connectionId } = workspace;
+    const setup = selected.stages.length > 1 ? { id: connectionId, x: machine.x - work.x, y: machine.y - work.y,
+      z: machine.z - work.z, clearance: stage.startZ } : undefined;
+    await cncController.command('start-reviewed-program', { key, text: stage.text, start: work, setup, workspace, stationary: selected.kind === 'macro' });
+    if (selected.stages.length > 1) cncAiSequence = { token, selected, key, workspace, index: 0 };
+    return { started: true };
+  }
   return { position: await cncController.runAiMotion(review.proposal, review.settings, review.workspace) };
+}
+
+async function continueCncAiSequence({ token, key, setup }) {
+  const session = cncAiSequence;
+  const live = await cncController.command('snapshot');
+  if (!session || token !== session.token || live.job?.key !== session.key || live.job?.phase !== 'complete') {
+    throw new Error('The previous reviewed operation must finish before continuing.');
+  }
+  const { workspace: original, selected } = session;
+  const workspace = verifiedWorkspace(live);
+  const stage = selected.stages[session.index + 1];
+  if (!stage || !setup || !Number.isFinite(setup.z) || workspace.connectionId !== original.connectionId || workspace.homeId !== original.homeId) {
+    throw new Error('The verified tool change or homing was lost.');
+  }
+  const expected = { id: original.connectionId, x: original.machine.x - original.work.x, y: original.machine.y - original.work.y,
+    z: setup.z, clearance: stage.startZ };
+  await cncController.command('start-reviewed-program', { key, text: stage.text, start: workspace.work, workspace, setup: expected });
+  session.key = key;
+  session.index += 1;
 }
 
 app.on('before-quit', (event) => {
@@ -926,25 +1001,33 @@ ipcMain.handle('ai:compact-plan', (event, prompt, model) => {
   return planCompactCircuit(prompt, model);
 });
 
-ipcMain.handle('ai:group-plan', (event, prompt, feedback, model) => {
+function circuitActivity(sender, requestId) {
+  return (message) => {
+    if (Number.isSafeInteger(requestId) && !sender.isDestroyed()) {
+      sender.send('ai:activity', { requestId, message: message.slice(0, 420) });
+    }
+  };
+}
+
+ipcMain.handle('ai:group-plan', (event, prompt, feedback, model, requestId) => {
   if (!window || event.sender !== window.webContents) {
     throw new Error('Circuit planning is available in the main window.');
   }
-  return planGroupedCircuit(prompt, feedback, model);
+  return planGroupedCircuit(prompt, feedback, model, circuitActivity(event.sender, requestId));
 });
 
-ipcMain.handle('ai:edit-plan', (event, prompt, context, catalog, model) => {
+ipcMain.handle('ai:edit-plan', (event, prompt, context, catalog, model, requestId) => {
   if (!window || event.sender !== window.webContents) {
     throw new Error('Circuit editing is available in the main window.');
   }
-  return planEditCircuit(prompt, context, catalog, model);
+  return planEditCircuit(prompt, context, catalog, model, circuitActivity(event.sender, requestId));
 });
 
-ipcMain.handle('ai:generate', (event, prompt, catalog, repair, model) => {
+ipcMain.handle('ai:generate', (event, prompt, catalog, repair, model, requestId) => {
   if (!window || event.sender !== window.webContents) {
     throw new Error('Circuit generation is available in the main window.');
   }
-  return generateWithLocalModel(prompt, catalog, repair, model);
+  return generateWithLocalModel(prompt, catalog, repair, model, circuitActivity(event.sender, requestId));
 });
 
 ipcMain.on('preview:publish', (event, circuit) => {
@@ -1017,7 +1100,10 @@ ipcMain.handle('cnc:command', (event, action, request) => {
   if (action === 'pendant-start') return cncPendant.start(request?.port, request?.lan === true);
   if (action === 'pendant-stop') return cncPendant.stop();
   if (action === 'ai-prepare') return prepareCncAiReview(request);
-  if (action === 'ai-run') return runCncAiReview(request?.token);
+  if (action === 'ai-run') return runCncAiReview(request?.token, request?.key);
+  if (action === 'ai-next') return continueCncAiSequence(request ?? {});
+  if (action === 'ai-discard') { if (cncAiSequence?.token === request?.token) cncAiSequence = null; return; }
+  if (action === 'start-reviewed-program') throw new Error('Confirm the AI program review before starting.');
   if (action === 'save-surface') {
     const text = request?.text;
     if (typeof text !== 'string' || text.length > 200_000 || !text.startsWith('# Citadela measured surface, G54 millimetres\n')) {

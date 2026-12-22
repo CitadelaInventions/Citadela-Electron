@@ -707,6 +707,16 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 #cncMacroEditor textarea, #cncMacroPreview, .cnc-code-preview { font-family: ui-monospace, Consolas, monospace; }
 #cncMacroPreview, .cnc-code-preview { max-height: 220px; overflow: auto; margin: 8px 0; padding: 9px; border-radius: 8px; background: #eef7f5; color: #255159; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cnc-code-preview:empty { display: none; }
+#cncAiProgramText { font: 11px/1.5 ui-monospace, Consolas, monospace; white-space: pre; overflow-wrap: normal; }
+#cncAiProgramReview[hidden], #openSchemeActivity[hidden], #stopCncAiGlobal[hidden] { display: none; }
+.ai-activity { margin-top: 12px; padding: 9px 10px; border: 1px solid #cce4de; border-radius: 9px; background: #f3faf8; color: #315660; font-size: 12px; }
+.ai-activity summary { cursor: pointer; color: #145d63; font-weight: 700; }
+.ai-activity ol { max-height: 135px; overflow-y: auto; margin: 8px 0 0; padding-left: 21px; line-height: 1.45; overflow-wrap: anywhere; }
+.ai-activity li + li { margin-top: 5px; }
+.ai-activity li button { padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: #176f70; font: inherit; text-align: left; text-decoration: underline; }
+.ai-activity li button[aria-current] { background: #d3efea; font-weight: 700; }
+#schemeAiPreview { height: 164px; overflow: hidden; border: 1px solid #cce4de; border-radius: 8px; }
+#schemeAiPreview .schematic-svg { display: block; width: 100%; height: 100%; }
 .cnc-block-stack { display: grid; gap: 7px; margin-bottom: 10px; }
 .cnc-block { min-width: 0; padding: 8px; border-radius: 10px; border: 1px solid var(--block-border); background: var(--block-bg); }
 .cnc-block-motion { --block-bg: #e0effa; --block-border: #b7d6ee; }

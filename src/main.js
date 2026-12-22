@@ -20,6 +20,7 @@ import { analyzeCircuit, createDefaultCircuit } from './circuitModel.js';
 import { createEditorScene, getPinWorldPosition, getWireConductorLengthSceneUnits,
   getWireWorldPolyline } from './editorScene.js';
 import { createSchematicView } from './schematicView.js';
+import { createSchemeAiActivity } from './schemeAiActivity.js';
 import { createPcbView } from './pcbView.js';
 import { createPcb3DView } from './pcb3DView.js';
 import { getPcbFootprints, getPcbNets, movePcbComponent, validateNativePcbData,
@@ -2759,6 +2760,7 @@ $('loadCircuit').addEventListener('click', open);
 const schemeAssistantDialog = $('schemeAssistantDialog');
 const schemeAssistantStatus = $('schemeAssistantStatus');
 const schemeModel = $('schemeModel');
+const schemeActivity = createSchemeAiActivity();
 const SCHEME_MODEL_STORAGE_KEY = 'citadela-local-ai-model';
 const assistantCatalog = COMPONENT_LIST.map((part) => ({
   type: part.type,
@@ -2768,6 +2770,9 @@ const assistantCatalog = COMPONENT_LIST.map((part) => ({
 }));
 let schemeGeneration = 0;
 let schemeTypingTimer = null;
+window.localAI?.onActivity(({ requestId, message }) => {
+  if (schemeAssistantDialog.open && requestId === schemeGeneration) schemeActivity.record(message);
+});
 schemeAssistantDialog.addEventListener('close', () => {
   schemeGeneration += 1;
   clearTimeout(schemeTypingTimer);
@@ -2823,6 +2828,11 @@ $('openSchemeAssistant').addEventListener('click', () => {
   $('schemePrompt').focus();
   void refreshSchemeModels();
 });
+$('openSchemeActivity').addEventListener('click', () => {
+  $('openSchemeAssistant').click();
+  $('schemeAiActivity').open = true;
+  $('schemeAiActivity').scrollIntoView({ block: 'nearest' });
+});
 $('closeSchemeAssistant').addEventListener('click', () => schemeAssistantDialog.close());
 schemeModel.addEventListener('change', () => {
   try { localStorage.setItem(SCHEME_MODEL_STORAGE_KEY, schemeModel.value); } catch { /* Optional preference. */ }
@@ -2849,10 +2859,15 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
   schemeModel.disabled = true;
   $('schemeAssistantForm').setAttribute('aria-busy', 'true');
   setSchemeAssistantStatus('Building your circuit locally…');
+  schemeActivity.reset();
+  $('openSchemeActivity').hidden = false;
+  schemeActivity.record(`Using ${selectedModel} in Ollama. Reviewing your request and the local component catalog.`);
   let progressTimer = null;
   let progressStarted = 0;
   let progressPhase = '';
   const showModelProgress = (phase) => {
+    if (generationId !== schemeGeneration) return;
+    if (phase !== progressPhase) schemeActivity.record(phase);
     progressPhase = phase;
     if (!progressTimer) {
       progressStarted = Date.now();
@@ -2867,13 +2882,16 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
   try {
     const editing = isEditRequest(prompt, doc);
     let result;
+    let base;
     if (editing) {
-      const base = copy(doc);
+      base = copy(doc);
+      schemeActivity.record(`Current circuit · ${base.components.length} components and ${base.wires.length} connections.`, base,
+        selection?.kind === 'component' ? selection.componentId : null);
       showModelProgress('Understanding how to edit this circuit…');
       const answer = await window.localAI?.planEdit?.(prompt, {
         document: base,
         selectedId: selection?.kind === 'component' ? selection.componentId : null,
-      }, assistantCatalog, selectedModel);
+      }, assistantCatalog, selectedModel, generationId);
       if (generationId !== schemeGeneration) return;
       if (!answer?.available) {
         throw new Error(answer?.reason || 'The local edit model is unavailable.');
@@ -2881,39 +2899,63 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
       if (answer.plan?.intent === 'unsupported') {
         throw new Error(answer.plan.reason || 'This edit cannot be represented with the available components.');
       }
+      const plan = answer.plan;
+      if (!plan) throw new Error('The local model did not return an edit.');
+      const targets = plan.targetIds?.map((id) => base.components.find((part) => part.id === id)?.name || id) ?? [];
+      const requested = plan.components?.map(({ type, count }) => `${count} × ${getComponentDefinition(type)?.label ?? type}`) ?? [];
+      schemeActivity.record(`Model plan · ${(plan.objective ?? plan.intent).replaceAll('_', ' ')}${targets.length ? ` · target ${targets.join(', ')}` : ''}${requested.length ? ` · ${requested.join(', ')}` : ''}.`);
       showModelProgress('Connecting and checking the edit…');
-      result = applyCircuitEdit(base, answer.plan, prompt);
+      result = applyCircuitEdit(base, plan, prompt, schemeActivity.record);
       if (!result) {
         throw new Error('I could not connect that change safely to the current circuit. Name the part it should follow or measure.');
       }
     } else {
       result = await buildPromptScheme(prompt, {
         planCompact: (request) => window.localAI?.planCompact?.(request, selectedModel),
-        planGroups: (request, feedback) =>
-          window.localAI?.planGroups?.(request, feedback, selectedModel),
-        generate: (request, catalog, repair) =>
-          window.localAI?.generate?.(request, catalog, repair, selectedModel),
+        planGroups: async (request, feedback) => {
+          if (feedback && generationId === schemeGeneration) schemeActivity.record(`Group-plan feedback · ${feedback}`);
+          const answer = await window.localAI?.planGroups?.(request, feedback, selectedModel, generationId);
+          if (generationId === schemeGeneration && answer?.plan?.groups?.length) {
+            schemeActivity.record(`Model grouped the design as ${answer.plan.groups.map(({ type, count }) => `${count} × ${getComponentDefinition(type)?.label ?? type}`).join(', ')}. Building the connections and checking simulation.`);
+          }
+          return answer;
+        },
+        generate: async (request, catalog, repair) => {
+          if (repair && generationId === schemeGeneration) schemeActivity.record(`Draft repair · ${repair.error}`);
+          const answer = await window.localAI?.generate?.(request, catalog, repair, selectedModel, generationId);
+          if (generationId === schemeGeneration && answer?.proposal) {
+            schemeActivity.record(`Model draft · ${answer.proposal.title}. ${answer.proposal.summary} Checking ${answer.proposal.components.length} components and ${answer.proposal.wires.length} wires.`);
+          }
+          return answer;
+        },
         catalog: assistantCatalog,
         isCurrent: () => generationId === schemeGeneration,
         onProgress: showModelProgress,
       });
     }
     if (!result) return;
+    showModelProgress('Checking requested parts, values, and behavior…');
     const missing = missingSchemeRequirements(prompt, result.document);
     if (missing.length) {
       throw new Error(`The generated circuit is missing ${missing.join(', ')}. Try a more specific request.`);
     }
     const generated = validate(result.document);
+    schemeActivity.record(`${editing ? 'Edit' : 'Schematic'} verified · ${generated.components.length} components and ${generated.wires.length} wires. ${result.summary}`, generated, result.focusId);
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    if (generationId !== schemeGeneration) return;
+    if (base && JSON.stringify(base) !== JSON.stringify(doc)) throw new Error('The active schematic changed while this edit was being prepared. Try the edit again.');
     cancelPendingAction();
     commit(() => { doc = generated; });
     select(result.focusId && generated.components.some((part) => part.id === result.focusId)
       ? { kind: 'component', componentId: result.focusId } : null);
     switchView('schematic');
     schematic?.resetView?.();
+    schemeActivity.record('Applied to the schematic. Reopen Ask AI to revisit the preview and activity.');
     schemeAssistantDialog.close();
     status(`${editing ? 'Updated' : 'Built'} ${generated.title} locally. ${result.summary}`);
   } catch (error) {
     if (generationId === schemeGeneration) {
+      schemeActivity.record(`Stopped · ${error?.message || 'Could not build this circuit.'}`);
       setSchemeAssistantStatus(error?.message || 'Could not build this circuit.', true);
     }
   } finally {

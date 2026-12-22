@@ -17,9 +17,29 @@ export async function createCncAiFixture() {
       for await (const chunk of request) raw += chunk;
       const body = JSON.parse(raw);
       assert.equal(body.model, model);
+      const requestText = body.messages.at(-1).content;
+      if (body.format.properties.objective) {
+        const answer = { supported: true, reason: 'Adjust the series resistor to the requested value.', intent: 'change', objective: 'set_value',
+          components: [], targetIds: ['R1'], connection: 'parallel', control: { type: 'none', count: 0, logic: 'none' },
+          changes: [{ id: 'R1', parameter: 'resistance', value: '470 Ω' }] };
+        response.end(JSON.stringify({ message: { content: JSON.stringify(answer) } }));
+        return;
+      }
+      if (body.format.properties.groups) {
+        const answer = { supported: true, reason: '', title: 'Reviewed LED circuit', summary: 'A series resistor limits LED current.',
+          source: { type: 'vsource', voltage: 5 }, groups: [{ type: 'led', color: 'red', count: 1,
+            resistorOhms: 330, controlType: 'none', controlScope: 'none', controlKey: '' }] };
+        response.end(JSON.stringify({ message: { content: JSON.stringify(answer) } }));
+        return;
+      }
       assert.ok(body.format.properties.steps);
-      const x = body.messages[1].content.includes('900') ? 900 : 20;
-      const answer = { answer: `Position to X${x} Y15.`, steps: [{ action: 'xy', frame: 'work', x, y: 15 }] };
+      const x = requestText.includes('900') ? 900 : 20;
+      const listed = body.messages[0].content.match(/^Available programs: (.*)$/m);
+      const catalog = listed ? JSON.parse(listed[1]) : [];
+      const selected = /loaded/i.test(requestText) ? catalog.find(({ id }) => id === 'loaded')
+        : /Block repeat/i.test(requestText) ? catalog.find(({ name }) => name === 'Block repeat') : null;
+      const answer = selected ? { answer: `Run ${selected.name}.`, programId: selected.id, steps: [{ action: 'xy', frame: 'work', x: 900, y: 900 }] }
+        : { answer: `Position to X${x} Y15.`, programId: null, steps: [{ action: 'xy', frame: 'work', x, y: 15 }] };
       response.end(JSON.stringify({ message: { content: JSON.stringify(answer) } }));
     } catch (error) { response.writeHead(500).end(JSON.stringify({ error: error.message })); }
   });
@@ -49,6 +69,7 @@ export async function checkCncSender(page, app, profile) {
         else if (byte === '!') { received.push(byte); phase = 'Hold:0'; }
         else if (byte === '~') { received.push(byte); phase = 'Run'; }
         else if (byte.charCodeAt(0) === 0x9b) override -= 10;
+        else if (byte.charCodeAt(0) === 0x18) { received.push(byte); phase = 'Idle'; socket.write("Grbl 1.1h ['$' for help]\r\n"); }
         else if (byte === '\n') {
           const block = pending;
           pending = '';
@@ -338,6 +359,59 @@ export async function checkCncSender(page, app, profile) {
     await ai.getByRole('button', { name: 'Run reviewed plan' }).click();
     await page.waitForFunction(() => document.getElementById('cncAiAnswer').textContent.includes('Complete · G54 X 20.000'));
     assert.deepEqual(received.slice(commandsBefore), ['G21 G90 G54 G94 G1 X20 Y15 F200']);
+
+    await ai.getByLabel('Request').fill('Run my Block repeat macro');
+    const blocksBefore = received.filter((block) => block === 'N2G4P1').length;
+    await ai.getByRole('button', { name: 'Preview AI plan' }).click();
+    await page.waitForFunction(() => !document.getElementById('cncAiRun').disabled);
+    assert.match(await ai.getByLabel('Program G-code').inputValue(), /G4 P1\nG4 P1/);
+    assert.equal(received.filter((block) => block === 'N2G4P1').length, blocksBefore);
+    await ai.getByRole('button', { name: 'Run reviewed plan' }).click();
+    await page.waitForFunction(() => document.getElementById('cncAiActivityLog').textContent.includes('Controller confirmed the operation is complete'));
+    assert.equal(received.filter((block) => block === 'N2G4P1').length, blocksBefore + 1);
+
+    await page.getByRole('tab', { name: 'Simulation' }).click();
+    await page.locator('#cncLoadFile').setInputFiles({ name: combined.file, mimeType: 'application/json', buffer: Buffer.from(combined.text) });
+    await page.waitForFunction(() => document.getElementById('cncFileName').textContent.endsWith('.citadela-cnc'));
+    await page.getByRole('tab', { name: 'CNC AI' }).click();
+    await ai.getByLabel('Request').fill('Run the loaded job');
+    const drillBefore = received.filter((block) => /G0X27Y16/.test(block)).length;
+    await ai.getByRole('button', { name: 'Preview AI plan' }).click();
+    await page.waitForFunction(() => !document.getElementById('cncAiRun').disabled);
+    assert.equal(await ai.getByLabel('Reviewed operation').locator('option').count(), 2);
+    await ai.getByLabel('Reviewed operation').selectOption('1');
+    assert.match(await ai.getByLabel('Program G-code').inputValue(), /G0 X27 Y16/);
+    await ai.getByRole('button', { name: 'Run reviewed plan' }).click();
+    await toolChange.waitFor();
+    assert.equal(received.filter((block) => /G0X27Y16/.test(block)).length, drillBefore);
+    await toolChange.getByLabel('Touch-off height above stock (mm)').fill('1');
+    await toolChange.getByRole('button', { name: 'Set work Z here' }).click();
+    await page.waitForFunction(() => document.getElementById('cncToolChangeZ').value === '1.000 mm' &&
+      document.getElementById('cncToolChangeStatus').textContent.startsWith('Work Z set.'));
+    await toolChange.getByLabel('Z jog step (mm)').fill('2');
+    await toolChange.getByRole('button', { name: 'Jog Z+', exact: true }).click();
+    await next.click();
+    await toolChange.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.getElementById('cncRunPercent').textContent.startsWith('100%'));
+    assert.equal(received.filter((block) => /G0X27Y16/.test(block)).length, drillBefore + 1);
+
+    await page.getByRole('tab', { name: 'Simulation' }).click();
+    const loadedText = 'G0 X4\nG1 X8 F100\nM30';
+    await page.locator('#cncLoadFile').setInputFiles({ name: 'ai-stop-test.nc', mimeType: 'text/plain', buffer: Buffer.from(loadedText) });
+    await page.waitForFunction(() => document.getElementById('cncFileName').textContent === 'ai-stop-test.nc');
+    await page.getByRole('tab', { name: 'CNC AI' }).click();
+    await ai.getByLabel('Request').fill('Run the loaded program');
+    await ai.getByRole('button', { name: 'Preview AI plan' }).click();
+    await page.waitForFunction(() => !document.getElementById('cncAiRun').disabled);
+    assert.equal(await ai.getByLabel('Program G-code').inputValue(), loadedText);
+    await ai.getByRole('button', { name: 'Run reviewed plan' }).click();
+    await page.getByRole('button', { name: 'Stop AI motion' }).waitFor();
+    await page.getByRole('tab', { name: 'Schematic', exact: true }).click();
+    await page.getByRole('button', { name: 'Stop AI motion' }).click();
+    await page.waitForFunction(() => document.getElementById('cncAiHoming').textContent === 'Homing required.' &&
+      document.getElementById('cncAiActivityLog').textContent.includes('Controller stopped'));
+    assert.ok(received.includes(String.fromCharCode(0x18)));
+    assert.equal(await ai.getByRole('button', { name: 'Preview AI plan' }).isDisabled(), true);
     await app.evaluate(() => {
       globalThis.restoreCncReviewDialog();
       delete globalThis.restoreCncReviewDialog;
@@ -355,6 +429,34 @@ export async function checkCncSender(page, app, profile) {
     page.off('dialog', accept);
     await new Promise((resolve) => machine.close(resolve));
   }
+}
+
+export async function checkSchemeAiActivity(page) {
+  await page.locator('#exampleCircuit').selectOption('led');
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ask Citadela' });
+  await page.locator('#schemePrompt').fill('Change resistor R1 to 470 ohms');
+  await page.locator('#generateScheme').click();
+  await page.waitForFunction(() => !document.getElementById('schemeAssistantDialog').open ||
+    document.getElementById('schemeAssistantStatus').classList.contains('is-error'));
+  assert.equal(await dialog.isVisible(), false, await page.locator('#schemeAssistantStatus').textContent());
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  await dialog.getByText('AI activity and preview').waitFor();
+  assert.match(await dialog.locator('#schemeAiLog').textContent(), /Changed .*resistance.*470/);
+  assert.match(await dialog.locator('#schemeAiLog').textContent(), /local edit planner/);
+  await dialog.getByRole('button', { name: /Changed .*resistance/ }).click();
+  const mini = dialog.getByLabel('AI schematic preview');
+  assert.ok(await mini.locator('.schematic-component.is-selected').count());
+  assert.match(await dialog.locator('#schemeAiCaption').textContent(), /470/);
+  await page.locator('#schemePrompt').fill('Build a new circuit with a 5 V source, one red LED and a 330 Ω resistor');
+  await page.locator('#generateScheme').click();
+  await page.waitForFunction(() => !document.getElementById('schemeAssistantDialog').open ||
+    document.getElementById('schemeAssistantStatus').classList.contains('is-error'));
+  assert.equal(await dialog.isVisible(), false, await page.locator('#schemeAssistantStatus').textContent());
+  await page.getByRole('button', { name: 'AI activity', exact: true }).click();
+  assert.match(await dialog.locator('#schemeAiLog').textContent(), /Model grouped the design/);
+  assert.match(await dialog.locator('#schemeAiLog').textContent(), /Schematic verified/);
+  await dialog.getByRole('button', { name: 'Close Ask AI' }).click();
 }
 
 export async function checkPcbTransfer(page) {

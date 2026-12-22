@@ -433,6 +433,21 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     return controlledMotion(c, 'ai-motion', { moves, workspace: reviewedWorkspace }, live);
   }
 
+  async function checkReviewedProgram(text, live, allowStationary = false) {
+    const blocks = prepareJob(text);
+    const { parseGcode } = await import('../src/gcodePreview.js');
+    let program;
+    try { program = parseGcode(text, { start: live.work }); }
+    catch (error) {
+      if (!allowStationary || error.message !== 'The file has no XYZ moves to preview.') throw error;
+    }
+    if (program?.moves.some(({ to }) => AXES.some((axis) => {
+      const range = live.limits[axis];
+      return to[axis] < range.min || to[axis] > range.max;
+    }))) throw new Error('A reviewed program move exceeds the homed XYZ travel range.');
+    return { blocks, program };
+  }
+
   async function command(action, request = {}) {
     if (action === 'list') return ports();
     if (action === 'snapshot') return snapshot();
@@ -502,11 +517,13 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     }
     if (c.fault || live.state === 'Waiting for status') throw new Error('Wait for a live controller status.');
     if (live.busy) throw new Error('Wait for the current CNC command to finish.');
-    if (action === 'start-job' || action === 'start-macro') {
+    if (action === 'start-job' || action === 'start-macro' || action === 'start-reviewed-program') {
       if (live.state !== 'Idle' || live.workSystem !== 'G54' || !live.work || positionUnverified) {
         throw new Error('Start requires Idle, a verified position and active G54 work coordinates.');
       }
       if (typeof request.key !== 'string' || request.key.length > 80) throw new Error('Load a G-code program first.');
+      const reviewed = action === 'start-reviewed-program';
+      if (reviewed && !sameWorkspace(verifiedWorkspace(live), request.workspace)) throw new Error('The reviewed CNC setup changed.');
       if (action === 'start-macro' && !live.homed) throw new Error('Home the connected machine before running a macro.');
       if (action === 'start-macro' && (typeof request.text !== 'string' || request.text.length > 8000)) {
         throw new Error('Enter a G-code macro of up to 8,000 characters.');
@@ -524,13 +541,14 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       verifySetup(live);
       if (!request.start || AXES.some((axis) => !Number.isFinite(request.start[axis]) ||
           Math.abs(request.start[axis] - live.work[axis]) > .05)) throw new Error('The confirmed start position changed. Review it before starting.');
-      const blocks = prepareJob(request.text);
+      const checked = reviewed ? await checkReviewedProgram(request.text, request.workspace, request.stationary) : null;
+      const blocks = checked?.blocks ?? prepareJob(request.text);
       if (c.report.buffer && blocks.some((block) => block.text.length + 1 > c.report.buffer)) {
         throw new Error('A G-code block exceeds the controller’s reported receive buffer.');
       }
       const { parseGcode } = await import('../src/gcodePreview.js');
       let parsed;
-      try { parsed = parseGcode(request.text, { start: live.work }); }
+      try { parsed = reviewed ? checked.program : parseGcode(request.text, { start: live.work }); }
       catch (error) {
         if (action !== 'start-macro' || error.message !== 'The file has no XYZ moves to preview.') throw error;
       }
@@ -543,6 +561,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       if (action === 'start-macro' && (!current.homed || current.homeId !== live.homeId)) {
         throw new Error('Homing changed. Review the macro before starting.');
       }
+      if (reviewed && !sameWorkspace(verifiedWorkspace(current), request.workspace)) throw new Error('The reviewed CNC setup changed.');
       if (action === 'start-macro' && parsed?.moves.some(({ to }) => AXES.some((axis) => {
         const range = current.workArea?.[axis];
         return !range || to[axis] < range.min || to[axis] > range.max;
@@ -658,7 +677,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     throw new Error('Unknown CNC operation.');
   }
 
-  return { command, disconnect, runAiMotion, isSending: () => Boolean(connection?.job.active() || connection?.operation) };
+  return { command, disconnect, runAiMotion, checkReviewedProgram, isSending: () => Boolean(connection?.job.active() || connection?.operation) };
 }
 
 module.exports = { createCncController, statusReport, jogCommand };
