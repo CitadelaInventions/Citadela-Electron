@@ -6,6 +6,30 @@ import { getPcbFootprints } from '../src/pcbLayout.js';
 import { getPcbLayerGeometry } from '../src/pcbIsolation.js';
 import { DEFAULT_MILLING_SETTINGS, effectiveCutDiameter, planPcbMilling } from '../src/pcbMilling.js';
 import { gcodePositionAt, parseGcode } from '../src/gcodePreview.js';
+import { compileMacroBlocks } from '../src/cncMacroBlocks.js';
+import aiMotion from '../electron/cncAiMotion.cjs';
+
+const { compileAiMotion, verifiedWorkspace, sameWorkspace } = aiMotion;
+const live = { connected: true, connectionId: 1, homeId: 1, homed: true, state: 'Idle', workSystem: 'G54', spindle: 0,
+  work: { x: 2, y: 3, z: 0 }, machine: { x: 5, y: 6, z: 7 },
+  workArea: { x: { min: -10, max: 30 }, y: { min: -10, max: 30 }, z: { min: -8, max: 10 } } };
+const workspace = verifiedWorkspace(live);
+assert.throws(() => verifiedWorkspace({ ...live, homed: false }), /Home the connected machine/);
+assert.throws(() => verifiedWorkspace({ ...live, spindle: 1200 }), /Stop the spindle/);
+assert.equal(sameWorkspace(workspace, verifiedWorkspace({ ...live, homeId: 2 })), false);
+assert.equal(sameWorkspace(workspace, verifiedWorkspace({ ...live, work: { ...live.work, x: 0 } })), false);
+const travel = { safe: 5, xyFeed: 300, zFeed: 40 };
+const delta = { action: 'xy', frame: 'relative', x: 1, y: null };
+assert.deepEqual(compileAiMotion({ steps: [delta, { ...delta, frame: 'machine', x: 20, y: 13 }] }, travel, workspace)
+  .map(({ code }) => code), ['G21 G90 G54 G94 G1 Z5 F40', 'G21 G90 G54 G94 G1 X3 F300', 'G21 G90 G54 G94 G1 X17 Y10 F300']);
+assert.throws(() => compileAiMotion({ steps: [{ ...delta, x: -30 }] }, travel, workspace), /outside the homed travel range/);
+assert.throws(() => compileAiMotion({ steps: [{ ...delta, action: 'spindle' }] }, travel, workspace), /unsupported move/);
+assert.deepEqual(compileAiMotion({ steps: [{ action: 'retract', frame: 'work', x: null, y: null }] }, travel,
+  verifiedWorkspace({ ...live, work: { ...live.work, z: 6 } })), []);
+assert.match(compileMacroBlocks([{ type: 'repeat', count: 2, children: [{ type: 'xy', x: 1, y: 3, feed: 20 }, { type: 'wait', seconds: .5 }] }]),
+  /^G21 G90 G54 G94\nG1 X1 Y3 F20\nG4 P0\.5\nG1 X1 Y3 F20\nG4 P0\.5$/);
+assert.throws(() => compileMacroBlocks([{ type: 'repeat', count: 20, children: [{ type: 'repeat', count: 20, children: [{ type: 'stop' }] }] }]), /too many/);
+assert.throws(() => compileMacroBlocks([{ type: 'z', z: 1, feed: NaN }]), /Feed/);
 
 const settings = { ...DEFAULT_MILLING_SETTINGS, surface: 1.15, clearance: 2, depth: .12, stepDown: .06 };
 assert.equal(effectiveCutDiameter({ ...settings, shape: 'flat', diameter: .2 }), .2);

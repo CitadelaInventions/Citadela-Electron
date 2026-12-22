@@ -6,13 +6,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { _electron as electron } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
 import { checkCncDesigner, checkEditablePcbAndTutorials, checkExternalPcbImport } from './cnc-design-ui.mjs';
-import { checkCncSender, checkPcbTransfer } from './cnc-sender-ui.mjs';
+import { checkCncSender, checkPcbTransfer, createCncAiFixture } from './cnc-sender-ui.mjs';
 
 const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
 if (!executable) throw new Error('Pass the packaged Electron executable path');
 const root = path.resolve(import.meta.dirname, '..');
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-packaged-smoke-'));
+const ai = await createCncAiFixture();
 let app;
 
 try {
@@ -20,6 +21,7 @@ try {
     executablePath: path.resolve(root, executable),
     args: [`--user-data-dir=${profile}`],
     cwd: root,
+    env: { ...process.env, CITADELA_LOCAL_AI_PORT: ai.port },
   });
   const page = await firstWorkspaceWindow(app);
   const errors = [];
@@ -406,6 +408,7 @@ try {
   try {
     await app?.close();
   } finally {
+    await ai.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 5 });
   }
 }

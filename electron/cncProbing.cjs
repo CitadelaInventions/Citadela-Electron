@@ -1,5 +1,6 @@
 'use strict';
 
+const { motionLine, verifiedWorkspace, sameWorkspace } = require('./cncAiMotion.cjs');
 const axes = ['x', 'y', 'z'];
 const mm = (value) => Number(value.toFixed(3));
 const tolerance = .005;
@@ -41,23 +42,36 @@ function scanGrid(request) {
 
 async function runCncMotion(action, request, live, io) {
   const offsets = fixture(live);
-  const fast = number(request.fast, 1, 5000, 'Travel feed');
-  const safe = number(request.safe, -100_000, 100_000, 'Safe Z');
   function verifyFrame(current, withZ = true) {
     const currentOffsets = fixture(current);
     if (current.connectionId !== live.connectionId || (withZ ? axes : axes.slice(0, 2))
       .some((axis) => !near(currentOffsets[axis], offsets[axis]))) throw new Error('The active G54 setup changed.');
   }
   async function move(target, feed) {
-    const words = Object.entries(target).map(([axis, value]) => `${axis.toUpperCase()}${value}`).join(' ');
     const current = io.current();
     const distance = Math.hypot(...Object.keys(target).map((axis) => target[axis] - current.work[axis]));
-    await io.send(`G21 G90 G54 G94 G1 ${words} F${feed}`, 7000);
+    await io.send(motionLine(target, feed), 7000);
     const moved = await io.wait((state) => Object.keys(target).every((axis) => near(target[axis], state.work[axis])),
       distance / feed * 90_000 + 8000);
     verifyFrame(moved);
     return moved;
   }
+  if (action === 'ai-motion') {
+    let current = await io.wait();
+    if (!sameWorkspace(request.workspace, verifiedWorkspace({ ...current, busy: false }))) {
+      throw new Error('The machine position or homed workspace changed. Generate a new plan.');
+    }
+    for (const { target, feed } of request.moves) {
+      if (!current.homed || current.homeId !== live.homeId || current.spindle !== 0 || current.probeTriggered) {
+        throw new Error('Verified homing, spindle or probe state changed during AI motion.');
+      }
+      verifyTarget(current, target, true);
+      current = await move(target, feed);
+    }
+    return current.work;
+  }
+  const fast = number(request.fast, 1, 5000, 'Travel feed');
+  const safe = number(request.safe, -100_000, 100_000, 'Safe Z');
   async function probe(target, feed, search = true) {
     const current = await io.wait();
     verifyFrame(current);

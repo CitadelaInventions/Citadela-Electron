@@ -8,6 +8,7 @@ import { readCncSequence } from './cncSequence.js';
 import { createCncToolChange } from './cncToolChange.js';
 import { createCncSurfaceProbe } from './cncSurfaceProbe.js';
 import { createCncMacros } from './cncMacros.js';
+import { createCncAi } from './cncAi.js';
 
 const STORAGE_KEY = 'citadela-cnc-tool-settings';
 
@@ -44,6 +45,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   const command = (action, data) => window.cncMachine?.command(action, data);
   const surface = createCncSurfaceProbe({ command, show: (drawing) => getScene().setMeasuredSurface(drawing), fit: () => getScene().fit() });
   const macros = createCncMacros(command);
+  const ai = createCncAi({ command, showPath: (path) => { if (path || scene) getScene().setAiPath(path); } });
   const machine = createCncMachinePanel({
     onLiveState: (state) => {
       liveState = state;
@@ -57,6 +59,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     onTab: (tab) => {
       if (scene) {
         scene.setMeasuredVisibility(tab === 'Surface');
+        scene.setAiVisibility(tab === 'Ai');
         scene.fit();
       }
     },
@@ -75,6 +78,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       scene.setVisible(visible);
       scene.setProgram(null, { surface: previewSurface });
       scene.setMeasuredVisibility(!element('cncSurfacePanel').hidden);
+      scene.setAiVisibility(!element('cncAiPanel').hidden);
       if (liveState) scene.setMachineState(liveState);
     }
     return scene;
@@ -116,6 +120,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     const running = Boolean(state?.job?.active);
     const locked = running || starting || Boolean(sequence);
     macros.paint(state, locked);
+    ai.paint(state, locked);
     const connectionReady = state?.connected && !state.busy && !state.positionUnverified &&
       state.state === 'Idle' && state.workSystem === 'G54' && state.work;
     element('cncRunStart').disabled = locked || !source || !connectionReady || Boolean(source.stages && !state.machine);
@@ -148,6 +153,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     }
     if (state?.operation === 'surface-scan') status = 'Probing the surface.';
     if (state?.operation === 'position-preset') status = 'Moving to the position preset.';
+    if (state?.operation === 'ai-motion') status = 'Running reviewed AI motion.';
     if (sequence?.phase === 'tool-change') status = 'Waiting for the next bit and verified work Z.';
     element('cncRunStatus').textContent = status;
     return job;

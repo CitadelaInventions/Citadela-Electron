@@ -21,7 +21,9 @@ export function createCncScene(container, onContext) {
   const root = new THREE.Group();
   const machineEnvelope = new THREE.Group();
   const measured = new THREE.Group();
-  scene.add(root, machineEnvelope, measured);
+  const aiPreview = new THREE.Group();
+  aiPreview.visible = false;
+  scene.add(root, machineEnvelope, measured, aiPreview);
   const liveTip = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10),
     new THREE.MeshBasicMaterial({ color: '#0864bf', depthTest: false }));
   liveTip.renderOrder = 5;
@@ -43,6 +45,7 @@ export function createCncScene(container, onContext) {
   let machineArea;
   let surfaceVisible = false;
   let surfaceBounds;
+  let aiBounds;
 
   function resize() {
     const { width, height } = container.getBoundingClientRect();
@@ -58,8 +61,9 @@ export function createCncScene(container, onContext) {
   }
 
   function fit() {
-    const bounds = surfaceVisible && surfaceBounds ? surfaceBounds.clone() : programBounds?.clone() ?? new THREE.Box3();
-    if (areaBounds && !(surfaceVisible && surfaceBounds)) bounds.union(areaBounds);
+    const focusedBounds = (surfaceVisible && surfaceBounds) || (aiPreview.visible && aiBounds);
+    const bounds = focusedBounds ? focusedBounds.clone() : programBounds?.clone() ?? new THREE.Box3();
+    if (areaBounds && !focusedBounds) bounds.union(areaBounds);
     if (!bounds.isEmpty()) {
       focus = bounds.getCenter(new THREE.Vector3());
       const { x, y, z } = bounds.getSize(new THREE.Vector3());
@@ -235,6 +239,22 @@ export function createCncScene(container, onContext) {
   return {
     setProgram, setPosition, displayLive, fit,
     setMeasuredVisibility,
+    setAiVisibility(value) { aiPreview.visible = value; render(); },
+    setAiPath(path) {
+      disposeRoot(aiPreview);
+      aiBounds = null;
+      if (path?.length > 1) {
+        const points = path.map(({ x, y, z }) => new THREE.Vector3(x, y, z));
+        aiBounds = new THREE.Box3().setFromPoints(points);
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
+          new THREE.LineBasicMaterial({ color: '#733caa', depthTest: false }));
+        const markers = new THREE.Points(new THREE.BufferGeometry().setFromPoints(points),
+          new THREE.PointsMaterial({ size: 7, color: '#733caa', sizeAttenuation: false, depthTest: false }));
+        line.renderOrder = markers.renderOrder = 6;
+        aiPreview.add(line, markers);
+        fit();
+      } else render();
+    },
     setMeasuredSurface(drawing) {
       disposeRoot(measured);
       surfaceBounds = null;
@@ -288,6 +308,7 @@ export function createCncScene(container, onContext) {
       disposeRoot(root);
       disposeRoot(machineEnvelope);
       disposeRoot(measured);
+      disposeRoot(aiPreview);
       liveTip.geometry.dispose();
       liveTip.material.dispose();
       renderer.dispose();

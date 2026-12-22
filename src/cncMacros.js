@@ -1,3 +1,5 @@
+import { compileMacroBlocks, createMacroBlockEditor } from './cncMacroBlocks.js';
+
 export function createCncMacros(command) {
   const field = (name) => document.getElementById(`cncMacro${name}`);
   const picker = field('Picker');
@@ -16,6 +18,25 @@ export function createCncMacros(command) {
   let locked = false;
   let starting = false;
   let runningName = '';
+  let mode = 'Text';
+  const blocks = createMacroBlockEditor(field('Blocks'), field('Generated'), (message) => { editorStatus.textContent = message; });
+
+  function chooseMode(next) {
+    mode = next;
+    for (const kind of ['Text', 'Block']) {
+      field(`${kind}Tab`).setAttribute('aria-selected', String(kind === next));
+      field(`${kind}Panel`).hidden = kind !== next;
+    }
+    if (mode === 'Block' && blocks.blocks().length) blocks.convert();
+    else editorStatus.textContent = '';
+  }
+  for (const kind of ['Text', 'Block']) field(`${kind}Tab`).addEventListener('click', () => chooseMode(kind));
+  field('Convert').addEventListener('click', () => {
+    const code = blocks.convert();
+    if (!code) return;
+    form.elements.code.value = code;
+    editorStatus.textContent = 'G-code generated. Save to keep the editable blocks, or open G-code to edit it as text.';
+  });
 
   function paint(state, unavailable) {
     live = state;
@@ -23,18 +44,25 @@ export function createCncMacros(command) {
     const macro = macros.find(({ id }) => id === picker.value);
     field('Preview').textContent = macro?.code ?? 'Create a macro in Options → Macro Editing.';
     field('Run').disabled = !macro || unavailable || starting || !state?.connected || state.busy || state.state !== 'Idle' ||
-      state.workSystem !== 'G54' || !state.work || state.positionUnverified;
+      state.workSystem !== 'G54' || !state.work || state.positionUnverified || !state.homed;
     const job = state?.job;
     const ownJob = job?.key?.startsWith('macro-');
     const description = { streaming: 'Running', pausing: 'Requesting feed hold', paused: 'Paused', step: 'Waiting for next step',
       stopping: 'Stopping', resetting: 'Resetting controller', complete: 'Complete', stopped: 'Stopped', failed: 'Failed' };
-    field('Status').textContent = ownJob ? `${runningName || 'Macro'} · ${description[job.phase]}${job.message ? ` · ${job.message}` : ''}` : '';
+    field('Status').textContent = ownJob ? `${runningName || 'Macro'} · ${description[job.phase]}${job.message ? ` · ${job.message}` : ''}`
+      : state?.connected && !state.homed ? 'Home the machine before running a macro.' : '';
   }
   function select(id) {
     const item = macros.find((macro) => macro.id === id);
     library.value = item?.id ?? '';
     form.elements.name.value = item?.name ?? '';
     form.elements.code.value = item?.code ?? '';
+    let stack = [];
+    if (Array.isArray(item?.blocks)) {
+      try { compileMacroBlocks(item.blocks); stack = item.blocks; } catch { /* recover the saved G-code */ }
+    }
+    blocks.load(stack);
+    chooseMode(stack.length ? 'Block' : 'Text');
     field('Delete').disabled = !item;
     editorStatus.textContent = '';
   }
@@ -66,10 +94,11 @@ export function createCncMacros(command) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const name = form.elements.name.value.trim();
-    const code = form.elements.code.value.trim();
+    const code = mode === 'Block' ? blocks.convert() : form.elements.code.value.trim();
+    if (mode === 'Block' && !code) return;
     if (!name || !code) { editorStatus.textContent = 'Enter a macro name and its G-code.'; return; }
     const id = library.value || crypto.randomUUID();
-    const macro = { id, name, code };
+    const macro = { id, name, code, ...(mode === 'Block' ? { blocks: blocks.blocks() } : {}) };
     const next = library.value ? macros.map((item) => item.id === id ? macro : item) : [...macros, macro];
     if (persist(next)) {
       refresh(id);

@@ -18,6 +18,7 @@ const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 const { createCncController } = require('./cncController.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
+const { cncAiSchema, cncAiMessages, verifiedWorkspace, sameWorkspace, planSettings, compileAiMotion } = require('./cncAiMotion.cjs');
 
 // The renderer never chooses the model endpoint. Windows and development use
 // an existing loopback Ollama server; the Mac package starts its bundled copy.
@@ -715,6 +716,61 @@ const cncController = createCncController({
   },
 });
 const cncPendant = createPendant(() => cncController.command('snapshot'));
+let cncAiReview;
+let cncAiPreparing = false;
+
+async function prepareCncAiReview(request) {
+  if (cncAiPreparing) throw new Error('Wait for the current CNC request.');
+  cncAiReview = null;
+  const prompt = typeof request?.prompt === 'string' ? request.prompt.trim() : '';
+  if (!prompt || prompt.length > 600) throw new Error('Enter a CNC request of up to 600 characters.');
+  const settings = planSettings(request);
+  const workspace = verifiedWorkspace(await cncController.command('snapshot'));
+  cncAiPreparing = true;
+  try {
+    const { base, models, reason } = await localAiChoices();
+    if (!base) throw new Error(reason);
+    if (!models.includes(preferredLocalModel)) throw new Error(`Install ${preferredLocalModel} in Ollama to use CNC AI.`);
+    let proposal;
+    try {
+      const response = await localAiRequest(base, '/api/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: preferredLocalModel, stream: false, think: false, format: cncAiSchema,
+          keep_alive: '5m', options: { temperature: 0, num_ctx: 3072, num_predict: 450 },
+          messages: cncAiMessages(prompt, workspace, settings) }),
+      }, 120_000);
+      proposal = JSON.parse(response?.message?.content || '{}');
+    } catch (error) {
+      throw new Error(error.name === 'TimeoutError' ? 'The 4B model timed out.' : 'The 4B model could not return a CNC plan.');
+    }
+    const answer = typeof proposal?.answer === 'string' ? proposal.answer.trim().slice(0, 300) : '';
+    const moves = compileAiMotion(proposal, settings, workspace);
+    if (!moves.length) return { answer: answer || 'No motion was proposed.' };
+    if (!sameWorkspace(workspace, verifiedWorkspace(await cncController.command('snapshot')))) {
+      throw new Error('The machine moved or the work setup changed. Generate a new plan.');
+    }
+    const token = randomUUID();
+    cncAiReview = { token, proposal, settings, workspace, moves, expires: Date.now() + 180_000 };
+    return { token, answer, start: workspace.work, path: moves.map(({ position }) => position), gcode: moves.map(({ code }) => code).join('\n') };
+  } finally { cncAiPreparing = false; }
+}
+
+async function runCncAiReview(token) {
+  const review = cncAiReview;
+  if (!review || token !== review.token || Date.now() >= review.expires) throw new Error('Generate a fresh AI plan before running motion.');
+  cncAiReview = null;
+  if (!sameWorkspace(review.workspace, verifiedWorkspace(await cncController.command('snapshot')))) {
+    throw new Error('The machine or G54 setup changed. Generate a new plan.');
+  }
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'warning', title: 'Run reviewed CNC motion', message: 'Run the reviewed positioning moves?',
+    detail: `Keep the spindle off and verify the tool path clears the stock and clamps.\n\n${review.moves.map(({ code }) => code).join('\n')}`,
+    buttons: ['Cancel', 'Run motion'], defaultId: 0, cancelId: 0,
+  });
+  if (response !== 1) return { canceled: true };
+  if (Date.now() >= review.expires) throw new Error('The AI plan expired. Generate a fresh plan.');
+  return { position: await cncController.runAiMotion(review.proposal, review.settings, review.workspace) };
+}
 
 app.on('before-quit', (event) => {
   if (cncController.isSending()) {
@@ -960,6 +1016,8 @@ ipcMain.handle('cnc:command', (event, action, request) => {
   if (!window || event.sender !== window.webContents) throw new Error('Open CNC in the main window.');
   if (action === 'pendant-start') return cncPendant.start(request?.port, request?.lan === true);
   if (action === 'pendant-stop') return cncPendant.stop();
+  if (action === 'ai-prepare') return prepareCncAiReview(request);
+  if (action === 'ai-run') return runCncAiReview(request?.token);
   if (action === 'save-surface') {
     const text = request?.text;
     if (typeof text !== 'string' || text.length > 200_000 || !text.startsWith('# Citadela measured surface, G54 millimetres\n')) {

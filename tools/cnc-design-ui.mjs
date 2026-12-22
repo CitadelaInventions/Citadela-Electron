@@ -6,7 +6,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
-import { checkCncSender, checkPcbTransfer } from './cnc-sender-ui.mjs';
+import { checkCncSender, checkPcbTransfer, createCncAiFixture } from './cnc-sender-ui.mjs';
 import { kicadFixture } from './pcb-native-edit.test.mjs';
 
 export async function checkCncDesigner(app, page, profile) {
@@ -221,11 +221,13 @@ export async function checkEditablePcbAndTutorials(app, page, profile) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-designer-check-'));
+  const ai = await createCncAiFixture();
   let app;
   try {
     app = await electron.launch({
       executablePath: path.resolve('node_modules/electron/dist/electron.exe'),
       args: ['.', `--user-data-dir=${profile}`],
+      env: { ...process.env, CITADELA_LOCAL_AI_PORT: ai.port },
     });
     const page = await firstWorkspaceWindow(app);
     const errors = [];
@@ -239,6 +241,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     console.log('CNC design, artwork export, visualizer colors and digital readout passed.');
   } finally {
     try { await app?.close(); }
-    finally { await rm(profile, { recursive: true, force: true, maxRetries: 5 }); }
+    finally { await ai.close(); await rm(profile, { recursive: true, force: true, maxRetries: 5 }); }
   }
 }

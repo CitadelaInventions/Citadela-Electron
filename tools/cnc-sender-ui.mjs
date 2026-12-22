@@ -1,9 +1,31 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DEFAULT_STOCK } from '../src/cncDesignModel.js';
 import { planCncSequence } from '../src/cncSequence.js';
+
+export async function createCncAiFixture() {
+  const model = 'qwen3.5:4b-q4_K_M';
+  const server = createServer(async (request, response) => {
+    response.setHeader('content-type', 'application/json');
+    if (request.url === '/api/tags') { response.end(JSON.stringify({ models: [{ name: model, size: 2_500_000_000 }] })); return; }
+    try {
+      assert.equal(request.url, '/api/chat');
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      const body = JSON.parse(raw);
+      assert.equal(body.model, model);
+      assert.ok(body.format.properties.steps);
+      const x = body.messages[1].content.includes('900') ? 900 : 20;
+      const answer = { answer: `Position to X${x} Y15.`, steps: [{ action: 'xy', frame: 'work', x, y: 15 }] };
+      response.end(JSON.stringify({ message: { content: JSON.stringify(answer) } }));
+    } catch (error) { response.writeHead(500).end(JSON.stringify({ error: error.message })); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { port: String(server.address().port), close: () => new Promise((resolve) => server.close(resolve)) };
+}
 
 export async function checkCncSender(page, app, profile) {
   let phase = 'Idle';
@@ -97,7 +119,13 @@ export async function checkCncSender(page, app, profile) {
     await page.getByRole('tab', { name: 'Machine' }).click();
     const machinePanel = page.getByRole('tabpanel', { name: 'Machine' });
     await machinePanel.getByRole('button', { name: 'Connect', exact: true }).click();
-    await page.waitForFunction(() => document.getElementById('cncDroFrame').textContent === 'G54 · mm');
+    await page.waitForFunction(() => document.getElementById('cncDroFrame').textContent === 'G54 · mm' && !document.getElementById('cncHome').disabled);
+    await page.getByRole('tab', { name: 'CNC AI' }).click();
+    assert.equal(await page.locator('#cncAiPrepare').isDisabled(), true);
+    assert.match(await page.locator('#cncAiHoming').textContent(), /Homing required/);
+    await assert.rejects(page.evaluate(() => window.cncMachine.command('ai-prepare', { prompt: 'Move X20', safe: 5, xyFeed: 200, zFeed: 60 })), /Home the connected machine/);
+    await assert.rejects(page.evaluate(() => window.cncMachine.command('start-macro', { text: 'M9', key: 'macro-before-home' })), /Home the connected machine/);
+    await page.getByRole('tab', { name: 'Machine' }).click();
     const keyboard = machinePanel.getByRole('button', { name: 'Keyboard jog' });
     const up = machinePanel.getByRole('button', { name: 'Jog Y positive' });
     for (const [label, value] of [['XY step (mm)', '1.75'], ['Z step (mm)', '.2'],
@@ -244,7 +272,7 @@ export async function checkCncSender(page, app, profile) {
     await page.getByRole('button', { name: 'Edit macros' }).click();
     const editor = page.getByRole('tabpanel', { name: 'Macro Editing' });
     await editor.getByLabel('Name', { exact: true }).fill('Coolant off');
-    await editor.getByLabel('G-code', { exact: true }).fill('M9');
+    await editor.getByRole('textbox', { name: 'G-code', exact: true }).fill('M9');
     await editor.getByRole('button', { name: 'Save macro' }).click();
     await options.getByRole('button', { name: 'Close options' }).click();
     await page.getByRole('button', { name: 'Run macro', exact: true }).click();
@@ -253,9 +281,73 @@ export async function checkCncSender(page, app, profile) {
     assert.equal(await page.locator('#cncMacroError').textContent(), '');
     assert.ok(received.includes('N1M9'));
 
+    await page.getByRole('button', { name: 'Edit macros' }).click();
+    await editor.getByRole('button', { name: 'New macro' }).click();
+    await editor.getByLabel('Name', { exact: true }).fill('Block repeat');
+    await editor.getByRole('tab', { name: 'Block code' }).click();
+    await editor.getByLabel('Block type', { exact: true }).selectOption('repeat');
+    await editor.getByRole('button', { name: 'Add block', exact: true }).click();
+    await editor.getByLabel('Block type inside repeat').selectOption('wait');
+    await editor.getByRole('button', { name: 'Add block inside repeat' }).click();
+    await editor.getByRole('button', { name: 'Convert to G-code' }).click();
+    assert.equal(await editor.locator('#cncMacroGenerated').textContent(), 'G21 G90 G54 G94\nG4 P1\nG4 P1');
+    await editor.getByRole('button', { name: 'Save macro' }).click();
+    await options.getByRole('button', { name: 'Close options' }).click();
+    await page.getByRole('button', { name: 'Run macro', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cncMacroStatus').textContent === 'Block repeat · Complete' ||
+      document.getElementById('cncMacroError').textContent);
+    assert.equal(await page.locator('#cncMacroError').textContent(), '');
+    assert.ok(received.includes('N2G4P1') && received.includes('N3G4P1'));
+    await page.getByRole('button', { name: 'Edit macros' }).click();
+    assert.equal(await editor.getByRole('tab', { name: 'Block code' }).getAttribute('aria-selected'), 'true');
+    assert.equal(await editor.getByLabel('Times').inputValue(), '2');
+    await options.getByRole('button', { name: 'Close options' }).click();
+
+    const storedMacro = await page.evaluate(() => JSON.parse(localStorage.getItem('citadela-cnc-macros')).find((item) => item.name === 'Block repeat'));
+    assert.equal(storedMacro.blocks[0].children[0].type, 'wait');
+    await page.getByRole('tab', { name: 'CNC AI' }).click();
+    const ai = page.getByRole('tabpanel', { name: 'CNC AI' });
+    const commandsBefore = received.length;
+    const stale = await page.evaluate(() => window.cncMachine.command('ai-prepare', { prompt: 'Move X20 Y15', safe: 5, xyFeed: 200, zFeed: 60 }));
+    x += 2;
+    await page.waitForFunction((position) => Number(document.getElementById('cncDro-x').textContent) === position, x);
+    await assert.rejects(page.evaluate((token) => window.cncMachine.command('ai-run', { token }), stale.token), /setup changed/);
+    assert.equal(received.length, commandsBefore);
+    await ai.getByLabel('Request').fill('Move to X900');
+    await ai.getByRole('button', { name: 'Preview AI plan' }).click();
+    await page.waitForFunction(() => document.getElementById('cncAiError').textContent.includes('outside the homed travel range'));
+    assert.equal(received.length, commandsBefore);
+    await ai.getByLabel('Request').fill('Move to G54 X20 Y15');
+    await ai.getByRole('button', { name: 'Preview AI plan' }).click();
+    await page.waitForFunction(() => !document.getElementById('cncAiRun').disabled);
+    assert.match(await ai.locator('#cncAiGcode').textContent(), /G1 X20 Y15 F200/);
+    assert.equal(received.length, commandsBefore, 'Preview must not send motion.');
+    await app.evaluate(({ dialog }) => {
+      const show = dialog.showMessageBox;
+      globalThis.restoreCncReviewDialog = () => { dialog.showMessageBox = show; };
+      globalThis.cncReviewResponse = 0;
+      dialog.showMessageBox = (...args) => args[1]?.title === 'Run reviewed CNC motion'
+        ? Promise.resolve({ response: globalThis.cncReviewResponse }) : show(...args);
+    });
+    await ai.getByRole('button', { name: 'Run reviewed plan' }).click();
+    await page.waitForFunction(() => document.getElementById('cncAiAnswer').textContent === 'Motion canceled.');
+    assert.equal(received.length, commandsBefore, 'Declining native confirmation must send nothing.');
+    await ai.getByRole('button', { name: 'Preview AI plan' }).click();
+    await page.waitForFunction(() => !document.getElementById('cncAiRun').disabled);
+    await app.evaluate(() => { globalThis.cncReviewResponse = 1; });
+    await ai.getByRole('button', { name: 'Run reviewed plan' }).click();
+    await page.waitForFunction(() => document.getElementById('cncAiAnswer').textContent.includes('Complete · G54 X 20.000'));
+    assert.deepEqual(received.slice(commandsBefore), ['G21 G90 G54 G94 G1 X20 Y15 F200']);
+    await app.evaluate(() => {
+      globalThis.restoreCncReviewDialog();
+      delete globalThis.restoreCncReviewDialog;
+      delete globalThis.cncReviewResponse;
+    });
+
     await page.getByRole('tab', { name: 'Machine' }).click();
     await machinePanel.getByRole('button', { name: 'Disconnect' }).click();
     await page.waitForFunction(() => document.getElementById('cncMachineState').textContent === 'Disconnected');
+    assert.equal(await page.evaluate(async () => (await window.cncMachine.command('snapshot')).homed), false);
   } catch (error) {
     connection?.destroy();
     throw error;

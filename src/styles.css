@@ -704,8 +704,21 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .cnc-setup .cnc-full { grid-column: 1 / -1; }
 .cnc-setup input, .cnc-setup select, .cnc-setup textarea, .cnc-buttons select { width: 100%; min-width: 0; padding: 5px 6px; border: 1px solid #c9e2dd; border-radius: 6px; background: #fff; color: #174e54; font: inherit; }
 .cnc-setup input[type="range"] { accent-color: #176f70; padding-inline: 0; }
-#cncMacroEditor textarea, #cncMacroPreview { font-family: ui-monospace, Consolas, monospace; }
-#cncMacroPreview { max-height: 220px; overflow: auto; margin: 8px 0; padding: 9px; border-radius: 8px; background: #eef7f5; color: #255159; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#cncMacroEditor textarea, #cncMacroPreview, .cnc-code-preview { font-family: ui-monospace, Consolas, monospace; }
+#cncMacroPreview, .cnc-code-preview { max-height: 220px; overflow: auto; margin: 8px 0; padding: 9px; border-radius: 8px; background: #eef7f5; color: #255159; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cnc-code-preview:empty { display: none; }
+.cnc-block-stack { display: grid; gap: 7px; margin-bottom: 10px; }
+.cnc-block { min-width: 0; padding: 8px; border-radius: 10px; border: 1px solid var(--block-border); background: var(--block-bg); }
+.cnc-block-motion { --block-bg: #e0effa; --block-border: #b7d6ee; }
+.cnc-block-output { --block-bg: #e8e7f8; --block-border: #cbc9ec; }
+.cnc-block-control { --block-bg: #fff1d7; --block-border: #ead4a6; }
+.cnc-block-heading { display: flex; gap: 5px; align-items: center; color: #204751; font-size: 12px; }
+.cnc-block-heading strong { flex: 1; }
+.cnc-block-heading .pcb-tool { margin: 0; padding: 1px 5px; min-height: 23px; }
+.cnc-block-grip { padding-inline: 3px; cursor: grab; font-size: 17px; }
+.cnc-block-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(75px, 1fr)); gap: 6px; margin-top: 5px; }
+.cnc-block > .cnc-block-stack { margin: 8px 0 0 9px; padding-left: 8px; border-left: 2px solid var(--block-border); }
+.cnc-block-add select { width: auto; max-width: 100%; }
 #cncSurfaceProgress { width: 100%; accent-color: #176f70; }
 #cncToolChangeProbePanel { margin-top: 12px; }
 .cnc-setup .cnc-check { display: flex; align-items: center; gap: 6px; }

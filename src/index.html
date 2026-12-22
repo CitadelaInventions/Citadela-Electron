@@ -307,6 +307,7 @@
                 <button id="cncMachineTab" type="button" role="tab" aria-controls="cncMachinePanel" aria-selected="false">Machine</button>
                 <button id="cncSurfaceTab" type="button" role="tab" aria-controls="cncSurfacePanel" aria-selected="false">Surface probe</button>
                 <button id="cncMacroTab" type="button" role="tab" aria-controls="cncMacroPanel" aria-selected="false">Macros</button>
+                <button id="cncAiTab" type="button" role="tab" aria-controls="cncAiPanel" aria-selected="false">CNC AI</button>
               </div>
               <section class="cnc-live-job" aria-label="Run G-code on machine">
                 <h2>Run on machine</h2>
@@ -488,6 +489,29 @@
                 <p id="cncMacroStatus" class="cnc-status" role="status"></p>
                 <p id="cncMacroError" class="cnc-error" role="alert"></p>
               </section>
+              <section id="cncAiPanel" role="tabpanel" aria-labelledby="cncAiTab" hidden>
+                <h2>CNC AI · Qwen 4B</h2>
+                <p id="cncAiHoming" class="cnc-status" role="status">Connect the controller in Machine.</p>
+                <div class="cnc-buttons">
+                  <button id="cncAiHome" type="button" class="pcb-tool" disabled>Home machine</button>
+                  <button id="cncAiRefresh" type="button" class="pcb-tool" disabled>Refresh status</button>
+                </div>
+                <form id="cncAiForm" class="cnc-setup">
+                  <label class="cnc-full">Request<textarea name="prompt" rows="3" maxlength="600" placeholder="Move to G54 X20 Y15, then retract" required></textarea></label>
+                  <label>Safe G54 Z (mm)<input type="number" name="safe" value="5" step=".001" required /></label>
+                  <label>XY feed (mm/min)<input type="number" name="xyFeed" value="200" min="1" max="1500" step="any" required /></label>
+                  <label>Z feed (mm/min)<input type="number" name="zFeed" value="60" min="1" max="500" step="any" required /></label>
+                  <button id="cncAiPrepare" class="pcb-tool" type="submit" disabled>Preview AI plan</button>
+                </form>
+                <p class="cnc-status">Preview XY positioning and Z retraction with the spindle off. Set Safe Z above stock and clamps.</p>
+                <p id="cncAiAnswer" class="cnc-status" role="status"></p>
+                <pre id="cncAiGcode" class="cnc-code-preview" aria-label="Reviewed G-code" hidden></pre>
+                <div class="cnc-buttons">
+                  <button id="cncAiRun" class="pcb-tool pcb-route-tool" type="button" disabled>Run reviewed plan</button>
+                  <button id="cncAiStop" class="pcb-tool cnc-stop" type="button" disabled>Stop motion</button>
+                </div>
+                <p id="cncAiError" class="cnc-error" role="alert"></p>
+              </section>
             </section>
 
             <section class="detail-section measurements" aria-labelledby="measureTitle">
@@ -666,7 +690,18 @@
             <label>Macro<select id="cncMacroLibrary"></select></label>
             <button type="button" id="cncMacroNew" class="pcb-tool">New macro</button>
             <label class="cnc-full">Name<input name="name" maxlength="60" required /></label>
-            <label class="cnc-full">G-code<textarea name="code" rows="8" maxlength="8000" required spellcheck="false" placeholder="G91 G1 Z2 F100"></textarea></label>
+            <div class="cnc-panel-tabs cnc-full" role="tablist" aria-label="Macro code editor">
+              <button id="cncMacroTextTab" type="button" role="tab" aria-controls="cncMacroTextPanel" aria-selected="true">G-code</button>
+              <button id="cncMacroBlockTab" type="button" role="tab" aria-controls="cncMacroBlockPanel" aria-selected="false">Block code</button>
+            </div>
+            <div id="cncMacroTextPanel" class="cnc-full" role="tabpanel" aria-labelledby="cncMacroTextTab">
+              <label>G-code<textarea name="code" rows="8" maxlength="8000" spellcheck="false" placeholder="G91 G1 Z2 F100"></textarea></label>
+            </div>
+            <div id="cncMacroBlockPanel" class="cnc-full" role="tabpanel" aria-labelledby="cncMacroBlockTab" hidden>
+              <div id="cncMacroBlocks" aria-label="Macro blocks"></div>
+              <button type="button" id="cncMacroConvert" class="pcb-tool">Convert to G-code</button>
+              <pre id="cncMacroGenerated" class="cnc-code-preview" aria-label="Generated G-code"></pre>
+            </div>
             <div class="cnc-buttons cnc-full">
               <button type="submit" class="pcb-tool">Save macro</button>
               <button type="button" id="cncMacroDelete" class="pcb-tool cnc-stop" disabled>Delete macro</button>

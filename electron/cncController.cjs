@@ -2,6 +2,7 @@
 
 const { createJobSender, prepareJob } = require('./cncJob.cjs');
 const { runCncMotion } = require('./cncProbing.cjs');
+const { verifiedWorkspace, sameWorkspace, compileAiMotion } = require('./cncAiMotion.cjs');
 const { isIP } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const AXES = ['x', 'y', 'z'];
@@ -95,7 +96,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
 
   function snapshot() {
     const c = connection;
-    if (!c) return { connected: false, state: 'Disconnected', settings: [], job: lastJob, sender };
+    if (!c) return { connected: false, state: 'Disconnected', homed: false, settings: [], job: lastJob, sender };
     const fresh = c.reportAt !== null && now() - c.reportAt <= Math.max(MAX_REPORT_AGE, sender.interval * 3) && !c.fault;
     return {
       connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing || c.configuringWifi || c.job.active() || c.operation || awaitingHome(c)),
@@ -108,7 +109,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       feed: fresh ? c.report.feed : null, spindle: fresh ? c.report.spindle : null,
       operation: c.operation?.type ?? null, probeTriggered: fresh ? c.report.probeTriggered : null,
       spindleOverride: fresh ? c.report.spindleOverride : null,
-      homeId: c.homeId, homed: Boolean(c.homePosition), workArea: workArea(c, fresh ? c.report : null),
+      homeId: c.homeId, homed: Boolean(c.homePosition) && !positionUnverified, workArea: workArea(c, fresh ? c.report : null),
       workSystem: c.workSystem, fault: c.fault,
       settings: [...c.settings].sort(([a], [b]) => Number(a) - Number(b)),
     };
@@ -116,6 +117,10 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
   const awaitingHome = (c) => c.homeCompletedAt !== null && now() - c.homeCompletedAt < HOME_POSITION_TIMEOUT;
   const publish = () => emit({ type: 'state', ...snapshot() });
   const log = (message) => emit({ type: 'console', message });
+  function invalidateHome(c) {
+    c.homePosition = null;
+    c.homeCompletedAt = null;
+  }
 
   function settle(c, error) {
     if (!c.pending) return;
@@ -139,6 +144,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     if (connection !== c) return;
     c.fault = error?.message || String(error);
     c.reportAt = null;
+    invalidateHome(c);
     if (c.operation) positionUnverified = true;
     c.job.lost('The connection failed while sending. Check the machine locally.');
     settle(c, c.fault);
@@ -200,6 +206,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         c.report = report;
         c.reportAt = now();
         c.reportIndex += 1;
+        if (['Alarm', 'Estop', 'Sleep'].includes(report.state)) invalidateHome(c);
         if (report.workSystem) c.workSystem = report.workSystem;
         if (awaitingHome(c) && report.state === 'Idle' && report.machine) {
           c.homePosition = report.machine;
@@ -224,8 +231,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
           c.scale = null;
           c.offset = null;
           c.workSystem = null;
-          c.homePosition = null;
-          c.homeCompletedAt = null;
+          invalidateHome(c);
           c.report = null;
           c.settings.clear();
           c.reportAt = null;
@@ -254,6 +260,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       }
       else if (/^(?:error:|alarm:)/i.test(line)) {
         c.reportAt = null;
+        if (/^alarm:/i.test(line)) invalidateHome(c);
         if (c.job.active()) c.job.rejection(line);
         else settle(c, c.configuringWifi ? line.split(/\s/, 1)[0] : line);
       }
@@ -414,6 +421,18 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     }
   }
 
+  async function runAiMotion(proposal, settings, reviewedWorkspace) {
+    const live = snapshot();
+    const workspace = verifiedWorkspace(live);
+    if (!sameWorkspace(workspace, reviewedWorkspace)) throw new Error('The machine or G54 setup changed. Generate a new plan.');
+    const c = connection;
+    if (c.overriding) throw new Error('Wait for the spindle override to finish.');
+    // Recompile from the reviewed snapshot so status report rounding cannot silently change a move.
+    const moves = compileAiMotion(proposal, settings, reviewedWorkspace);
+    if (!moves.length) throw new Error('There is no motion to run.');
+    return controlledMotion(c, 'ai-motion', { moves, workspace: reviewedWorkspace }, live);
+  }
+
   async function command(action, request = {}) {
     if (action === 'list') return ports();
     if (action === 'snapshot') return snapshot();
@@ -488,6 +507,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         throw new Error('Start requires Idle, a verified position and active G54 work coordinates.');
       }
       if (typeof request.key !== 'string' || request.key.length > 80) throw new Error('Load a G-code program first.');
+      if (action === 'start-macro' && !live.homed) throw new Error('Home the connected machine before running a macro.');
       if (action === 'start-macro' && (typeof request.text !== 'string' || request.text.length > 8000)) {
         throw new Error('Enter a G-code macro of up to 8,000 characters.');
       }
@@ -509,7 +529,8 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         throw new Error('A G-code block exceeds the controller’s reported receive buffer.');
       }
       const { parseGcode } = await import('../src/gcodePreview.js');
-      try { parseGcode(request.text, { start: live.work }); }
+      let parsed;
+      try { parsed = parseGcode(request.text, { start: live.work }); }
       catch (error) {
         if (action !== 'start-macro' || error.message !== 'The file has no XYZ moves to preview.') throw error;
       }
@@ -519,6 +540,13 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
           AXES.some((axis) => Math.abs(current.work[axis] - live.work[axis]) > .05)) {
         throw new Error('The active machine position changed. Review it before starting.');
       }
+      if (action === 'start-macro' && (!current.homed || current.homeId !== live.homeId)) {
+        throw new Error('Homing changed. Review the macro before starting.');
+      }
+      if (action === 'start-macro' && parsed?.moves.some(({ to }) => AXES.some((axis) => {
+        const range = current.workArea?.[axis];
+        return !range || to[axis] < range.min || to[axis] > range.max;
+      }))) throw new Error('A macro move is outside the verified XYZ travel range.');
       verifySetup(current);
       c.job.start(blocks, request.key, { ...sender, buffer: c.report.buffer });
       return;
@@ -548,8 +576,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     if (action === 'home') {
       if (!['Idle', 'Alarm'].includes(live.state)) throw new Error('Homing requires Idle or Alarm state.');
       c.offset = null;
-      c.homePosition = null;
-      c.homeCompletedAt = null;
+      invalidateHome(c);
       await send(c, '$H', { timeout: 240_000, motion: true });
       if (connection === c) write(c, '?');
       return;
@@ -564,7 +591,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       if (!readOnly) {
         c.offset = null;
         c.workSystem = null;
-        if (/^\$\d+=|^\$RST/i.test(line)) { c.settings.clear(); c.scale = null; }
+        if (/^\$\d+=|^\$RST/i.test(line)) { invalidateHome(c); c.settings.clear(); c.scale = null; }
         c.needsSync = true;
       }
       return send(c, line, { timeout: readOnly ? 10_000 : 60_000, motion: !readOnly });
@@ -622,6 +649,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       if (!c.settings.has(id) || typeof value !== 'string' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) ||
           value.length > 22 || !Number.isFinite(Number(value))) throw new Error('Choose a reported setting and a numeric value.');
       await send(c, `$${id}=${value}`, { motion: true });
+      if (/^(?:[234]|2[0-7]|1[023][0-2]|18[0-9])$/.test(id)) invalidateHome(c);
       if (id === '13') { c.scale = Number(value) ? 25.4 : 1; c.offset = null; }
       c.settings.set(id, value);
       publish();
@@ -630,7 +658,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     throw new Error('Unknown CNC operation.');
   }
 
-  return { command, disconnect, isSending: () => Boolean(connection?.job.active() || connection?.operation) };
+  return { command, disconnect, runAiMotion, isSending: () => Boolean(connection?.job.active() || connection?.operation) };
 }
 
 module.exports = { createCncController, statusReport, jogCommand };

@@ -233,8 +233,9 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
     target = null;
   }
 
+  const tabs = ['Simulation', 'Machine', 'Surface', 'Macro', 'Ai'];
   function chooseTab(tab) {
-    for (const kind of ['Simulation', 'Machine', 'Surface', 'Macro']) {
+    for (const kind of tabs) {
       const selected = kind === tab;
       node(`cnc${kind}Tab`).setAttribute('aria-selected', String(selected));
       node(`cnc${kind}Panel`).hidden = !selected;
@@ -244,7 +245,7 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
     if (tab === 'Machine' && !live.connected && getSender().driver === 'serial') void list();
     onTab(tab);
   }
-  for (const tab of ['Simulation', 'Machine', 'Surface', 'Macro']) {
+  for (const tab of tabs) {
     node(`cnc${tab}Tab`).addEventListener('click', () => chooseTab(tab));
   }
   refresh.addEventListener('click', list);
