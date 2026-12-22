@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getComponentDefinition } from './componentCatalog.js';
 import { physicalPcbPackage } from './physicalComponents.js';
 import { UNO_BOARD } from './arduinoUno.js';
+import { attachExactPcbPackage, attachSimulationShell } from './hardwareModels.js';
 
 const AXIAL = new Set(['resistor', 'diode', 'zener', 'schottky', 'photodiode', 'fuse', 'inductor', 'dc_motor']);
 const RADIAL = new Set(['led', 'rgb_led', 'capacitor', 'buzzer', 'lamp', 'phototransistor']);
@@ -116,5 +117,6 @@ export function createPcbComponentModel(component, footprint, thickness) {
   }
   root.position.set(footprint.x, footprint.y, 0);
   root.rotation.z = footprint.rotation * Math.PI / 180;
+  if (!attachExactPcbPackage(root, component, footprint)) attachSimulationShell(body, component);
   return root;
 }

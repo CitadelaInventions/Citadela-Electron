@@ -5,9 +5,10 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { COMPONENT_LIST } from '../src/componentCatalog.js';
+import { hardwareDefinitions } from '../src/hardwareDefinitions.js';
 import { COPPER_ATOMS_PER_M3 } from '../src/electronPhysics.js';
 
-assert.equal(COMPONENT_LIST.length, 72);
+assert.equal(COMPONENT_LIST.length, 72 + hardwareDefinitions.length);
 
 const root = path.resolve(import.meta.dirname, '..');
 const packaged = process.env.ELECTRON_EXECUTABLE || process.argv[2];

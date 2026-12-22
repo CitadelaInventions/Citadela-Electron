@@ -73,6 +73,13 @@ const profiles = {
   electromagnet: ['magnetic', 'Current through its winding produces the magnetic field used by the electromagnet.'],
   cooling_fan: ['motor', 'Winding current creates torque that spins the fan. Rotor speed and load affect the current.'],
   darlington_npn: ['channel', 'A small base current controls a larger collector current through the high-gain transistor model.'],
+  connector: ['port', 'Each contact is a separate connection for wiring to another circuit or cable. Check the datasheet before assigning physical pad numbers.'],
+  rf_antenna: ['port', 'Connect the antenna feed and return according to the datasheet. The terminals represent the interface used by the RF circuit.'],
+  peltier: ['heat', 'DC current transports heat between the ceramic faces. Reversing the direction of current swaps the hot and cold sides.'],
+  segment_display: ['emission', 'Individual LED junctions light the segments and decimal point. The selected display model sets the polarity of the common terminal.'],
+  i2c_screen: ['board', 'The supply powers the display module, and SDA and SCL carry its two-wire interface. The circuit shows the display’s supply state.'],
+  touch_sensor: ['logic', 'A touch changes the sensed capacitance. The powered controller drives its digital output in response to the touch or latch control.'],
+  aux_switched: ['contact', 'Inserting a plug opens the two normally closed contacts. The tip, ring and sleeve remain available to the inserted plug.'],
 };
 
 const absolute = (value) => Math.abs(Number(value) || 0);
@@ -83,7 +90,7 @@ const modeLabel = {
 };
 
 export function componentBehavior(type) {
-  const [effect, explanation] = profiles[type];
+  const [effect, explanation] = profiles[type] ?? profiles[getComponentDefinition(type)?.electricalModel] ?? profiles.connector;
   return { effect, explanation };
 }
 
@@ -102,13 +109,13 @@ export function componentEffectStrength(part, readout, returnCurrent = 0) {
     case 'relay': return normalized(readout.coilCurrent, 0.025);
     case 'junction': return normalized(current, 0.02);
     case 'emission': return Math.max(readout.brightness || 0, readout.redBrightness || 0,
-      readout.greenBrightness || 0, readout.blueBrightness || 0);
+      readout.greenBrightness || 0, readout.blueBrightness || 0, ...Object.values(readout.segments ?? {}));
     case 'optical': return Math.sqrt(Math.min(1, Math.max(0,
       readout.lightLevel ?? absolute(part.params?.lightCurrent) * 1000)));
     case 'contact': return closed ? 0.7 : 0;
     case 'channel': return mode === 'on' ? Math.max(0.35, normalized(current, 0.05)) : 0;
     case 'gate': return normalized(Math.max(0, Number(readout.gateDrive) || 0), 8);
-    case 'logic': return logic ? 0.85 : normalized(voltage, 5);
+    case 'logic': return logic || readout.outputHigh ? 0.85 : normalized(voltage, 5);
     case 'board': return readout.powered ? 0.8 : 0;
     case 'sound': return part.type === 'piezo_transducer'
       ? normalized(current, 0.00005) : normalized(power, 0.5);
@@ -143,6 +150,14 @@ export function componentBehaviorReadings(part, readout,
   const heat = measured('Power', power, 'W');
   const modeText = modeLabel[mode] ?? mode;
   const p = part.params || {};
+  if (part.type === 'peltier') return [readout.coldSide, i(), measured('Heat pumped at zero ΔT', readout.heatPumpedAtZeroDelta, 'W')].filter(Boolean);
+  if (part.type === 'segment_display') return [`${readout.segmentsLit ?? 0} segments lit`, i('Segment current')].filter(Boolean);
+  if (part.type === 'i2c_screen') return [readout.powered ? 'Powered' : 'Unpowered', v('Supply'), i()].filter(Boolean);
+  if (['touch_sensor', 'touch_toggle'].includes(part.type)) {
+    return [readout.powered ? readout.outputHigh ? 'HIGH out' : 'LOW out' : 'Unpowered', measured('Output', pinVoltage?.('out'), 'V'), i()].filter(Boolean);
+  }
+  if (effect === 'port') return ['Reference contacts', ...getComponentDefinition(part.type).pins
+    .map(({ id, label }) => measured(label, pinVoltage?.(id), 'V')).filter(Boolean).slice(0, 3)];
   let reading;
   if (getComponentDefinition(part.type).electricalModel === 'capacitor' || part.type === 'capacitor') {
     const storedVoltage = capacitorVoltage ?? voltage;

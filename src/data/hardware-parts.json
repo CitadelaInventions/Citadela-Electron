@@ -1,0 +1,3087 @@
+{
+  "models": [
+    {
+      "id": "usb-c-uj32-22-c-v-g-smt-1b-p24-tr",
+      "type": "usb_c",
+      "model": "UJ32-22-C-V-G-SMT-1B-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-22-c-v-g-smt-1b-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 2x2",
+        "dataRate": "20 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        8.94,
+        3.16,
+        6.85
+      ]
+    },
+    {
+      "id": "usb-c-uj40-c-h-g-msmt-22b-p24-tr-68",
+      "type": "usb_c",
+      "model": "UJ40-C-H-G-MSMT-22B-P24-TR-68",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Mid Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj40-c-h-g-msmt-22b-p24-tr-68.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB4 Gen 3x2",
+        "dataRate": "40 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "IP68"
+      },
+      "dimensionsMm": [
+        7.1,
+        9.74,
+        3.96
+      ]
+    },
+    {
+      "id": "usb-c-uj32-22-c-ra-g-smt-3b-p24-tr",
+      "type": "usb_c",
+      "model": "UJ32-22-C-RA-G-SMT-3B-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Right Angled · Surface Mount Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-22-c-ra-g-smt-3b-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 2x2",
+        "dataRate": "20 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        13.1,
+        6.0,
+        9.34
+      ]
+    },
+    {
+      "id": "usb-c-16-uj20-c-h-th-5b-p16-tr",
+      "type": "usb_c_16",
+      "model": "UJ20-C-H-TH-5B-P16-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj20-c-h-th-5b-p16-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        8.22,
+        9.69,
+        2.56
+      ]
+    },
+    {
+      "id": "usb-c-16-uj20-c-h-g-msmt-17b-p16-tr-x5",
+      "type": "usb_c_16",
+      "model": "UJ20-C-H-G-MSMT-17B-P16-TR-X5",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Mid Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj20-c-h-g-msmt-17b-p16-tr-x5.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 3.0,
+        "ingressRating": "IPX5"
+      },
+      "dimensionsMm": [
+        7.05,
+        9.57,
+        3.8
+      ]
+    },
+    {
+      "id": "usb-c-16-uj20-c-v-g-smt-18b-p16-tr-x7",
+      "type": "usb_c_16",
+      "model": "UJ20-C-V-G-SMT-18B-P16-TR-X7",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj20-c-v-g-smt-18b-p16-tr-x7.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "IPX7"
+      },
+      "dimensionsMm": [
+        8.65,
+        9.85,
+        4.06
+      ]
+    },
+    {
+      "id": "usb-c-16-uj20-c-h-g-smt-9b-p16-tr",
+      "type": "usb_c_16",
+      "model": "UJ20-C-H-G-SMT-9B-P16-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj20-c-h-g-smt-9b-p16-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        8.35,
+        8.34,
+        3.16
+      ]
+    },
+    {
+      "id": "usb-c-uj40-c-h-g-msmt-2b-p24-tr",
+      "type": "usb_c",
+      "model": "UJ40-C-H-G-MSMT-2B-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Mid Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj40-c-h-g-msmt-2b-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB4 Gen 3x2",
+        "dataRate": "40 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.55,
+        3.88,
+        9.4
+      ]
+    },
+    {
+      "id": "usb-c-uj32-c-h-g-msmt-20b-p24-tr-68",
+      "type": "usb_c",
+      "model": "UJ32-C-H-G-MSMT-20B-P24-TR-68",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Mid Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-c-h-g-msmt-20b-p24-tr-68.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 1",
+        "dataRate": "5 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "IP68"
+      },
+      "dimensionsMm": [
+        6.75,
+        8.55,
+        2.76
+      ]
+    },
+    {
+      "id": "usb-c-up40-c-v-g-bmt-10b-p24-tr",
+      "type": "usb_c",
+      "model": "UP40-C-V-G-BMT-10B-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/up40-c-v-g-bmt-10b-p24-tr.pdf",
+      "subtype": "Type C · Plug",
+      "ratings": {
+        "usbStandard": "USB4 Gen 3x2",
+        "dataRate": "40 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        3.84,
+        9.18,
+        12.4
+      ]
+    },
+    {
+      "id": "usb-c-uj40-c-h-smt-4b-p24-tr",
+      "type": "usb_c",
+      "model": "UJ40-C-H-SMT-4B-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Board Edge",
+      "source": "https://www.sameskydevices.com/product/resource/uj40-c-h-smt-4b-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB4 Gen 3x2",
+        "dataRate": "40 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        8.2,
+        9.0,
+        3.84
+      ]
+    },
+    {
+      "id": "usb-c-uj32-1-c-h-smt-19b-p24-tr-x8",
+      "type": "usb_c",
+      "model": "UJ32-1-C-H-SMT-19B-P24-TR-X8",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-1-c-h-smt-19b-p24-tr-x8.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 1",
+        "dataRate": "5 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "IPX8"
+      },
+      "dimensionsMm": [
+        7.85,
+        10.64,
+        4.76
+      ]
+    },
+    {
+      "id": "usb-c-uj40-c-h-smt-6b-p24-tr",
+      "type": "usb_c",
+      "model": "UJ40-C-H-SMT-6B-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj40-c-h-smt-6b-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB4 Gen 3x2",
+        "dataRate": "40 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        8.25,
+        8.64,
+        3.57
+      ]
+    },
+    {
+      "id": "usb-c-uj32-21-c-h-g3-mhmt-h2-p24-tr-x7",
+      "type": "usb_c",
+      "model": "UJ32-21-C-H-G3-MHMT-H2-P24-TR-X7",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Mid Mount Hybrid",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-21-c-h-g3-mhmt-h2-p24-tr-x7.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 2x1",
+        "dataRate": "10 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "IPX7"
+      },
+      "dimensionsMm": [
+        9.65,
+        9.8,
+        2.62
+      ]
+    },
+    {
+      "id": "usb-c-uj32-22-c-v-g-smt-1f-p24-tr",
+      "type": "usb_c",
+      "model": "UJ32-22-C-V-G-SMT-1F-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-22-c-v-g-smt-1f-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 2x2",
+        "dataRate": "20 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.0,
+        11.0,
+        12.0
+      ]
+    },
+    {
+      "id": "usb-c-uj32-22-c-h-g-mhmt-p24-tr",
+      "type": "usb_c",
+      "model": "UJ32-22-C-H-G-MHMT-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Mid Mount Hybrid",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-22-c-h-g-mhmt-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 2x2",
+        "dataRate": "20 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        10.0,
+        10.1,
+        1.91
+      ]
+    },
+    {
+      "id": "usb-c-uj32-21-c-h-g3-mhmt-h1-p24-tr-x7",
+      "type": "usb_c",
+      "model": "UJ32-21-C-H-G3-MHMT-H1-P24-TR-X7",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Mid Mount Hybrid",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-21-c-h-g3-mhmt-h1-p24-tr-x7.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 2x1",
+        "dataRate": "10 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "IPX7"
+      },
+      "dimensionsMm": [
+        9.65,
+        9.8,
+        2.62
+      ]
+    },
+    {
+      "id": "usb-c-uj32-21-c-h-g-hmt-p24-tr",
+      "type": "usb_c",
+      "model": "UJ32-21-C-H-G-HMT-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Hybrid Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-21-c-h-g-hmt-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 2x1",
+        "dataRate": "10 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        9.87,
+        9.85,
+        3.31
+      ]
+    },
+    {
+      "id": "usb-c-uj32-1-c-h-g-smt-p24-tr",
+      "type": "usb_c",
+      "model": "UJ32-1-C-H-G-SMT-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-1-c-h-g-smt-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 1",
+        "dataRate": "5 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        12.4,
+        9.4,
+        3.51
+      ]
+    },
+    {
+      "id": "usb-c-uj32-21-c-h-g3-smt-r-p24-tr",
+      "type": "usb_c",
+      "model": "UJ32-21-C-H-G3-SMT-R-P24-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj32-21-c-h-g3-smt-r-p24-tr.pdf",
+      "subtype": "Type C · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 2x1",
+        "dataRate": "10 Gbps",
+        "ratedCurrent": 5.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        8.3,
+        11.57,
+        3.11
+      ]
+    },
+    {
+      "id": "usb-a-uj2-adh-w3-th",
+      "type": "usb_a",
+      "model": "UJ2-ADH-W3-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-adh-th.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.95,
+        15.1,
+        16.17
+      ]
+    },
+    {
+      "id": "usb-b-uj2-b-hr-g-th",
+      "type": "usb_b",
+      "model": "UJ2-B-HR-G-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-b-hr-g-th.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.5,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.4,
+        14.5,
+        10.7
+      ]
+    },
+    {
+      "id": "usb-a-uj2-a-hr-g-th",
+      "type": "usb_a",
+      "model": "UJ2-A-HR-G-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-a-hr-g-th.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.5,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        14.11,
+        14.3,
+        6.88
+      ]
+    },
+    {
+      "id": "usb-b-uj2-b-hr-g-v",
+      "type": "usb_b",
+      "model": "UJ2-B-HR-G-V",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-b-hr-g-v.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.5,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        11.0,
+        14.8,
+        16.2
+      ]
+    },
+    {
+      "id": "usb-a-uj2-a-hr-g-v-th",
+      "type": "usb_a",
+      "model": "UJ2-A-HR-G-V-TH",
+      "manufacturer": "Same Sky",
+      "package": "Right Angled · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-a-hr-g-v-th.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.5,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        19.3,
+        7.2,
+        14.5
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-4-smt-tr-t",
+      "type": "usb_a",
+      "model": "UJ2-AV-4-SMT-TR-T",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-4-smt-tr-t.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-2-smt-tr-t",
+      "type": "usb_a",
+      "model": "UJ2-AV-2-SMT-TR-T",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-2-smt-tr-t.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-1-smt-tr-t",
+      "type": "usb_a",
+      "model": "UJ2-AV-1-SMT-TR-T",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-1-smt-tr-t.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-micro-uj2-mibh-g-smt-tr",
+      "type": "usb_micro",
+      "model": "UJ2-MIBH-G-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mibh-g-smt-tr.pdf",
+      "subtype": "Micro B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        5.1,
+        8.1,
+        2.95
+      ]
+    },
+    {
+      "id": "usb-micro-uj2-mibv-4-smt-tr-67",
+      "type": "usb_micro",
+      "model": "UJ2-MIBV-4-SMT-TR-67",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mibv-4-smt-tr-67.pdf",
+      "subtype": "Micro B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "IP67"
+      },
+      "dimensionsMm": [
+        4.5,
+        8.5,
+        7.8
+      ]
+    },
+    {
+      "id": "usb-micro-uj2-mibh-2-smt-tr-67",
+      "type": "usb_micro",
+      "model": "UJ2-MIBH-2-SMT-TR-67",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mibh-2-smt-tr-67.pdf",
+      "subtype": "Micro B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "IP67"
+      },
+      "dimensionsMm": [
+        6.0,
+        17.0,
+        4.2
+      ]
+    },
+    {
+      "id": "usb-micro-uj2-mibh-3-msmt-tr-67",
+      "type": "usb_micro",
+      "model": "UJ2-MIBH-3-MSMT-TR-67",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Mid Mount SMT",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mibh-3-msmt-tr-67.pdf",
+      "subtype": "Micro B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "IP67"
+      },
+      "dimensionsMm": [
+        6.0,
+        11.3,
+        4.75
+      ]
+    },
+    {
+      "id": "usb-micro-uj2-mibh-4-smt-tr-67",
+      "type": "usb_micro",
+      "model": "UJ2-MIBH-4-SMT-TR-67",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mibh-4-smt-tr-67.pdf",
+      "subtype": "Micro B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "IP67"
+      },
+      "dimensionsMm": [
+        6.5,
+        10.0,
+        4.65
+      ]
+    },
+    {
+      "id": "usb-micro-uj2w-mibh-4-smt-tr",
+      "type": "usb_micro",
+      "model": "UJ2W-MIBH-4-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2w-mibh-4-smt.pdf",
+      "subtype": "Micro B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "IP67"
+      },
+      "dimensionsMm": [
+        6.5,
+        17.0,
+        4.65
+      ]
+    },
+    {
+      "id": "usb-micro-uj2-mibh-4-smt-tr",
+      "type": "usb_micro",
+      "model": "UJ2-MIBH-4-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mibh-4-smt.pdf",
+      "subtype": "Micro B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        11.8,
+        7.5,
+        2.45
+      ]
+    },
+    {
+      "id": "usb-micro-3-uj3-miabh-1-smt-tr",
+      "type": "usb_micro_3",
+      "model": "UJ3-MIABH-1-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj3-miabh-1-smt.pdf",
+      "subtype": "Micro AB · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 1",
+        "dataRate": "5 Gbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        5.6,
+        14.15,
+        2.8
+      ]
+    },
+    {
+      "id": "usb-micro-3-up3-mibv-4-cm",
+      "type": "usb_micro_3",
+      "model": "UP3-MIBV-4-CM",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Cable Mount",
+      "source": "https://www.sameskydevices.com/product/resource/up3-mibv-4-cm.pdf",
+      "subtype": "Micro B · Plug",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 1",
+        "dataRate": "5 Gbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        5.0,
+        12.8,
+        13.2
+      ]
+    },
+    {
+      "id": "usb-b-uj2-bv-1-th",
+      "type": "usb_b",
+      "model": "UJ2-BV-1-TH",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-bv-1-th.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.5,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        11.0,
+        12.0,
+        16.1
+      ]
+    },
+    {
+      "id": "usb-a-3-up3-av-4-cm",
+      "type": "usb_a_3",
+      "model": "UP3-AV-4-CM",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Cable Mount",
+      "source": "https://www.sameskydevices.com/product/resource/up3-av-4-cm.pdf",
+      "subtype": "Type A · Plug",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 1",
+        "dataRate": "5 Gbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        4.2,
+        12.0,
+        36.25
+      ]
+    },
+    {
+      "id": "usb-a-3-uj3-ah-4-th",
+      "type": "usb_a_3",
+      "model": "UJ3-AH-4-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj3-ah-4-th.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 3.2 Gen 1",
+        "dataRate": "5 Gbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.5,
+        15.7,
+        7.12
+      ]
+    },
+    {
+      "id": "usb-a-uj2-ah-4-th",
+      "type": "usb_a",
+      "model": "UJ2-AH-4-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-ah-4-th.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        14.6,
+        14.3,
+        6.94
+      ]
+    },
+    {
+      "id": "usb-mini-uj2-mabh-4-smt-tr",
+      "type": "usb_mini",
+      "model": "UJ2-MABH-4-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mabh-smt.pdf",
+      "subtype": "Mini AB · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        9.2,
+        9.66,
+        3.96
+      ]
+    },
+    {
+      "id": "usb-mini-uj2-mabh-2-smt-tr",
+      "type": "usb_mini",
+      "model": "UJ2-MABH-2-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mabh-smt.pdf",
+      "subtype": "Mini AB · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        9.2,
+        9.66,
+        3.96
+      ]
+    },
+    {
+      "id": "usb-mini-uj2-mabh-1-smt-tr",
+      "type": "usb_mini",
+      "model": "UJ2-MABH-1-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mabh-smt.pdf",
+      "subtype": "Mini AB · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        9.2,
+        9.66,
+        3.96
+      ]
+    },
+    {
+      "id": "usb-b-uj2-bh-bl1-th",
+      "type": "usb_b",
+      "model": "UJ2-BH-BL1-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-bh-th.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.5,
+        12.2,
+        10.8
+      ]
+    },
+    {
+      "id": "usb-b-uj2-bh-w1-th",
+      "type": "usb_b",
+      "model": "UJ2-BH-W1-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-bh-th.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.5,
+        12.2,
+        10.8
+      ]
+    },
+    {
+      "id": "usb-b-uj2-bh-w2-th",
+      "type": "usb_b",
+      "model": "UJ2-BH-W2-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-bh-th.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.5,
+        12.2,
+        10.8
+      ]
+    },
+    {
+      "id": "usb-b-uj2-bh-4-th",
+      "type": "usb_b",
+      "model": "UJ2-BH-4-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-bh-th.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.5,
+        12.2,
+        10.8
+      ]
+    },
+    {
+      "id": "usb-b-uj2-bh-2-th",
+      "type": "usb_b",
+      "model": "UJ2-BH-2-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-bh-th.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.5,
+        12.2,
+        10.8
+      ]
+    },
+    {
+      "id": "usb-b-uj2-bh-1-th",
+      "type": "usb_b",
+      "model": "UJ2-BH-1-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-bh-th.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.5,
+        12.2,
+        10.8
+      ]
+    },
+    {
+      "id": "usb-b-uj2-bh-w4-th",
+      "type": "usb_b",
+      "model": "UJ2-BH-W4-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-bh-th.pdf",
+      "subtype": "Type B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        16.5,
+        12.2,
+        10.8
+      ]
+    },
+    {
+      "id": "usb-a-up2-ah-4-th",
+      "type": "usb_a",
+      "model": "UP2-AH-4-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/up2-ah-th.pdf",
+      "subtype": "Type A · Plug",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.5,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        18.8,
+        12.75,
+        4.5
+      ]
+    },
+    {
+      "id": "usb-a-up2-ah-1-th",
+      "type": "usb_a",
+      "model": "UP2-AH-1-TH",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/up2-ah-th.pdf",
+      "subtype": "Type A · Plug",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.5,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        18.8,
+        12.75,
+        4.5
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-4-smt-tr",
+      "type": "usb_a",
+      "model": "UJ2-AV-4-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-4-smt-tr.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-2-smt-tr",
+      "type": "usb_a",
+      "model": "UJ2-AV-2-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-2-smt-tr.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "--"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-1-smt-tr",
+      "type": "usb_a",
+      "model": "UJ2-AV-1-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-1-smt-tr.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-w4-th",
+      "type": "usb_a",
+      "model": "UJ2-AV-W4-TH",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-th.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-4-th",
+      "type": "usb_a",
+      "model": "UJ2-AV-4-TH",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-th.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-2-th",
+      "type": "usb_a",
+      "model": "UJ2-AV-2-TH",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-th.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-a-uj2-av-1-th",
+      "type": "usb_a",
+      "model": "UJ2-AV-1-TH",
+      "manufacturer": "Same Sky",
+      "package": "Vertical · Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-av-th.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        7.2,
+        14.5,
+        14.95
+      ]
+    },
+    {
+      "id": "usb-a-uj2-ah-4-smt-tr",
+      "type": "usb_a",
+      "model": "UJ2-AH-4-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-ah-smt.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.5,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        13.7,
+        16.1,
+        7.0
+      ]
+    },
+    {
+      "id": "usb-a-uj2-ah-1-smt-tr",
+      "type": "usb_a",
+      "model": "UJ2-AH-1-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-ah-smt.pdf",
+      "subtype": "Type A · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.5,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        13.7,
+        16.1,
+        7.0
+      ]
+    },
+    {
+      "id": "usb-micro-uj2-mibh2-4-smt-tr",
+      "type": "usb_micro",
+      "model": "UJ2-MIBH2-4-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mibh2-4-smt.pdf",
+      "subtype": "Micro B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.8,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        5.0,
+        7.5,
+        2.45
+      ]
+    },
+    {
+      "id": "usb-mini-uj2-mbh-4-smt-tr",
+      "type": "usb_mini",
+      "model": "UJ2-MBH-4-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mbh-smt.pdf",
+      "subtype": "Mini B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        9.2,
+        9.66,
+        3.96
+      ]
+    },
+    {
+      "id": "usb-mini-uj2-mbh-3-smt-tr",
+      "type": "usb_mini",
+      "model": "UJ2-MBH-3-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mbh-smt.pdf",
+      "subtype": "Mini B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        9.2,
+        9.66,
+        3.96
+      ]
+    },
+    {
+      "id": "usb-mini-uj2-mbh-2-smt-tr",
+      "type": "usb_mini",
+      "model": "UJ2-MBH-2-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mbh-smt.pdf",
+      "subtype": "Mini B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        9.2,
+        9.66,
+        3.96
+      ]
+    },
+    {
+      "id": "usb-mini-uj2-mbh-1-smt-tr",
+      "type": "usb_mini",
+      "model": "UJ2-MBH-1-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Horizontal · Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/uj2-mbh-smt.pdf",
+      "subtype": "Mini B · Receptacle",
+      "ratings": {
+        "usbStandard": "USB 2.0",
+        "dataRate": "480 Mbps",
+        "ratedCurrent": 1.0,
+        "ingressRating": "No IP Rating"
+      },
+      "dimensionsMm": [
+        9.2,
+        9.66,
+        3.96
+      ]
+    },
+    {
+      "id": "peltier-cp140-4030-a",
+      "type": "peltier",
+      "model": "CP140-4030-A",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp140-4030-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 14.0,
+        "maxVoltage": 16.8,
+        "maxHeatPumped": 146.0,
+        "maxDeltaTemperature": 74.0,
+        "dcResistance": 0.92
+      },
+      "dimensionsMm": [
+        40.0,
+        40.0,
+        3.0
+      ]
+    },
+    {
+      "id": "peltier-cp252-6239-a",
+      "type": "peltier",
+      "model": "CP252-6239-A",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp252-6239-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 25.2,
+        "maxVoltage": 31.8,
+        "maxHeatPumped": 511.3,
+        "maxDeltaTemperature": 74.0,
+        "dcResistance": 0.95
+      },
+      "dimensionsMm": [
+        62.0,
+        62.0,
+        3.9
+      ]
+    },
+    {
+      "id": "peltier-cp057-5543-as",
+      "type": "peltier",
+      "model": "CP057-5543-AS",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp057-5543-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 5.7,
+        "maxVoltage": 30.9,
+        "maxHeatPumped": 115.5,
+        "maxDeltaTemperature": 74.0,
+        "dcResistance": 4.2
+      },
+      "dimensionsMm": [
+        55.0,
+        55.0,
+        4.35
+      ]
+    },
+    {
+      "id": "peltier-cp016-4071-as",
+      "type": "peltier",
+      "model": "CP016-4071-AS",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp016-4071-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 1.6,
+        "maxVoltage": 16.8,
+        "maxHeatPumped": 16.7,
+        "maxDeltaTemperature": 74.0,
+        "dcResistance": 8.2
+      },
+      "dimensionsMm": [
+        25.0,
+        25.0,
+        7.1
+      ]
+    },
+    {
+      "id": "peltier-cp016-1736",
+      "type": "peltier",
+      "model": "CP016-1736",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp016-1736.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 1.6,
+        "maxVoltage": 9.0,
+        "maxHeatPumped": 8.4,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 3.89
+      },
+      "dimensionsMm": [
+        17.0,
+        17.0,
+        3.7
+      ]
+    },
+    {
+      "id": "peltier-cp017-10395",
+      "type": "peltier",
+      "model": "CP017-10395",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp017-10395.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 1.7,
+        "maxVoltage": 2.42,
+        "maxHeatPumped": 2.41,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 1.0
+      },
+      "dimensionsMm": [
+        10.0,
+        10.0,
+        3.95
+      ]
+    },
+    {
+      "id": "peltier-cp019-4062-as",
+      "type": "peltier",
+      "model": "CP019-4062-AS",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp019-4062-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 1.98,
+        "maxVoltage": 16.8,
+        "maxHeatPumped": 20.7,
+        "maxDeltaTemperature": 74.0,
+        "dcResistance": 6.5
+      },
+      "dimensionsMm": [
+        30.0,
+        30.0,
+        6.2
+      ]
+    },
+    {
+      "id": "peltier-cp036-301536",
+      "type": "peltier",
+      "model": "CP036-301536",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp036-301536.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 3.6,
+        "maxVoltage": 8.7,
+        "maxHeatPumped": 17.7,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 1.71
+      },
+      "dimensionsMm": [
+        15.0,
+        30.0,
+        3.6
+      ]
+    },
+    {
+      "id": "peltier-cp036-313433",
+      "type": "peltier",
+      "model": "CP036-313433",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp036-313433.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 3.6,
+        "maxVoltage": 16.9,
+        "maxHeatPumped": 36.8,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 3.3
+      },
+      "dimensionsMm": [
+        34.0,
+        31.0,
+        3.3
+      ]
+    },
+    {
+      "id": "peltier-cp038-2042",
+      "type": "peltier",
+      "model": "CP038-2042",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp038-2042.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 3.8,
+        "maxVoltage": 4.38,
+        "maxHeatPumped": 9.3,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 0.78
+      },
+      "dimensionsMm": [
+        20.0,
+        20.0,
+        4.2
+      ]
+    },
+    {
+      "id": "peltier-cp040-301547",
+      "type": "peltier",
+      "model": "CP040-301547",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp040-301547.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 4.0,
+        "maxVoltage": 4.67,
+        "maxHeatPumped": 11.2,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 0.85
+      },
+      "dimensionsMm": [
+        30.0,
+        15.0,
+        4.7
+      ]
+    },
+    {
+      "id": "peltier-cp040-1542",
+      "type": "peltier",
+      "model": "CP040-1542",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp040-1542.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 4.07,
+        "maxVoltage": 2.31,
+        "maxHeatPumped": 5.45,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 0.5
+      },
+      "dimensionsMm": [
+        15.0,
+        15.0,
+        4.2
+      ]
+    },
+    {
+      "id": "peltier-cp057-204037",
+      "type": "peltier",
+      "model": "CP057-204037",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp057-204037.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 5.7,
+        "maxVoltage": 8.5,
+        "maxHeatPumped": 28.6,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 1.05
+      },
+      "dimensionsMm": [
+        40.0,
+        20.0,
+        3.7
+      ]
+    },
+    {
+      "id": "peltier-cp060-22225",
+      "type": "peltier",
+      "model": "CP060-22225",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp060-22225.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 6.0,
+        "maxVoltage": 9.4,
+        "maxHeatPumped": 33.4,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 1.13
+      },
+      "dimensionsMm": [
+        22.4,
+        22.4,
+        2.25
+      ]
+    },
+    {
+      "id": "peltier-cp082-404433",
+      "type": "peltier",
+      "model": "CP082-404433",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp082-404433.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 8.2,
+        "maxVoltage": 17.3,
+        "maxHeatPumped": 81.7,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 1.48
+      },
+      "dimensionsMm": [
+        44.0,
+        40.0,
+        3.3
+      ]
+    },
+    {
+      "id": "peltier-cp110-5040-a",
+      "type": "peltier",
+      "model": "CP110-5040-A",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp110-5040-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 11.0,
+        "maxVoltage": 30.3,
+        "maxHeatPumped": 209.1,
+        "maxDeltaTemperature": 70.0,
+        "dcResistance": 2.2
+      },
+      "dimensionsMm": [
+        50.0,
+        50.0,
+        4.0
+      ]
+    },
+    {
+      "id": "peltier-cp400-6238-as",
+      "type": "peltier",
+      "model": "CP400-6238-AS",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp400-6238-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 40.0,
+        "maxVoltage": 26.2,
+        "maxHeatPumped": 669.4,
+        "maxDeltaTemperature": 74.0,
+        "dcResistance": 0.49
+      },
+      "dimensionsMm": [
+        62.0,
+        62.0,
+        3.8
+      ]
+    },
+    {
+      "id": "peltier-cp116-4033-a",
+      "type": "peltier",
+      "model": "CP116-4033-A",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp116-4033-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 11.6,
+        "maxVoltage": 26.3,
+        "maxHeatPumped": 194.8,
+        "maxDeltaTemperature": 74.0,
+        "dcResistance": 1.7
+      },
+      "dimensionsMm": [
+        40.0,
+        40.0,
+        3.3
+      ]
+    },
+    {
+      "id": "peltier-cp220-5533-as",
+      "type": "peltier",
+      "model": "CP220-5533-AS",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp220-5533-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 22.0,
+        "maxVoltage": 16.8,
+        "maxHeatPumped": 234.9,
+        "maxDeltaTemperature": 74.0,
+        "dcResistance": 0.58
+      },
+      "dimensionsMm": [
+        55.0,
+        55.0,
+        3.35
+      ]
+    },
+    {
+      "id": "peltier-cp147-4031-as",
+      "type": "peltier",
+      "model": "CP147-4031-AS",
+      "manufacturer": "Same Sky",
+      "package": "Ceramic plate",
+      "source": "https://www.sameskydevices.com/product/resource/cp147-4031-a.pdf",
+      "subtype": "Single-Stage",
+      "ratings": {
+        "ratedCurrent": 14.7,
+        "maxVoltage": 26.3,
+        "maxHeatPumped": 240.7,
+        "maxDeltaTemperature": 74.0,
+        "dcResistance": 1.45
+      },
+      "dimensionsMm": [
+        40.0,
+        40.0,
+        3.1
+      ]
+    },
+    {
+      "id": "segment-display-sa04-11surkwa",
+      "type": "segment_display",
+      "model": "SA04-11SURKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA04-11SURKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 10.16,
+        "emissionColor": "Red",
+        "wavelength": 630,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc04-11surkwa",
+      "type": "segment_display",
+      "model": "SC04-11SURKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC04-11SURKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 10.16,
+        "emissionColor": "Red",
+        "wavelength": 630,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "segment-display-sa04-11sykwa",
+      "type": "segment_display",
+      "model": "SA04-11SYKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA04-11SYKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 10.16,
+        "emissionColor": "Yellow",
+        "wavelength": 590,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc04-11sykwa",
+      "type": "segment_display",
+      "model": "SC04-11SYKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC04-11SYKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 10.16,
+        "emissionColor": "Yellow",
+        "wavelength": 590,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "segment-display-sa04-11cgkwa",
+      "type": "segment_display",
+      "model": "SA04-11CGKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA04-11CGKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 10.16,
+        "emissionColor": "Green",
+        "wavelength": 570,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc04-11cgkwa",
+      "type": "segment_display",
+      "model": "SC04-11CGKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC04-11CGKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 10.16,
+        "emissionColor": "Green",
+        "wavelength": 570,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "segment-display-sa05-11surkwa",
+      "type": "segment_display",
+      "model": "SA05-11SURKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA05-11SURKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 12.7,
+        "emissionColor": "Red",
+        "wavelength": 630,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc05-11surkwa",
+      "type": "segment_display",
+      "model": "SC05-11SURKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC05-11SURKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 12.7,
+        "emissionColor": "Red",
+        "wavelength": 630,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "segment-display-sa05-11sykwa",
+      "type": "segment_display",
+      "model": "SA05-11SYKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA05-11SYKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 12.7,
+        "emissionColor": "Yellow",
+        "wavelength": 590,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc05-11sykwa",
+      "type": "segment_display",
+      "model": "SC05-11SYKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC05-11SYKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 12.7,
+        "emissionColor": "Yellow",
+        "wavelength": 590,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "segment-display-sa05-11cgkwa",
+      "type": "segment_display",
+      "model": "SA05-11CGKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA05-11CGKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 12.7,
+        "emissionColor": "Green",
+        "wavelength": 570,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc05-11cgkwa",
+      "type": "segment_display",
+      "model": "SC05-11CGKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC05-11CGKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 12.7,
+        "emissionColor": "Green",
+        "wavelength": 570,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "segment-display-sa56-11surkwa",
+      "type": "segment_display",
+      "model": "SA56-11SURKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA56-11SURKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 14.22,
+        "emissionColor": "Red",
+        "wavelength": 630,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc56-11surkwa",
+      "type": "segment_display",
+      "model": "SC56-11SURKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC56-11SURKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 14.22,
+        "emissionColor": "Red",
+        "wavelength": 630,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "segment-display-sa56-11sykwa",
+      "type": "segment_display",
+      "model": "SA56-11SYKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA56-11SYKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 14.22,
+        "emissionColor": "Yellow",
+        "wavelength": 590,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc56-11sykwa",
+      "type": "segment_display",
+      "model": "SC56-11SYKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC56-11SYKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 14.22,
+        "emissionColor": "Yellow",
+        "wavelength": 590,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "segment-display-sa56-11cgkwa",
+      "type": "segment_display",
+      "model": "SA56-11CGKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA56-11CGKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 14.22,
+        "emissionColor": "Green",
+        "wavelength": 570,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc56-11cgkwa",
+      "type": "segment_display",
+      "model": "SC56-11CGKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC56-11CGKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 14.22,
+        "emissionColor": "Green",
+        "wavelength": 570,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "segment-display-sa08-11surkwa",
+      "type": "segment_display",
+      "model": "SA08-11SURKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SA08-11SURKWA.pdf",
+      "subtype": "Common anode",
+      "ratings": {
+        "digitHeight": 20.32,
+        "emissionColor": "Red",
+        "wavelength": 630,
+        "common": "Anode"
+      }
+    },
+    {
+      "id": "segment-display-sc08-11surkwa",
+      "type": "segment_display",
+      "model": "SC08-11SURKWA",
+      "manufacturer": "Kingbright",
+      "package": "Through hole",
+      "source": "https://www.kingbrightusa.com/images/catalog/SPEC/SC08-11SURKWA.pdf",
+      "subtype": "Common cathode",
+      "ratings": {
+        "digitHeight": 20.32,
+        "emissionColor": "Red",
+        "wavelength": 630,
+        "common": "Cathode"
+      }
+    },
+    {
+      "id": "rf-antenna-acar0301-sg3",
+      "type": "rf_antenna",
+      "model": "ACAR0301-SG3",
+      "manufacturer": "Abracon",
+      "package": "Chip antenna",
+      "source": "https://abracon.com/datasheets/ACAR0301-SG3.pdf",
+      "subtype": "GNSS",
+      "ratings": {
+        "frequencyBand": "1561–1610 MHz"
+      },
+      "dimensionsMm": [
+        3,
+        1.6,
+        0.5
+      ]
+    },
+    {
+      "id": "rf-antenna-acag0301-1575-t",
+      "type": "rf_antenna",
+      "model": "ACAG0301-1575-T",
+      "manufacturer": "Abracon",
+      "package": "Chip antenna",
+      "source": "https://abracon.com/datasheets/ACAG0301-1575-T.pdf",
+      "subtype": "GNSS",
+      "ratings": {
+        "frequencyBand": "1561–1610 MHz"
+      },
+      "dimensionsMm": [
+        3.2,
+        1.6,
+        1.2
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-ch-0171",
+      "type": "rf_antenna",
+      "model": "AANI-CH-0171",
+      "manufacturer": "Abracon",
+      "package": "Chip antenna",
+      "source": "https://abracon.com/datasheets/AANI-CH-0171.pdf",
+      "subtype": "Sub-GHz",
+      "ratings": {
+        "frequencyBand": "863–928 MHz"
+      },
+      "dimensionsMm": [
+        7,
+        2,
+        0.8
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-ch-0211",
+      "type": "rf_antenna",
+      "model": "AANI-CH-0211",
+      "manufacturer": "Abracon",
+      "package": "Chip antenna",
+      "source": "https://abracon.com/datasheets/AANI-CH-0211.pdf",
+      "subtype": "Sub-GHz",
+      "ratings": {
+        "frequencyBand": "858–878 MHz"
+      },
+      "dimensionsMm": [
+        12,
+        4,
+        1.6
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-ch-0212",
+      "type": "rf_antenna",
+      "model": "AANI-CH-0212",
+      "manufacturer": "Abracon",
+      "package": "Chip antenna",
+      "source": "https://abracon.com/datasheets/AANI-CH-0212.pdf",
+      "subtype": "Sub-GHz",
+      "ratings": {
+        "frequencyBand": "902–928 MHz"
+      },
+      "dimensionsMm": [
+        12,
+        4,
+        1.6
+      ]
+    },
+    {
+      "id": "rf-antenna-acag1204-433-t",
+      "type": "rf_antenna",
+      "model": "ACAG1204-433-T",
+      "manufacturer": "Abracon",
+      "package": "Chip antenna",
+      "source": "https://abracon.com/datasheets/ACAG1204-433-T.pdf",
+      "subtype": "Sub-GHz",
+      "ratings": {
+        "frequencyBand": "433 MHz"
+      },
+      "dimensionsMm": [
+        12,
+        4
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-ch-0136",
+      "type": "rf_antenna",
+      "model": "AANI-CH-0136",
+      "manufacturer": "Abracon",
+      "package": "Chip antenna",
+      "source": "https://abracon.com/datasheets/AANI-CH-0136.pdf",
+      "subtype": "UWB",
+      "ratings": {
+        "frequencyBand": "6240–8240 MHz"
+      },
+      "dimensionsMm": [
+        3.2,
+        1.6,
+        1.1
+      ]
+    },
+    {
+      "id": "rf-antenna-acr0301u",
+      "type": "rf_antenna",
+      "model": "ACR0301U",
+      "manufacturer": "Abracon",
+      "package": "Chip antenna",
+      "source": "https://abracon.com/datasheets/ACR0301U.pdf",
+      "subtype": "UWB",
+      "ratings": {
+        "frequencyBand": "6240–8500 MHz"
+      },
+      "dimensionsMm": [
+        3.2,
+        1.6,
+        1.1
+      ]
+    },
+    {
+      "id": "rf-antenna-acg0502u",
+      "type": "rf_antenna",
+      "model": "ACG0502U",
+      "manufacturer": "Abracon",
+      "package": "Chip antenna",
+      "source": "https://abracon.com/datasheets/ACG0502U.pdf",
+      "subtype": "UWB",
+      "ratings": {
+        "frequencyBand": "3700–4200 MHz"
+      },
+      "dimensionsMm": [
+        5.2,
+        2,
+        1
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-fb-0083",
+      "type": "rf_antenna",
+      "model": "AANI-FB-0083",
+      "manufacturer": "Abracon",
+      "package": "Flexible PCB",
+      "source": "https://abracon.com/datasheets/AANI-FB-0083.pdf",
+      "subtype": "Flexible Wi-Fi",
+      "ratings": {
+        "frequencyBand": "2400–2500 / 5150–5850 / 5925–7125 MHz"
+      },
+      "dimensionsMm": [
+        41,
+        9,
+        0.7
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-fb-0084",
+      "type": "rf_antenna",
+      "model": "AANI-FB-0084",
+      "manufacturer": "Abracon",
+      "package": "Flexible PCB",
+      "source": "https://abracon.com/datasheets/AANI-FB-0084.pdf",
+      "subtype": "Flexible Wi-Fi",
+      "ratings": {
+        "frequencyBand": "2400–2500 / 5150–5850 / 5925–7125 MHz"
+      },
+      "dimensionsMm": [
+        34.8,
+        8.9,
+        0.2
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-fb-0085",
+      "type": "rf_antenna",
+      "model": "AANI-FB-0085",
+      "manufacturer": "Abracon",
+      "package": "Flexible PCB",
+      "source": "https://abracon.com/datasheets/AANI-FB-0085.pdf",
+      "subtype": "Flexible Sub-GHz",
+      "ratings": {
+        "frequencyBand": "863–870 / 902–928 MHz"
+      },
+      "dimensionsMm": [
+        79,
+        10,
+        0.2
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-fb-0178",
+      "type": "rf_antenna",
+      "model": "AANI-FB-0178",
+      "manufacturer": "Abracon",
+      "package": "Flexible PCB",
+      "source": "https://abracon.com/datasheets/AANI-FB-0178.pdf",
+      "subtype": "Flexible Sub-GHz",
+      "ratings": {
+        "frequencyBand": "863–870 / 902–928 MHz"
+      },
+      "dimensionsMm": [
+        38,
+        10,
+        0.2
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-fb-0086",
+      "type": "rf_antenna",
+      "model": "AANI-FB-0086",
+      "manufacturer": "Abracon",
+      "package": "Flexible PCB",
+      "source": "https://abracon.com/datasheets/AANI-FB-0086.pdf",
+      "subtype": "Flexible Wi-Fi",
+      "ratings": {
+        "frequencyBand": "2400–2500 / 5150–5850 / 5925–7125 MHz"
+      },
+      "dimensionsMm": [
+        15.5,
+        6.5,
+        0.2
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-fb-0112",
+      "type": "rf_antenna",
+      "model": "AANI-FB-0112",
+      "manufacturer": "Abracon",
+      "package": "Flexible PCB",
+      "source": "https://abracon.com/datasheets/AANI-FB-0112.pdf",
+      "subtype": "Flexible UWB",
+      "ratings": {
+        "frequencyBand": "6240–8240 MHz"
+      },
+      "dimensionsMm": [
+        18.5,
+        15.5,
+        0.15
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-fb-0028",
+      "type": "rf_antenna",
+      "model": "AANI-FB-0028",
+      "manufacturer": "Abracon",
+      "package": "Flexible PCB",
+      "source": "https://abracon.com/datasheets/AANI-FB-0028.pdf",
+      "subtype": "Flexible RFID/NFC",
+      "ratings": {
+        "frequencyBand": "13.56 MHz"
+      },
+      "dimensionsMm": [
+        40,
+        20,
+        0.2
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-pp-0227",
+      "type": "rf_antenna",
+      "model": "AANI-PP-0227",
+      "manufacturer": "Abracon",
+      "package": "Ceramic patch",
+      "source": "https://abracon.com/datasheets/AANI-PP-0227.pdf",
+      "subtype": "GNSS patch",
+      "ratings": {
+        "frequencyBand": "1570–1606 MHz"
+      },
+      "dimensionsMm": [
+        18,
+        18,
+        4
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-pp-0228",
+      "type": "rf_antenna",
+      "model": "AANI-PP-0228",
+      "manufacturer": "Abracon",
+      "package": "Ceramic patch",
+      "source": "https://abracon.com/datasheets/AANI-PP-0228.pdf",
+      "subtype": "GNSS patch",
+      "ratings": {
+        "frequencyBand": "1570–1606 MHz"
+      },
+      "dimensionsMm": [
+        18,
+        18,
+        4
+      ]
+    },
+    {
+      "id": "rf-antenna-aparm1804-sg3",
+      "type": "rf_antenna",
+      "model": "APARM1804-SG3",
+      "manufacturer": "Abracon",
+      "package": "Ceramic patch",
+      "source": "https://abracon.com/datasheets/APARM1804-SG3.pdf",
+      "subtype": "GNSS patch",
+      "ratings": {
+        "frequencyBand": "1561–1610 MHz"
+      },
+      "dimensionsMm": [
+        18,
+        18,
+        4
+      ]
+    },
+    {
+      "id": "rf-antenna-aani-pp-0055",
+      "type": "rf_antenna",
+      "model": "AANI-PP-0055",
+      "manufacturer": "Abracon",
+      "package": "Ceramic patch",
+      "source": "https://abracon.com/datasheets/AANI-PP-0055.pdf",
+      "subtype": "GNSS patch",
+      "ratings": {
+        "frequencyBand": "1561–1610 MHz"
+      },
+      "dimensionsMm": [
+        25,
+        25,
+        4
+      ]
+    },
+    {
+      "id": "aux-trrs-sj3-350144a-tr-x7",
+      "type": "aux_trrs",
+      "model": "SJ3-350144A-TR-X7",
+      "manufacturer": "Same Sky",
+      "package": "Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/sj3-350144a-tr-x7.pdf",
+      "subtype": "Horizontal",
+      "ratings": {
+        "contacts": "4 conductors, 0 switches"
+      }
+    },
+    {
+      "id": "aux-trrs-sj3-35074a",
+      "type": "aux_trrs",
+      "model": "SJ3-35074A",
+      "manufacturer": "Same Sky",
+      "package": "Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/sj3-35074a.pdf",
+      "subtype": "Horizontal",
+      "ratings": {
+        "contacts": "4 conductors, 0 switches"
+      }
+    },
+    {
+      "id": "aux-trs-switched-sj3-35083d-tr",
+      "type": "aux_trs_switched",
+      "model": "SJ3-35083D-TR",
+      "manufacturer": "Same Sky",
+      "package": "Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/sj3-3508x.pdf",
+      "subtype": "Horizontal",
+      "ratings": {
+        "contacts": "3 conductors, 2 switches"
+      }
+    },
+    {
+      "id": "aux-trrs-sj3-35094a",
+      "type": "aux_trrs",
+      "model": "SJ3-35094A",
+      "manufacturer": "Same Sky",
+      "package": "Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/sj3-3509x.pdf",
+      "subtype": "Horizontal",
+      "ratings": {
+        "contacts": "4 conductors, 0 switches"
+      }
+    },
+    {
+      "id": "aux-trs-switched-sj3-35063bg",
+      "type": "aux_trs_switched",
+      "model": "SJ3-35063BG",
+      "manufacturer": "Same Sky",
+      "package": "Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/sj3-3506x.pdf",
+      "subtype": "Horizontal",
+      "ratings": {
+        "contacts": "3 conductors, 2 switches"
+      }
+    },
+    {
+      "id": "aux-trrs-sj3-35044a",
+      "type": "aux_trrs",
+      "model": "SJ3-35044A",
+      "manufacturer": "Same Sky",
+      "package": "Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/sj3-35044a.pdf",
+      "subtype": "Horizontal",
+      "ratings": {
+        "contacts": "4 conductors, 0 switches"
+      }
+    },
+    {
+      "id": "aux-trrs-sj3-350114a",
+      "type": "aux_trrs",
+      "model": "SJ3-350114A",
+      "manufacturer": "Same Sky",
+      "package": "Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/sj3-35011x.pdf",
+      "subtype": "Horizontal",
+      "ratings": {
+        "contacts": "4 conductors, 0 switches"
+      }
+    },
+    {
+      "id": "aux-trs-switched-sj3-35053d",
+      "type": "aux_trs_switched",
+      "model": "SJ3-35053D",
+      "manufacturer": "Same Sky",
+      "package": "Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/sj3-3505x.pdf",
+      "subtype": "Vertical",
+      "ratings": {
+        "contacts": "3 conductors, 2 switches"
+      }
+    },
+    {
+      "id": "aux-trs-switched-sj3-35093bg",
+      "type": "aux_trs_switched",
+      "model": "SJ3-35093BG",
+      "manufacturer": "Same Sky",
+      "package": "Through Hole",
+      "source": "https://www.sameskydevices.com/product/resource/sj3-3509x.pdf",
+      "subtype": "Horizontal",
+      "ratings": {
+        "contacts": "3 conductors, 2 switches"
+      }
+    },
+    {
+      "id": "aux-trs-switched-sj2-3593d-smt-tr",
+      "type": "aux_trs_switched",
+      "model": "SJ2-3593D-SMT-TR",
+      "manufacturer": "Same Sky",
+      "package": "Surface Mount",
+      "source": "https://www.sameskydevices.com/product/resource/sj2-359x-smt.pdf",
+      "subtype": "Horizontal",
+      "ratings": {
+        "contacts": "3 conductors, 2 switches"
+      }
+    },
+    {
+      "id": "usb-b-5787834-1",
+      "type": "usb_b",
+      "model": "5787834-1",
+      "manufacturer": "TE Connectivity",
+      "package": "Vertical THT",
+      "source": "https://www.te.com/en/product-5787834-1.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-b-1734517-1",
+      "type": "usb_b",
+      "model": "1734517-1",
+      "manufacturer": "TE Connectivity",
+      "package": "Vertical SMT",
+      "source": "https://www.te.com/en/product-1734517-1.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-b-292304-1",
+      "type": "usb_b",
+      "model": "292304-1",
+      "manufacturer": "TE Connectivity",
+      "package": "Right-angle THT",
+      "source": "https://www.te.com/en/product-292304-1.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-b-292304-2",
+      "type": "usb_b",
+      "model": "292304-2",
+      "manufacturer": "TE Connectivity",
+      "package": "Right-angle THT",
+      "source": "https://www.te.com/en/product-292304-2.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-b-61729-0010blf",
+      "type": "usb_b",
+      "model": "61729-0010BLF",
+      "manufacturer": "Amphenol",
+      "package": "Right-angle THT",
+      "source": "https://www.amphenol-cs.com/product/617290010blf.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-b-musb-d511-30",
+      "type": "usb_b",
+      "model": "MUSB-D511-30",
+      "manufacturer": "Amphenol",
+      "package": "Rugged vertical",
+      "source": "https://www.amphenolcanada.com/ProductSearch/drawings/AC/MUSBD511XX.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-b-2411-02",
+      "type": "usb_b",
+      "model": "2411 02",
+      "manufacturer": "Lumberg",
+      "package": "Right-angle THT",
+      "source": "https://downloads.lumberg.com/datenblaetter/en/2411_02.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-b-3-692221030100",
+      "type": "usb_b_3",
+      "model": "692221030100",
+      "manufacturer": "Würth Elektronik",
+      "package": "SuperSpeed Type B",
+      "source": "https://www.we-online.com/components/products/datasheet/692221030100.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-c-12401610e4-2a",
+      "type": "usb_c",
+      "model": "12401610E4-2A",
+      "manufacturer": "Amphenol",
+      "package": "Right-angle receptacle",
+      "source": "https://www.amphenol-cs.com/product/12401610e42a.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-c-16-usb4105-gf-a",
+      "type": "usb_c_16",
+      "model": "USB4105-GF-A",
+      "manufacturer": "GCT",
+      "package": "16-contact receptacle",
+      "source": "https://gct.co/files/drawings/usb4105.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-c-6-usb4135-gf-a",
+      "type": "usb_c_6",
+      "model": "USB4135-GF-A",
+      "manufacturer": "GCT",
+      "package": "6-contact receptacle",
+      "source": "https://gct.co/files/drawings/usb4135.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-47346-0001",
+      "type": "usb_micro",
+      "model": "47346-0001",
+      "manufacturer": "Molex",
+      "package": "Micro-B SMT",
+      "source": "https://www.molex.com/en-us/products/part-detail/0473460001",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-105017-0001",
+      "type": "usb_micro",
+      "model": "105017-0001",
+      "manufacturer": "Molex",
+      "package": "Micro-B SMT",
+      "source": "https://www.molex.com/en-us/products/part-detail/1050170001",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-105133-0001",
+      "type": "usb_micro",
+      "model": "105133-0001",
+      "manufacturer": "Molex",
+      "package": "Micro-B SMT",
+      "source": "https://www.molex.com/en-us/products/part-detail/1051330001",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-105133-0031",
+      "type": "usb_micro",
+      "model": "105133-0031",
+      "manufacturer": "Molex",
+      "package": "Micro-B SMT",
+      "source": "https://www.molex.com/en-us/products/part-detail/1051330031",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-614105150721",
+      "type": "usb_micro",
+      "model": "614105150721",
+      "manufacturer": "Würth Elektronik",
+      "package": "Micro-B vertical",
+      "source": "https://www.we-online.com/components/products/datasheet/614105150721.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-629105150521",
+      "type": "usb_micro",
+      "model": "629105150521",
+      "manufacturer": "Würth Elektronik",
+      "package": "Micro-B SMT",
+      "source": "https://www.we-online.com/components/products/datasheet/629105150521.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-10103594-0001lf",
+      "type": "usb_micro",
+      "model": "10103594-0001LF",
+      "manufacturer": "Amphenol",
+      "package": "Micro-B SMT",
+      "source": "https://www.amphenol-cs.com/product/101035940001lf.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-10164744-00011lf",
+      "type": "usb_micro",
+      "model": "10164744-00011LF",
+      "manufacturer": "Amphenol",
+      "package": "Micro-B vertical",
+      "source": "https://www.amphenol-cs.com/product/1016474400011lf.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-usb3076-30-a",
+      "type": "usb_micro",
+      "model": "USB3076-30-A",
+      "manufacturer": "GCT",
+      "package": "Micro-B SMT",
+      "source": "https://gct.co/files/drawings/usb3076.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-micro-47590-0001",
+      "type": "usb_micro",
+      "model": "47590-0001",
+      "manufacturer": "Molex",
+      "package": "Micro-AB OTG",
+      "source": "https://www.molex.com/en-us/products/part-detail/0475900001",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-2486-01",
+      "type": "usb_mini",
+      "model": "2486 01",
+      "manufacturer": "Lumberg",
+      "package": "Mini-B horizontal",
+      "source": "https://downloads.lumberg.com/datenblaetter/en/2486_01.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-65100516121",
+      "type": "usb_mini",
+      "model": "65100516121",
+      "manufacturer": "Würth Elektronik",
+      "package": "Mini-B SMT",
+      "source": "https://www.we-online.com/components/products/datasheet/65100516121.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-502237-0517",
+      "type": "usb_mini",
+      "model": "502237-0517",
+      "manufacturer": "Molex",
+      "package": "Mini-B vertical",
+      "source": "https://www.molex.com/en-us/products/part-detail/5022370517",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-ux60-mb-5st-70",
+      "type": "usb_mini",
+      "model": "UX60-MB-5ST(70)",
+      "manufacturer": "Hirose",
+      "package": "Mini-B SMT",
+      "source": "https://www.hirose.com/en/product/series/UX",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-1734035-1",
+      "type": "usb_mini",
+      "model": "1734035-1",
+      "manufacturer": "TE Connectivity",
+      "package": "Mini-B SMT tray",
+      "source": "https://www.te.com/en/product-1734035-1.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-1734035-2",
+      "type": "usb_mini",
+      "model": "1734035-2",
+      "manufacturer": "TE Connectivity",
+      "package": "Mini-B SMT tape and reel",
+      "source": "https://www.te.com/en/product-1734035-2.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-1734205-1",
+      "type": "usb_mini",
+      "model": "1734205-1",
+      "manufacturer": "TE Connectivity",
+      "package": "Mini-B cable plug",
+      "source": "https://api.connector-world.com/storage/pdf/20220721/4a8df03e7bfa5c4d07c13d3e26f0ac34.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-1734753-1",
+      "type": "usb_mini",
+      "model": "1734753-1",
+      "manufacturer": "TE Connectivity",
+      "package": "Mini-B vertical THT",
+      "source": "https://www.te.com/en/product-1734753-1.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-54819-0519",
+      "type": "usb_mini",
+      "model": "54819-0519",
+      "manufacturer": "Molex",
+      "package": "Mini-B right-angle THT",
+      "source": "https://www.molex.com/en-us/products/part-detail/0548190519",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-54819-0572",
+      "type": "usb_mini",
+      "model": "54819-0572",
+      "manufacturer": "Molex",
+      "package": "Mini-B SMT with cover tape",
+      "source": "https://www.molex.com/en-us/products/part-detail/0548190572",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-mini-54819-0589",
+      "type": "usb_mini",
+      "model": "54819-0589",
+      "manufacturer": "Molex",
+      "package": "Mini-B SMT LCP housing",
+      "source": "https://www.molex.com/en-us/products/part-detail/0548190589",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "usb-a-67643-0910",
+      "type": "usb_a",
+      "model": "67643-0910",
+      "manufacturer": "Molex",
+      "package": "Type A THT",
+      "source": "https://www.molex.com/en-us/products/part-detail/0676430910",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "vga-618015325223",
+      "type": "vga",
+      "model": "618015325223",
+      "manufacturer": "Würth Elektronik",
+      "package": "DE-15 high-density",
+      "source": "https://www.we-online.com/components/products/datasheet/618015325223.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "serial-de9-5747844-4",
+      "type": "serial_de9",
+      "model": "5747844-4",
+      "manufacturer": "TE Connectivity",
+      "package": "DE-9",
+      "source": "https://www.te.com/en/product-5747844-4.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "serial-db25-747846-4",
+      "type": "serial_db25",
+      "model": "747846-4",
+      "manufacturer": "TE Connectivity",
+      "package": "DB-25",
+      "source": "https://www.te.com/en/product-747846-4.html",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "rca-rcj-013",
+      "type": "rca",
+      "model": "RCJ-013",
+      "manufacturer": "Same Sky",
+      "package": "Single RCA",
+      "source": "https://www.sameskydevices.com/product/interconnect/connectors/rca-connectors/rcj-013",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "rca-rcj-014",
+      "type": "rca",
+      "model": "RCJ-014",
+      "manufacturer": "Same Sky",
+      "package": "Single RCA",
+      "source": "https://www.sameskydevices.com/product/interconnect/connectors/rca-connectors/rcj-014",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "hdmi-a-685119134923",
+      "type": "hdmi_a",
+      "model": "685119134923",
+      "manufacturer": "Würth Elektronik",
+      "package": "Type A",
+      "source": "https://www.we-online.com/components/products/datasheet/685119134923.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "hdmi-c-685119136923",
+      "type": "hdmi_c",
+      "model": "685119136923",
+      "manufacturer": "Würth Elektronik",
+      "package": "Type C Mini",
+      "source": "https://www.we-online.com/components/products/datasheet/685119136923.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "hdmi-d-685119248223",
+      "type": "hdmi_d",
+      "model": "685119248223",
+      "manufacturer": "Würth Elektronik",
+      "package": "Type D Micro",
+      "source": "https://www.we-online.com/components/products/datasheet/685119248223.pdf",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "atx24-39-28-1243",
+      "type": "atx24",
+      "model": "39-28-1243",
+      "manufacturer": "Molex",
+      "package": "Mini-Fit Jr. 24 circuits",
+      "source": "https://www.molex.com/en-us/products/part-detail/0039281243?display=pdf&download=true",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "atx20-39-28-1203",
+      "type": "atx20",
+      "model": "39-28-1203",
+      "manufacturer": "Molex",
+      "package": "Mini-Fit Jr. 20 circuits",
+      "source": "https://www.molex.com/en-us/products/part-detail/0039281203?display=pdf&download=true",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "atx12v4-39-28-1043",
+      "type": "atx12v4",
+      "model": "39-28-1043",
+      "manufacturer": "Molex",
+      "package": "Mini-Fit Jr. 4 circuits",
+      "source": "https://www.molex.com/en-us/products/part-detail/0039281043?display=pdf&download=true",
+      "subtype": "",
+      "ratings": {}
+    },
+    {
+      "id": "i2c-screen-adafruit-4440",
+      "type": "i2c_screen",
+      "model": "Adafruit 4440",
+      "manufacturer": "Adafruit",
+      "package": "OLED breakout",
+      "source": "https://www.adafruit.com/product/4440",
+      "subtype": "SSD1306",
+      "ratings": {
+        "displayDiagonal": 0.91,
+        "resolution": "128 × 32",
+        "minSupply": 3.3,
+        "maxSupply": 5
+      },
+      "dimensionsMm": [
+        30,
+        11.5,
+        1.45
+      ]
+    },
+    {
+      "id": "i2c-screen-adafruit-326",
+      "type": "i2c_screen",
+      "model": "Adafruit 326",
+      "manufacturer": "Adafruit",
+      "package": "OLED breakout",
+      "source": "https://www.adafruit.com/product/326",
+      "subtype": "SSD1306",
+      "ratings": {
+        "displayDiagonal": 0.96,
+        "resolution": "128 × 64",
+        "minSupply": 3.3
+      }
+    },
+    {
+      "id": "i2c-screen-adafruit-5297",
+      "type": "i2c_screen",
+      "model": "Adafruit 5297",
+      "manufacturer": "Adafruit",
+      "package": "OLED breakout",
+      "source": "https://www.adafruit.com/product/5297",
+      "subtype": "SH1107",
+      "ratings": {
+        "displayDiagonal": 1.12,
+        "resolution": "128 × 128",
+        "minSupply": 3,
+        "maxSupply": 5
+      },
+      "dimensionsMm": [
+        40.5,
+        30.5,
+        6
+      ]
+    },
+    {
+      "id": "i2c-screen-adafruit-938",
+      "type": "i2c_screen",
+      "model": "Adafruit 938",
+      "manufacturer": "Adafruit",
+      "package": "OLED breakout",
+      "source": "https://www.adafruit.com/product/938",
+      "subtype": "128 × 64 monochrome OLED",
+      "ratings": {
+        "displayDiagonal": 1.3,
+        "resolution": "128 × 64",
+        "minSupply": 3.3
+      }
+    },
+    {
+      "id": "i2c-screen-adafruit-292",
+      "type": "i2c_screen",
+      "model": "Adafruit 292",
+      "manufacturer": "Adafruit",
+      "package": "Character LCD with I²C backpack",
+      "source": "https://learn.adafruit.com/i2c-spi-lcd-backpack",
+      "subtype": "HD44780-compatible",
+      "ratings": {
+        "resolution": "16 × 2 characters"
+      }
+    },
+    {
+      "id": "touch-sensor-adafruit-1374",
+      "type": "touch_sensor",
+      "model": "Adafruit 1374",
+      "manufacturer": "Adafruit",
+      "package": "AT42QT1010 breakout",
+      "source": "https://ww1.microchip.com/downloads/en/DeviceDoc/40001946A.pdf",
+      "subtype": "Momentary active high",
+      "ratings": {
+        "minSupply": 1.8,
+        "maxSupply": 5.5,
+        "idleCurrent": 0.0005
+      },
+      "dimensionsMm": [
+        28,
+        20
+      ]
+    },
+    {
+      "id": "touch-toggle-adafruit-1375",
+      "type": "touch_toggle",
+      "model": "Adafruit 1375",
+      "manufacturer": "Adafruit",
+      "package": "AT42QT1012 breakout",
+      "source": "https://www.adafruit.com/product/1375",
+      "subtype": "Touch on / touch off",
+      "ratings": {
+        "minSupply": 1.8,
+        "maxSupply": 5.5
+      }
+    },
+    {
+      "id": "touch-sensor-dfr0030",
+      "type": "touch_sensor",
+      "model": "DFR0030",
+      "manufacturer": "DFRobot",
+      "package": "Gravity capacitive touch module",
+      "source": "https://wiki.dfrobot.com/Capacitive_Touch_Sensor_SKU_DFR0030",
+      "subtype": "Digital output",
+      "ratings": {
+        "minSupply": 3.3,
+        "maxSupply": 5
+      }
+    }
+  ]
+}

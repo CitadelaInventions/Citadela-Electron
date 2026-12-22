@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { COMPONENT_LIST, createComponent } from '../src/componentCatalog.js';
 import { analyzeCircuit } from '../src/circuitModel.js';
+import { electricalCatalogGroup, electricalModels, applyElectricalPreset } from '../src/electricalPartsCatalog.js';
+import { hardwareDefinitions } from '../src/hardwareDefinitions.js';
 
 const wire = (id, fromId, fromPin, toId, toPin) => ({ id,
   from: { componentId: fromId, pin: fromPin },
@@ -21,13 +23,43 @@ const powered = (type, params = {}, volts = 5) => {
   return analyzeCircuit(circuit);
 };
 
-assert.equal(COMPONENT_LIST.length, 72);
-assert.equal(new Set(COMPONENT_LIST.map(({ type }) => type)).size, 72);
+assert.equal(COMPONENT_LIST.length, 72 + hardwareDefinitions.length);
+assert.equal(new Set(COMPONENT_LIST.map(({ type }) => type)).size, COMPONENT_LIST.length);
 for (const definition of COMPONENT_LIST) {
   assert.ok(definition.pins.length >= 1, `${definition.type} has no pins`);
   assert.ok(createComponent(definition.type, 0, 0, definition.type).params,
     `${definition.type} cannot be created`);
 }
+for (const [type, count] of [['usb_a', 20], ['usb_b', 15], ['usb_c', 20], ['usb_micro', 20],
+  ['usb_mini', 10], ['rf_antenna', 20], ['peltier', 20], ['segment_display', 20], ['i2c_screen', 4]]) {
+  const models = electricalModels.filter((model) => electricalCatalogGroup(model.type) === type);
+  assert.ok(models.length >= count, `Missing ${type} options`);
+  assert.ok(models.every((model) => model.source.startsWith('https://')), `Missing ${type} datasheet URLs`);
+}
+
+for (const polarity of [-1, 1]) {
+  const result = powered('peltier', { resistance: 2, ratedCurrent: 6, maxHeatPumped: 40 }, polarity * 5);
+  const readout = result.componentReadouts.D;
+  assert.equal(readout.coldSide, polarity > 0 ? 'Marked face' : 'Reverse face');
+  assert.ok(readout.heatPumpedAtZeroDelta > 15 && readout.heatPumpedAtZeroDelta < 18);
+}
+const segmentSource = part('vsource', 'SEG-V', { voltage: 5 });
+const segmentGround = part('ground', 'SEG-G');
+const segment = part('segment_display', 'SEG');
+const segmentResistor = part('resistor', 'SEG-R', { resistance: 330 });
+const segmentCircuit = { components: [segmentSource, segmentGround, segment, segmentResistor], wires: [
+  wire('sg1', 'SEG-V', 'n', 'SEG-G', 'g'), wire('sg2', 'SEG-V', 'p', 'SEG-R', 'a'),
+  wire('sg3', 'SEG-R', 'b', 'SEG', 'dp'), wire('sg4', 'SEG', 'com', 'SEG-G', 'g'),
+] };
+let display = analyzeCircuit(segmentCircuit).componentReadouts.SEG;
+assert.ok(display.segments.dp > .5 && display.segments.a < .01);
+const anode = electricalModels.find(({ type, subtype }) => type === 'segment_display' && subtype === 'Common anode');
+applyElectricalPreset(segment, anode);
+assert.equal(segment.params.commonAnode, true);
+segmentCircuit.wires[2].to.pin = 'com';
+segmentCircuit.wires[3].from.pin = 'dp';
+display = analyzeCircuit(segmentCircuit).componentReadouts.SEG;
+assert.ok(display.segments.dp > .5 && display.segments.a < .01);
 
 for (const [type, resistance] of [['shunt_resistor', 0.01],
   ['heating_element', 24], ['loudspeaker', 8]]) {
@@ -134,4 +166,4 @@ for (const reverse of [false, true]) {
     `Bridge failed to rectify ${reverse ? 'reverse' : 'forward'} polarity`);
 }
 
-console.log('Component expansion passed: 72 catalog entries and source, sensor, switch, diode, and transistor behavior.');
+console.log(`Component expansion passed: ${COMPONENT_LIST.length} types, sourced hardware models and electrical behavior.`);

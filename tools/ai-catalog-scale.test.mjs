@@ -67,7 +67,8 @@ assert.throws(() => normalizeAiCatalog([...input, input[0]]), /catalog is invali
 
 const referencePrompt = 'Build a 12 V low-side switch with an IRFZ44N and a 1N5819.';
 const library = aiComponentLibrary(referencePrompt);
-assert.deepEqual(library.counts, { types: 72, variants: 1607 });
+assert.equal(library.counts.types, COMPONENT_LIST.length);
+assert.ok(library.counts.variants > 1750, 'The extended hardware catalog must be indexed.');
 const enriched = normalizeAiCatalog(library.catalog);
 const context = circuitLibraryContext(enriched, promptCatalog(enriched, referencePrompt));
 assert.match(context, /IRFZ44N.*Infineon/);

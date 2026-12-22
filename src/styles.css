@@ -140,6 +140,7 @@ kbd { display: inline-block; padding: 0 4px; border: 1px solid var(--line-strong
 .schematic-svg .schematic-component.is-hovered .schematic-selection { stroke: var(--brand); opacity: .65; }
 .schematic-svg .schematic-selection { fill: var(--brand-soft); stroke: var(--brand); stroke-width: .035; stroke-dasharray: .1 .09; opacity: 0; pointer-events: none; }
 .schematic-svg .schematic-hit-body { fill: rgba(255,255,255,.001); pointer-events: all; }
+.schematic-svg .schematic-hit-body:focus-visible { outline: none; stroke: var(--brand-dark); stroke-width: .045; }
 .schematic-svg .schematic-led-on .schematic-symbol-accent { stroke: #ffb477; filter: drop-shadow(0 0 .1rem #f08344); }
 .schematic-svg .schematic-board-label { fill: var(--muted); font-family: Consolas, monospace; font-size: .17px; letter-spacing: .03em; pointer-events: none; }
 .viewport.is-placing { cursor: copy; }
@@ -179,6 +180,16 @@ body.popout-preview .electron-microscope-panel { display: none !important; }
 .electron-microscope-panel small { color: var(--muted); font-size: 10px; line-height: 1.4; }
 .viewport-controls { position: absolute; left: 22px; bottom: 20px; color: #638a91; font-size: 9px; font-weight: 740; letter-spacing: .12em; pointer-events: none; }
 .viewport-controls span { padding: 0 4px; color: #376d78; }
+.simulation-control { position: absolute; z-index: 16; right: 16px; bottom: 52px; width: min(250px, calc(100% - 32px)); padding: 11px 13px; border: 1px solid var(--line-strong); border-radius: 9px; background: #f8fdfc; box-shadow: 0 6px 24px #123e441c; }
+.simulation-control[hidden], .stage:not([data-view="preview"]) .simulation-control { display: none; }
+.simulation-control strong { display: block; color: var(--brand-dark); font-size: 13px; overflow-wrap: anywhere; }
+.simulation-control-content { margin-top: 7px; color: var(--text); font-size: 12px; }
+.simulation-control-content label { display: flex; align-items: center; gap: 7px; }
+.simulation-control-content label:has(input[type="range"]) { flex-wrap: wrap; }
+.simulation-control-content input { accent-color: var(--brand); }
+.simulation-control-content input[type="range"] { flex: 1; min-width: 90px; }
+.simulation-control-content output { min-width: 34px; font-variant-numeric: tabular-nums; text-align: right; }
+.simulation-control-content button[aria-pressed="true"] { background: var(--brand-dark); color: white; }
 .workspace-scale { position: absolute; right: 16px; bottom: 14px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: rgba(250,255,254,.93); color: var(--muted); font-size: 11px; pointer-events: none; }
 .stage[data-view="pcb"] .workspace-scale { display: none; }
 .stage[data-view="schematic"] .stage-corner strong { color: var(--text); }

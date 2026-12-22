@@ -1,6 +1,7 @@
 import { CATALOG, createComponent } from './componentCatalog.js';
 import { UNO_ALIASES, UNO_IO_PINS, UNO_PINS } from './arduinoUno.js';
 import { MIN_SOLVER_STEP_SECONDS } from './timePhysics.js';
+import { segmentPins } from './hardwareDefinitions.js';
 
 const OPEN_RESISTANCE = 1e10;
 const GMIN = 1e-10;
@@ -347,6 +348,33 @@ function stampComponents(system, topo, guess, state, dt, rate, bootstrap = false
     const b = node(component, 'b');
     switch (modelType) {
       case 'ground': break;
+      case 'connector':
+      case 'rf_antenna': break;
+      case 'aux_switched':
+        if (!p.plugged) for (const pin of ['tip', 'ring']) {
+          conductance(node(component, pin), node(component, `${pin}_nc`), 50);
+        }
+        break;
+      case 'touch_sensor':
+      case 'i2c_screen': {
+        const supply = node(component, 'vcc');
+        const reference = node(component, 'gnd');
+        conductance(supply, reference, finite(p.idleCurrent, .01, 0, 10) / 5);
+        if (modelType === 'touch_sensor' && voltage(component, 'vcc', 'gnd') >= p.minimumSupplyVoltage) {
+          const target = p.touched ? supply : reference;
+          conductance(node(component, 'out'), target, 1 / finite(p.outputResistance, 70, .01, 1e9));
+        }
+        break;
+      }
+      case 'segment_display': {
+        for (const pin of segmentPins) {
+          const [anode, cathode] = p.commonAnode ? ['com', pin] : [pin, 'com'];
+          const diode = diodeModel(voltage(component, anode, cathode), p, 'led');
+          conductance(node(component, anode), node(component, cathode), diode.conductance);
+          current(node(component, anode), node(component, cathode), diode.offset);
+        }
+        break;
+      }
       case 'vsource':
       case 'acsource':
       case 'thermocouple':
@@ -378,6 +406,7 @@ function stampComponents(system, topo, guess, state, dt, rate, bootstrap = false
       }
       case 'resistor':
       case 'lamp':
+      case 'peltier':
       case 'buzzer': conductance(a, b, 1 / finite(p.resistance, 100, 0.001, 1e12)); break;
       case 'thermistor': conductance(a, b, 1 / thermistorResistance(p)); break;
       case 'photoresistor': conductance(a, b, 1 / photoresistorResistance(p)); break;
@@ -747,6 +776,72 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
     let current = 0;
     switch (modelType) {
       case 'ground': record(component, 0, 0, 0); break;
+      case 'connector':
+      case 'rf_antenna': record(component, 0, 0, 0); break;
+      case 'aux_switched': {
+        let total = 0;
+        let power = 0;
+        if (!p.plugged) for (const pin of ['tip', 'ring']) {
+          const difference = v(component, pin) - v(component, `${pin}_nc`);
+          const branch = difference * 50;
+          pair(component, pin, `${pin}_nc`, branch);
+          total += Math.abs(branch);
+          power += difference * branch;
+        }
+        record(component, 0, total, power, { plugged: p.plugged, closed: !p.plugged });
+        break;
+      }
+      case 'touch_sensor':
+      case 'i2c_screen': {
+        const supply = v(component, 'vcc') - v(component, 'gnd');
+        const powered = supply >= p.minimumSupplyVoltage;
+        const idle = supply * finite(p.idleCurrent, .01, 0, 10) / 5;
+        pair(component, 'vcc', 'gnd', idle);
+        let output = 0;
+        let loss = 0;
+        if (modelType === 'touch_sensor' && powered) {
+          const target = p.touched ? 'vcc' : 'gnd';
+          const difference = v(component, 'out') - v(component, target);
+          output = difference / finite(p.outputResistance, 70, .01, 1e9);
+          pair(component, 'out', target, output);
+          loss = difference * output;
+        }
+        record(component, supply, idle + (p.touched ? -output : 0), supply * idle + loss, {
+          powered,
+          ...(modelType === 'touch_sensor' && { touched: p.touched, outputHigh: powered && p.touched }),
+        });
+        break;
+      }
+      case 'segment_display': {
+        let total = 0;
+        let power = 0;
+        let voltage = 0;
+        const segments = {};
+        for (const pin of segmentPins) {
+          const [anode, cathode] = p.commonAnode ? ['com', pin] : [pin, 'com'];
+          const difference = v(component, anode) - v(component, cathode);
+          const diode = diodeModel(difference, p, 'led');
+          const branch = difference * diode.conductance + diode.offset;
+          pair(component, anode, cathode, branch);
+          total += Math.max(0, branch);
+          power += difference * branch;
+          voltage = Math.max(voltage, difference);
+          segments[pin] = clamp(branch / .012, 0, 1);
+        }
+        record(component, voltage, total, power, { segments, segmentsLit: Object.values(segments).filter((value) => value > .02).length });
+        break;
+      }
+      case 'peltier': {
+        const current = vab / finite(p.resistance, 2, .001, 1e12);
+        pair(component, 'a', 'b', current);
+        const relative = clamp(Math.abs(current) / finite(p.ratedCurrent, 6, .001, 1e5), 0, 1);
+        record(component, vab, current, vab * current, {
+          heatPumpedAtZeroDelta: relative * finite(p.maxHeatPumped, 50, 0, 1e6),
+          coldSide: relative < .001 ? 'Idle' : current > 0 ? 'Marked face' : 'Reverse face',
+          aboveRatedCurrent: Math.abs(current) > p.ratedCurrent,
+        });
+        break;
+      }
       case 'vsource':
       case 'acsource':
       case 'thermocouple':
@@ -949,7 +1044,7 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
         pair(component, 'a', 'w', iaw);
         pair(component, 'w', 'b', iwb);
         record(component, v(component, 'a') - v(component, 'b'), iaw,
-          iaw * iaw * resistance * position + iwb * iwb * resistance * (1 - position), { wiperVoltage: v(component, 'w') });
+          iaw * iaw * resistance * position + iwb * iwb * resistance * (1 - position), { wiperVoltage: v(component, 'w'), position });
         break;
       }
       case 'diode':
@@ -1259,7 +1354,7 @@ export function analyzeCircuit(document, dt = 1 / 60, previousState = null, unoO
     'photodiode', 'rgb_led', 'npn', 'pnp', 'nmos', 'pmos', 'thermocouple',
     'solar_cell', 'varistor', 'phototransistor', 'bridge_rectifier',
     'and', 'or', 'not', 'nand', 'nor', 'xor', 'xnor', 'comparator', 'opamp', 'relay',
-    'arduino_uno', 'arduino_nano', 'servo',
+    'arduino_uno', 'arduino_nano', 'servo', 'touch_sensor', 'segment_display',
   ].includes(electricalModelOf(component)));
   let converged = !nonlinear;
   let solved = null;

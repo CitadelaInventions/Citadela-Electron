@@ -60,6 +60,9 @@ def run_tests(npm, node, suite):
     elif suite == "cnc-ui":
         run_step("CNC interface build", [npm, "run", "build"])
         run_step("CNC designer and color interface", [node, "tools/cnc-design-ui.mjs"])
+    elif suite == "hardware-ui":
+        run_step("Hardware interface build", [npm, "run", "build"])
+        run_step("Hardware catalog, controls and models", [node, "tools/hardware-ui.mjs"])
     elif suite == "arduino":
         run_step("Arduino toolchain preparation", [npm, "run", "prepare:arduino"])
         run_step("Arduino firmware and circuit integration tests", [node, "tools/uno-firmware.test.mjs"])
@@ -129,7 +132,7 @@ def main():
     commands.add_parser("watch", help="Run the release workflow after source files change")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "packaged", "ai", "arduino"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "packaged", "ai", "arduino"))
     args = parser.parse_args()
 
     if sys.platform != "win32":

@@ -12,11 +12,12 @@ import { createCatalogPicker, createMosfetPicker } from './mosfetPicker.js';
 import { applyBjtPreset, bjtBadge, bjtBaseType, bjtModels, bjtRatings,
   getBjtModel, isBjtType } from './bjtCatalog.js';
 import { applyElectricalPreset, electricalModels, electricalRatings, electricalInstructions,
-  getElectricalModel, hasElectricalCatalog } from './electricalPartsCatalog.js';
+  electricalCatalogGroup, getElectricalModel, hasElectricalCatalog } from './electricalPartsCatalog.js';
 import { normalizeUnoFirmware, UNO_PWM_PINS } from './arduinoUno.js';
 import { createUnoEditor } from './unoEditor.js';
 import { createUnoFleet } from './unoRuntime.js';
 import { analyzeCircuit, createDefaultCircuit } from './circuitModel.js';
+import { createSimulationControls } from './simulationControls.js';
 import { createEditorScene, getPinWorldPosition, getWireConductorLengthSceneUnits,
   getWireWorldPolyline } from './editorScene.js';
 import { createSchematicView } from './schematicView.js';
@@ -68,7 +69,7 @@ const openBjtPicker = createCatalogPicker($('bjtPicker'), { models: bjtModels, g
   badgeFor: bjtBadge, searchExtra: (part) => `${part.complement} ${part.category}`,
 });
 const openElectricalPicker = createCatalogPicker($('electricalPartsPicker'), {
-  models: electricalModels, getModel: getElectricalModel, baseType: (part) => part.type,
+  models: electricalModels, getModel: getElectricalModel, baseType: (part) => electricalCatalogGroup(part.type),
   keyFor: (part) => part.id, ratings: electricalRatings, badgeFor: (part) => part.subtype,
   titleFor: (type) => `Choose a ${getComponentDefinition(type).label.toLowerCase()}`,
   searchExtra: (part) => `${part.subtype} ${part.id}`,
@@ -231,7 +232,7 @@ function normalizeVisualSettings(input = {}) {
     electronChargeColorLayer: values.electronChargeColorLayer !== false,
     particleSizeScale: clamp(values.particleSizeScale,
       MIN_PARTICLE_SIZE_SCALE, MAX_PARTICLE_SIZE_SCALE, DEFAULT_PARTICLE_SIZE_SCALE),
-    componentExteriors: Boolean(values.componentExteriors),
+    componentExteriors: values.componentExteriors !== false,
     magneticField: values.magneticField !== false,
     temperatureLayer: Boolean(values.temperatureLayer),
     ambientC: clamp(values.ambientC, -40, 100, 22),
@@ -265,6 +266,28 @@ let wireResistance = new Map();
 let idCounter = 1;
 const undoStack = [], redoStack = [];
 const freshId = (prefix) => `${prefix}-${Date.now().toString(36)}-${idCounter++}`;
+let simulationControl;
+const liveControls = createSimulationControls($('simulationControl'), {
+  preview(id, key, value) {
+    if (value === undefined && simulationControl?.id !== id) return;
+    simulationControl = value === undefined ? null : { id, key, value };
+    analyzeSnapshot();
+  },
+  commit(id, key, value) {
+    const part = doc.components.find((component) => component.id === id);
+    if (!part) return;
+    if (simulationControl?.id === id) simulationControl = null;
+    if (part.params[key] === value) { analyzeSnapshot(); return; }
+    commit(() => { part.params[key] = value; }, { resetState: false });
+  },
+});
+
+function simulationDocument() {
+  if (!simulationControl) return doc;
+  const { id, key, value } = simulationControl;
+  return { ...doc, components: doc.components.map((part) =>
+    part.id === id ? { ...part, params: { ...part.params, [key]: value } } : part) };
+}
 
 function syncVisualControls() {
   $('timeScale').value = String(Math.round(sliderFromTimeScale(visualSettings.timeScale)));
@@ -565,14 +588,15 @@ function placementPreset(key) {
 }
 
 function palettePartIsActive(type) {
-  return placing === type || placementPreset(placing)?.type === type;
+  const preset = placementPreset(placing);
+  return placing === type || Boolean(preset && electricalCatalogGroup(preset.type) === type);
 }
 
 function pickCatalogPart(type, callback) {
   if (isMosfetType(type)) openMosfetPicker(type, (part) => callback(part ? `mosfet:${part.model}` : type));
   else if (isBjtType(type)) openBjtPicker(type, (part) => callback(part ? `bjt:${part.model}` : type));
   else if (hasElectricalCatalog(type)) {
-    openElectricalPicker(type, (part) => callback(part ? `catalog:${part.id}` : type));
+    openElectricalPicker(electricalCatalogGroup(type), (part) => callback(part ? `catalog:${part.id}` : type));
   }
   else return false;
   return true;
@@ -607,7 +631,10 @@ function palette() {
       .toLowerCase().includes(query);
   });
   for (const item of COMPONENT_LIST) {
-    if (query && !`${item.label} ${item.type} ${item.category}`.toLowerCase().includes(query)) continue;
+    if (item.catalogGroup && item.catalogGroup !== item.type) continue;
+    if (query && !`${item.label} ${item.type} ${item.category}`.toLowerCase().includes(query) &&
+        !electricalModels.some((part) => electricalCatalogGroup(part.type) === item.type &&
+          `${part.model} ${part.package} ${part.subtype}`.toLowerCase().includes(query))) continue;
     if (!groups.has(item.category)) groups.set(item.category, []);
     groups.get(item.category).push(item);
   }
@@ -1041,7 +1068,7 @@ function partDatasheet(title, part, values, instruction, badge = '') {
     link.href = part.source;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.textContent = 'Open part specifications';
+    link.textContent = 'Open datasheet';
     const source = note('');
     source.append(link);
     specs.append(source);
@@ -1060,6 +1087,7 @@ function terminalRole(part, pin) {
       nc: 'Unconnected' })[id] || pin.label;
   }
   const modelType = getComponentDefinition(part.type)?.electricalModel ?? part.type;
+  if (['connector', 'aux_switched', 'segment_display', 'peltier', 'rf_antenna'].includes(modelType)) return pin.label;
   const roles = {
     p: 'Positive supply', n: 'Negative return', vcc: 'Positive power input',
     gnd: 'Ground reference', g: 'Gate control', d: 'Drain', s: 'Source',
@@ -1108,6 +1136,7 @@ const liveUnits = {
   wiperVoltage: 'V', targetVoltage: 'V', backEmf: 'V', coilVoltage: 'V',
   rpm: 'rpm', torque: 'N·m', angleDegrees: '°', targetAngle: '°',
   signalVoltage: 'V',
+  heatPumpedAtZeroDelta: 'W',
 };
 function renderSelectedLiveState() {
   const container = $('selectedLiveState');
@@ -1125,6 +1154,8 @@ function renderSelectedLiveState() {
     phototransistor: 'lightLevel', spdt_switch: 'toB',
     ptc_thermistor: 'resistance', rtd_sensor: 'resistance',
     strain_gauge: 'resistance', varistor: 'mode',
+    peltier: 'heatPumpedAtZeroDelta', segment_display: 'segmentsLit', i2c_screen: 'powered',
+    touch_sensor: 'outputHigh', aux_switched: 'plugged',
   }[modelType];
   const primaryKeys = new Set(['voltage', 'current', 'power', featured]);
   const secondaryRows = [];
@@ -1448,6 +1479,7 @@ function pcbInspector(holder) {
 }
 
 function inspector() {
+  liveControls.show(activeTab === 'preview' && !remotePreview ? selectedPart() : null);
   const holder = $('inspector');
   const openSections = new Set([...holder.querySelectorAll('.inspector-disclosure[open] > summary')]
     .map((summary) => summary.textContent));
@@ -1743,7 +1775,7 @@ function updateWireResistance() {
 
 function solveStep(dt) {
   const outputs = unoFleet.advance(dt, analysis?.componentReadouts);
-  analysis = analyzeCircuit(doc, dt, engineState, outputs, { wireResistance, integrate: true });
+  analysis = analyzeCircuit(simulationDocument(), dt, engineState, outputs, { wireResistance, integrate: true });
   engineState = analysis.state;
   scene?.advanceElectronFlow?.(dt, analysis);
   thermalState = advanceThermal(thermalState, doc, analysis, dt);
@@ -1771,7 +1803,7 @@ function analyzeSnapshot(reset = false) {
     }
     lastCircuitChangeTime = modelClock.simulatedSeconds;
     const outputs = unoFleet.advance(0, reset ? null : analysis?.componentReadouts);
-    analysis = analyzeCircuit(doc, 0, engineState, outputs, { wireResistance, sampleOnly: true });
+    analysis = analyzeCircuit(simulationDocument(), 0, engineState, outputs, { wireResistance, sampleOnly: true });
     engineState = analysis.state;
     presentAnalysis();
     return true;
@@ -2327,6 +2359,14 @@ function bindEditor(view, container) {
   view.canvas.addEventListener('pointermove', (event) => pointerMove(event, view), true);
   view.canvas.addEventListener('pointerup', pointerUp, true);
   view.canvas.addEventListener('pointercancel', pointerUp, true);
+  view.canvas.addEventListener('keydown', (event) => {
+    const body = event.target.closest?.('[data-hit-kind="component"]');
+    if (!body || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancelPendingAction();
+    select({ kind: 'component', componentId: body.dataset.componentId });
+  });
   view.canvas.addEventListener('dblclick', (event) => {
     const hit = view.hitTest(event.clientX, event.clientY);
     const part = hit?.kind === 'component'

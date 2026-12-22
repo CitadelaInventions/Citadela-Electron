@@ -1,5 +1,6 @@
 import { getComponentDefinition } from './componentCatalog.js';
 import { UNO_ALIASES, UNO_BOARD } from './arduinoUno.js';
+import { getElectricalModel } from './electricalPartsCatalog.js';
 
 /** PCB coordinates are millimetres, with (0, 0) at the board's upper-left. */
 const MIN_SIZE = 10;
@@ -47,6 +48,10 @@ export function validateNativePcbData(input) {
 
 function footprintSize(component) {
   const model = getComponentDefinition(component.type)?.electricalModel ?? component.type;
+  const packageSize = getElectricalModel(component.catalogPartId)?.dimensionsMm;
+  if (packageSize?.length >= 2) {
+    return { width: Math.max(6, packageSize[0] + 2.6), height: Math.max(5, packageSize[1] + 2.6) };
+  }
   if (component.type === 'arduino_uno') return { width: UNO_BOARD.widthMm, height: UNO_BOARD.heightMm };
   if (component.type === 'arduino_nano') return { width: 45, height: 18 };
   if (model === 'resistor') return { width: 10, height: 3.2 };
@@ -72,8 +77,9 @@ function isBoardPart(component) {
 }
 
 function padLocals(component, width, height) {
-  const pins = getComponentDefinition(component.type)?.pins ?? [];
-  const model = getComponentDefinition(component.type)?.electricalModel ?? component.type;
+  const definition = getComponentDefinition(component.type);
+  const pins = definition?.pins ?? [];
+  const model = definition?.electricalModel ?? component.type;
   if (component.type === 'arduino_uno') {
     return pins.map((pin, index) => ({ pin, number: `${index + 1}`,
       x: round(pin.x / UNO_BOARD.width * width), y: round(pin.y / UNO_BOARD.height * height) }));
@@ -89,6 +95,12 @@ function padLocals(component, width, height) {
   if (model === 'diode' && component.type === 'diode') {
     return pins.map((pin) => ({ pin, number: pin.id === 'a' ? '2' : '1',
       x: pin.id === 'a' ? -3.81 : 3.81, y: 0 }));
+  }
+  if (definition?.hardware) {
+    const extent = Math.max(.5, ...pins.map(({ y }) => Math.abs(y)));
+    return pins.map((pin) => ({ pin,
+      number: /^p\d+$/.test(pin.id) ? pin.id.slice(1) : pin.id.toUpperCase(),
+      x: round(Math.sign(pin.x) * (width / 2 - 1.3)), y: round(-pin.y / extent * (height / 2 - 1.3)) }));
   }
   return pins.map((pin, index) => ({ pin, number: `${index + 1}`,
     x: round(clamp(pin.x / 0.65 * (width / 2 - 1.3), -width / 2, width / 2)),

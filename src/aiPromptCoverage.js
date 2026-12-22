@@ -101,8 +101,10 @@ function missingRequestedCounts(text, document) {
 export function unmodeledRequestReason(prompt) {
   const text = String(prompt ?? '');
   const hardware = requestsUno(text) ? text.replace(/\busb[ -]?(?:power(?:ed|ing)?|supply|serial)\b/gi, '') : text;
-  if (/\b(?:rf|radio|microwave|antennas?|transmitters?|transceivers?|receivers?|wi[ -]?fi|wireless|bluetooth|usb)\b/i.test(hardware)) {
-    return 'Radio, wireless, and USB hardware need parts and signal models this simulator does not have.';
+  const signals = hardware.replace(/\busb(?:[ -]+(?:type[ -]+)?[abc]|[ -]+(?:micro|mini)(?:[ -]+b)?)?[ -]+(?:connector|port|socket|receptacle|plug)s?\b/gi, '')
+    .replace(/\brf[ -]+antennas?\b/gi, '');
+  if (/\b(?:rf|radio|microwave|transmitters?|transceivers?|receivers?|wi[ -]?fi|wireless|bluetooth|usb)\b/i.test(signals)) {
+    return 'Radio, wireless, and USB hardware need additional protocol or signal models to simulate communication.';
   }
   if (/\b(?:transformers?|mains|grid[ -]?tie)\b/i.test(text)) {
     return 'This simulator does not have a transformer or mains power model.';

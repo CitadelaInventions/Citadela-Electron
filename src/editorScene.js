@@ -310,7 +310,11 @@ function modelFor(component) {
   let fuseLink = null;
   let capacitorCharge = null;
 
-  if (type === 'vsource' || type === 'isource' || type === 'acsource') {
+  const definition = definitionFor(actualType);
+  const hardwareInterior = definition.hardware ? physicalComponentModel(component, false) : null;
+  if (hardwareInterior) {
+    group.add(hardwareInterior);
+  } else if (type === 'vsource' || type === 'isource' || type === 'acsource') {
     glassCase(group, 0.88, 1.08, 0.70, 0.47, 0x8dc5e8);
     cylinder(group, 0.38, 0.85, 0, 0, 0.43,
       makeMaterial(0x214361, { metalness: 0.3, roughness: 0.25,
@@ -769,11 +773,12 @@ function modelFor(component) {
   realisticModel.visible = false;
   group.add(conceptualModel, realisticModel);
 
-  const definition = definitionFor(type);
   const uno = type === 'arduino_uno';
+  const dense = definition.hardware && definition.pins.length >= 8;
+  const pinSpan = dense ? Math.max(...definition.pins.map((pin) => Math.abs(pin.y))) : 0;
   for (const [index, pin] of definition.pins.entries()) {
     const marker = new THREE.Mesh(
-      new THREE.SphereGeometry(uno ? 0.072 : 0.135, 16, 12),
+      new THREE.SphereGeometry(uno ? 0.072 : dense ? .073 : 0.135, 16, 12),
       makeMaterial(COLORS.cyan, {
         metalness: 0.35, roughness: 0.2,
         emissive: COLORS.cyan, emissiveIntensity: 0.45,
@@ -789,6 +794,9 @@ function modelFor(component) {
       const direction = Math.sign(pin.y);
       label(group, pin.label, pin.x, pin.y + direction * (index % 2 ? .29 : .17),
         .56, .25, .13, '#245e6a', 55);
+    } else if (dense) {
+      label(group, pin.id.replace(/^p(?=\d)/, '').toUpperCase(), pin.x + Math.sign(pin.x) * .27,
+        pin.y, .70, .29, .095, '#377783', 55);
     } else if (definition.pins.length >= 3) {
       const labelX = pin.x + (Math.abs(pin.x) >= 0.6 ? Math.sign(pin.x) * 0.22 : 0);
       const labelY = pin.y + (Math.abs(pin.y) >= 0.6 ? Math.sign(pin.y) * 0.20 : 0);
@@ -800,11 +808,11 @@ function modelFor(component) {
   if (type === 'ground') {
     label(group, caption, 0.76, -0.18, 0.84, 0.95, 0.3, '#3a7380', 88);
   } else {
-    label(group, caption, 0, uno ? -2.44 : -0.91, 0.84, 1.48, 0.3, '#416b78', 88);
+    label(group, caption, 0, uno ? -2.44 : Math.min(-.91, -pinSpan - .27), 0.84, 1.48, 0.3, '#416b78', 88);
   }
 
   const selectionRing = new THREE.Mesh(
-    new THREE.TorusGeometry(uno ? 3.38 : 0.78, 0.012, 6, 56),
+    new THREE.TorusGeometry(uno ? 3.38 : Math.max(.78, pinSpan + .16), 0.012, 6, 56),
     new THREE.MeshBasicMaterial({ color: 0x168e99, transparent: true,
       opacity: 0.68, depthWrite: false }),
   );
@@ -831,6 +839,7 @@ function modelFor(component) {
   group.userData.component = component;
   group.userData.conceptualModel = conceptualModel;
   group.userData.realisticModel = realisticModel;
+  group.userData.hardwareInterior = hardwareInterior;
   function modelPickables(model) {
     const pickables = [];
     model.traverse((object) => {
@@ -1211,7 +1220,8 @@ export function createEditorScene(container) {
   function syncComponentModels() {
     bodyPickables.length = 0;
     for (const [id, group] of componentObjects) {
-      const cutaway = !realisticComponentsEnabled || group === inspectedGroup;
+      const cutaway = !realisticComponentsEnabled ||
+        (group === inspectedGroup && !getComponentDefinition(group.userData.type)?.hardware);
       group.userData.conceptualModel.visible = cutaway;
       group.userData.realisticModel.visible = !cutaway;
       bodyPickables.push(...(cutaway ?
@@ -1517,6 +1527,15 @@ export function createEditorScene(container) {
     }
     for (const [id, group] of componentObjects) {
       const readout = analysis.componentReadouts?.[id];
+      for (const model of [group.userData.hardwareInterior, group.userData.realisticModel]) {
+        if (!model) continue;
+        const { actuator, segmentMaterials, powerIndicator } = model.userData;
+        if (actuator?.mode === 'knob') actuator.object.rotation.z = (.5 - (readout?.position ?? .5)) * 1.5 * Math.PI;
+        if (actuator?.mode === 'button') actuator.object.position.z = actuator.restZ - (readout?.closed ? .11 : 0);
+        for (const { pin, material } of segmentMaterials ?? []) material.emissiveIntensity = 2.4 * (readout?.segments?.[pin] ?? 0);
+        if (powerIndicator) powerIndicator.emissiveIntensity =
+          readout?.outputHigh ? .75 : readout?.heatPumpedAtZeroDelta > .01 ? .4 : readout?.powered && readout?.touched === undefined ? .17 : 0;
+      }
       if (group.userData.relayArm) group.userData.relayArm.rotation.z = readout?.closed ? 0 : 0.64;
       if (group.userData.fuseLink) group.userData.fuseLink.visible = readout?.closed !== false;
       const power = Math.abs(Number(readout?.power) || 0);

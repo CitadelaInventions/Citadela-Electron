@@ -63,6 +63,13 @@ const directions = {
   electromagnet: 'Put a switch in series with the coil. Winding current produces a magnetic field.',
   cooling_fan: 'Apply the rated supply with the correct polarity. Raise the drive to see the motor accelerate.',
   darlington_npn: 'Use a base resistor and place the load on the collector. The model shows the larger current gain of the Darlington pair.',
+  connector: 'Wire each signal to its own contact. This example measures the voltage at one contact. Consult the part drawing for the package pinout.',
+  rf_antenna: 'Identify the RF feed and reference return. Select a catalog part and use the datasheet for operating bands and board clearance.',
+  peltier: 'Vary the DC drive and compare the estimated heat pumping. Reversing the voltage swaps the marked face between cold and hot.',
+  segment_display: 'Each segment has its own LED junction. Drive A through a resistor and use COM for the shared return on a common-cathode display.',
+  i2c_screen: 'Power the screen and connect SDA and SCL to the host bus. The example shows the screen’s supply state and its four wiring connections.',
+  touch_sensor: 'Power the sensor and touch the pad to drive OUT high. A latching part holds its state until the next touch.',
+  aux_switched: 'Follow the signal through the normal contact. Insert a plug to open the normally closed switch.',
 };
 
 function build(type, overrides) {
@@ -183,6 +190,37 @@ function build(type, overrides) {
       controls.push(toggle(sw, 'closed', { r: 'Red', g: 'Green', b: 'Blue' }[color]));
     }
     ground(target, 'k');
+  } else if (model === 'touch_sensor' || model === 'i2c_screen') {
+    const power = source(3.3, 'supply');
+    connect(power, 'p', target, 'vcc'); ground(target, 'gnd');
+    if (model === 'touch_sensor') {
+      const led = add('led', 'output-led', 'Output indicator', 4.2, 0, { onResistance: 330 });
+      connect(target, 'out', led, 'a'); ground(led, 'b');
+      controls = [toggle(target, 'touched', 'Touch pad')];
+    } else controls = [drive(power)];
+  } else if (model === 'segment_display') {
+    const power = source(5);
+    const resistor = load('segment-limit', -2.3, 0);
+    connect(power, 'p', resistor, 'a');
+    connect(resistor, 'b', target, target.params.commonAnode ? 'com' : 'a');
+    ground(target, target.params.commonAnode ? 'a' : 'com');
+    controls = [drive(power)];
+  } else if (model === 'connector' || model === 'rf_antenna') {
+    const power = source(1);
+    const meter = add('voltmeter', 'contact-meter', 'Contact voltage', 3.4, 0, {});
+    const [pin, reference] = definition.pins;
+    connect(power, 'p', target, pin.id); connect(target, pin.id, meter, 'a');
+    ground(target, reference.id); ground(meter, 'b');
+    controls = [drive(power)];
+  } else if (model === 'aux_switched') {
+    const power = source(1);
+    const resistor = load();
+    connect(power, 'p', target, 'tip'); connect(target, 'tip_nc', resistor, 'a'); ground(resistor, 'b');
+    controls = [toggle(target, 'plugged', 'Insert plug')];
+  } else if (model === 'peltier') {
+    const power = source(4);
+    connect(power, 'p', target, 'a'); ground(target, 'b');
+    controls = [drive(power, -6, 6)];
   } else if (model === 'servo' || model.startsWith('arduino_')) {
     connect(source(5, 'supply', -4.2, 1.4), 'p', target, 'vcc'); ground(target, 'gnd');
     if (model === 'servo') {

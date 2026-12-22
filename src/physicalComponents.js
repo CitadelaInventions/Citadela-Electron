@@ -3,6 +3,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { getComponentDefinition } from './componentCatalog.js';
 import { BAND_HEX, resistorBands } from './resistorBands.js';
 import { UNO_BOARD } from './arduinoUno.js';
+import { getElectricalModel } from './electricalPartsCatalog.js';
+import { attachSimulationShell } from './hardwareModels.js';
 
 const COPPER = 0xb7793b;
 const STEEL = 0xa8b0b5;
@@ -207,7 +209,7 @@ function chip(parent, component, size = 'small') {
 /** Geometric package approximations, not manufacturer-specific CAD models. */
 export function physicalPcbPackage(component) {
   const type = getComponentDefinition(component.type)?.visualModel ?? component.type;
-  if (type !== 'arduino_nano') return physicalComponentModel(component);
+  if (type !== 'arduino_nano') return physicalComponentModel(component, false);
   const group = new THREE.Group();
   const blue = 0x226685;
   box(group, 45, 18, 1.55, 0, 0, .775, blue, { roughness: .61 }, .24);
@@ -247,13 +249,87 @@ export function physicalPcbPackage(component) {
   return group;
 }
 
-export function physicalComponentModel(component) {
+function hardwarePackage(group, part, definition) {
+  const type = definition.visualModel ?? part.type;
+  const record = getElectricalModel(part.catalogPartId);
+  boardPins(group, definition.pins);
+  if (type === 'segment_display') {
+    box(group, 1.05, 1.27, .33, 0, 0, .51, CASE, {}, .04);
+    box(group, .92, 1.13, .025, 0, 0, .69, 0x22272b);
+    const color = part.params?.color || '#f56f57';
+    const segments = [['a', 0, .43, .47, .07], ['b', .27, .23, .07, .35],
+      ['c', .27, -.23, .07, .35], ['d', 0, -.43, .47, .07], ['e', -.27, -.23, .07, .35],
+      ['f', -.27, .23, .07, .35], ['g', 0, 0, .47, .07], ['dp', .38, -.43, .08, .08]];
+    group.userData.segmentMaterials = segments.map(([pin, x, y, w, h]) => {
+      const led = box(group, w, h, .023, x, y, .714, 0x63494c,
+        { emissive: color, emissiveIntensity: 0 }, .024);
+      return { pin, material: led.material };
+    });
+  } else if (type === 'i2c_screen') {
+    const size = THREE.MathUtils.clamp((part.params?.displayDiagonal ?? 1) / 1.3, .65, 1.2);
+    box(group, 1.50 * size, 1.13 * size, .12, 0, 0, .40, 0x237877);
+    box(group, 1.36 * size, .90 * size, .17, 0, .04, .54, CASE, {}, .035);
+    const panel = box(group, 1.14 * size, .72 * size, .04, 0, .04, .64, 0x101f2a, { emissive: 0x326c96, emissiveIntensity: 0 });
+    group.userData.powerIndicator = panel.material;
+  } else if (type === 'touch_sensor') {
+    box(group, 1.07, .89, .14, 0, 0, .42, 0x216c80);
+    const pad = cylinder(group, .29, .026, 0, .07, .51, COPPER, 'z',
+      { metalness: .48, emissive: 0xe7a447, emissiveIntensity: 0 });
+    torus(group, .31, .018, 0, .07, .522, STEEL, 'z');
+    group.userData.powerIndicator = pad.material;
+  } else if (type === 'peltier') {
+    box(group, 1.02, .86, .12, 0, 0, .35, 0xeeede2);
+    for (const x of [-.35, -.18, 0, .18, .35]) {
+      for (const y of [-.29, -.10, .10, .29]) {
+        box(group, .12, .13, .16, x, y, .49, 0x6a6068, {}, .012);
+      }
+    }
+    const ceramicFace = box(group, 1.02, .86, .12, 0, 0, .63, 0xf6f5e9, { emissive: 0x518dd4, emissiveIntensity: 0 });
+    group.userData.powerIndicator = ceramicFace.material;
+  } else if (type === 'rf_antenna') {
+    const flexible = record?.package === 'Flexible PCB';
+    box(group, 1.10, .61, flexible ? .055 : .19, 0, 0, .48, flexible ? 0xb28343 : 0xe2d6bc);
+    for (const x of [-.32, -.16, 0, .16, .32]) box(group, .030, .42, .02, x, 0, flexible ? .524 : .585,
+      0xb17032, { metalness: .62 }, 0);
+    for (const x of [-.24, -.08, .08, .24]) box(group, .15, .026, .02, x, x < 0 ? .19 : -.19,
+      flexible ? .524 : .585, 0xb17032, { metalness: .62 }, 0);
+  } else {
+    const typeId = part.type;
+    const height = Math.max(.60, ...definition.pins.map(({ y }) => Math.abs(y) * 1.85));
+    const round = typeId.startsWith('aux') || typeId === 'rca';
+    const atx = typeId.startsWith('atx');
+    const metal = { metalness: .75, roughness: .29 };
+    if (round) {
+      box(group, .95, height, .41, 0, .05, .49, CASE, {}, .06);
+      torus(group, .174, .058, 0, -height / 2 + .01, .53, STEEL, 'y');
+      cylinder(group, .147, .075, 0, -height / 2 + .032, .53, 0x15181b, 'y');
+    } else {
+      const width = atx ? 1.28 : 1.00;
+      const finish = atx ? 0xe6e1d1 : STEEL;
+      box(group, width, height, .095, 0, 0, .33, finish, metal);
+      box(group, width, height, .095, 0, 0, .67, finish, metal);
+      for (const side of [-1, 1]) box(group, .09, height, .32, side * (width / 2 - .045), 0, .50, finish, metal);
+      box(group, width * .81, height * .58, .25, 0, height * .19, .49, CASE, {}, .027);
+      box(group, width * .70, height * .26, .075, 0, -height * .38, .48,
+        part.type === 'usb_a_3' ? 0x2466a5 : 0x343b40);
+      const contacts = Math.min(12, Math.max(3, definition.pins.length - 1));
+      for (let index = 0; index < contacts; index += 1) {
+        const x = (index / (contacts - 1) - .5) * .63;
+        box(group, .025, height * .18, .018, x, -height * .37, .53, 0xcfa450, metal, .003);
+      }
+    }
+  }
+}
+
+export function physicalComponentModel(component, useCad = true) {
   const group = new THREE.Group();
   group.name = `${component.type} exterior`;
   const definition = getComponentDefinition(component.type);
   const type = definition?.visualModel ?? component.type;
   const pins = definition?.pins || [];
-  if (type === 'resistor') {
+  if (definition?.hardware) {
+    hardwarePackage(group, component, definition);
+  } else if (type === 'resistor') {
     axialResistor(group, component);
   } else if (type === 'potentiometer') {
     boardPins(group, pins);
@@ -261,6 +337,9 @@ export function physicalComponentModel(component) {
       { roughness: 0.62 }, 0.06);
     cylinder(group, 0.18, 0.12, 0, 0, 0.82, 0xd9d6ca, 'z',
       { metalness: 0.58, roughness: 0.32 });
+    const slot = box(group, .29, .036, .026, 0, 0, .886, 0x41494a);
+    slot.userData.liveControl = true;
+    group.userData.actuator = { object: slot, restZ: .886, mode: 'knob' };
     text(group, 'POT', 0, -0.20, 0.79, 0.52, 0.16);
   } else if (['diode', 'zener', 'schottky', 'photodiode'].includes(type)) {
     diode(group, type, type === 'photodiode' ? 0x2c3b48 : 0x2b3238);
@@ -365,8 +444,10 @@ export function physicalComponentModel(component) {
         { metalness: 0.75 }, 0.025);
       lever.rotation.y = component.params?.closed ? 0 : 0.35;
     } else {
-      cylinder(group, 0.19, 0.15, 0, 0, 0.75, 0xd65d4f, 'z',
+      const cap = cylinder(group, 0.19, 0.15, 0, 0, 0.75, 0xd65d4f, 'z',
         { roughness: 0.4 });
+      cap.userData.liveControl = true;
+      group.userData.actuator = { object: cap, restZ: .75, mode: 'button' };
     }
   } else if (type === 'fuse') {
     pairLeads(group, 0.42);
@@ -472,5 +553,6 @@ export function physicalComponentModel(component) {
     text(group, getComponentDefinition(type)?.symbol || type.toUpperCase(),
       0, 0, 0.79, wide ? 0.75 : 0.60, 0.19);
   }
+  if (useCad) attachSimulationShell(group, component);
   return group;
 }

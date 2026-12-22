@@ -57,6 +57,7 @@ const shapes = {
   sensor: (type) => [0x916135, type === 'strain_gauge' ? [arrow(-0.18, 0, -0.32, 0), arrow(0.18, 0, 0.32, 0)]
     : [line(-0.2, -0.21, -0.2, 0.26), line(0.2, -0.21, 0.2, 0.26), line(-0.2, 0, 0.2, 0)]],
   motor: () => [0x247ca4, [arc(0.42, 0.45, Math.PI * 1.65), arrow(0.42, -0.16, 0, 0.29)]],
+  port: () => [0x167b78, [-.23, 0, .23].map((y) => line(-.30, y, -.12, y))],
   board: (type) => [0x187e73, type === 'arduino_uno' ? [rectangle(-1.06, -0.45, 2.12, 0.90)]
     : [rectangle(-0.33, -0.30, 0.66, 0.60)]],
 };
@@ -98,7 +99,7 @@ export function createComponentEffect(component) {
     if (effect === 'source' && ['vsource', 'battery', 'bench_supply'].includes(component.type)) {
       group.scale.y = readout?.voltage < 0 ? -1 : 1;
     }
-    if (effect === 'wiper') group.position.x = 0.8 * ((component.params?.position ?? 0.5) - 0.5);
+    if (effect === 'wiper') group.position.x = 0.8 * ((readout?.position ?? component.params?.position ?? 0.5) - 0.5);
     if (effect === 'contact' && component.type === 'spdt_switch') {
       lines[0].position.y = readout?.toB ? -0.16 : 0.16;
       lines[0].rotation.z = readout?.toB ? -0.40 : 0.40;

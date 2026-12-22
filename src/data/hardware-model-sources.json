@@ -1,0 +1,377 @@
+{
+  "antenna": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/RF_Antenna.3dshapes/Johanson_2450AT18x100.step",
+    "library": "RF_Antenna",
+    "name": "Johanson_2450AT18x100",
+    "min": [
+      -1.600000023841858,
+      -0.800000011920929,
+      0
+    ],
+    "max": [
+      1.600000023841858,
+      0.800000011920929,
+      1.2999999523162842
+    ]
+  },
+  "audioJack": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_Audio.3dshapes/Jack_3.5mm_CUI_SJ1-3525N_Horizontal.step",
+    "library": "Connector_Audio",
+    "name": "Jack_3.5mm_CUI_SJ1-3525N_Horizontal",
+    "min": [
+      -6,
+      -6.800000190734863,
+      -3.299999952316284
+    ],
+    "max": [
+      6,
+      7.5,
+      5.5
+    ]
+  },
+  "capacitor": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Capacitor_THT.3dshapes/CP_Radial_D5.0mm_P2.50mm.step",
+    "library": "Capacitor_THT",
+    "name": "CP_Radial_D5.0mm_P2.50mm",
+    "min": [
+      -1.2458045482635498,
+      -2.499859094619751,
+      -2
+    ],
+    "max": [
+      3.75,
+      2.499859094619751,
+      5
+    ]
+  },
+  "ceramic": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Capacitor_THT.3dshapes/C_Disc_D5.0mm_W2.5mm_P2.50mm.step",
+    "library": "Capacitor_THT",
+    "name": "C_Disc_D5.0mm_W2.5mm_P2.50mm",
+    "min": [
+      -1.25,
+      -1.25,
+      -2
+    ],
+    "max": [
+      3.7461657524108887,
+      1.25,
+      5.09904146194458
+    ]
+  },
+  "diode": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Diode_THT.3dshapes/D_DO-35_SOD27_P7.62mm_Horizontal.step",
+    "library": "Diode_THT",
+    "name": "D_DO-35_SOD27_P7.62mm_Horizontal",
+    "min": [
+      -0.25,
+      -1.0071758031845093,
+      -2.5
+    ],
+    "max": [
+      7.869999885559082,
+      1.0071758031845093,
+      2.509999990463257
+    ]
+  },
+  "dip8": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_DIP.3dshapes/DIP-8_W7.62mm.step",
+    "library": "Package_DIP",
+    "name": "DIP-8_W7.62mm",
+    "min": [
+      -0.12700000405311584,
+      -8.444999694824219,
+      -3.299999952316284
+    ],
+    "max": [
+      7.747000217437744,
+      0.824999988079071,
+      3.680000066757202
+    ]
+  },
+  "inductor": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Inductor_THT.3dshapes/L_Axial_L11.0mm_D4.5mm_P15.24mm_Horizontal_Fastron_MECC.step",
+    "library": "Inductor_THT",
+    "name": "L_Axial_L11.0mm_D4.5mm_P15.24mm_Horizontal_Fastron_MECC",
+    "min": [
+      -0.3499999940395355,
+      -2.243708610534668,
+      -3
+    ],
+    "max": [
+      15.59000015258789,
+      2.243708610534668,
+      4.599999904632568
+    ]
+  },
+  "lcd": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Display.3dshapes/LCD-016N002L.step",
+    "library": "Display",
+    "name": "LCD-016N002L",
+    "min": [
+      -78,
+      -41.5,
+      0
+    ],
+    "max": [
+      44,
+      2.5,
+      15.199999809265137
+    ]
+  },
+  "led": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/LED_THT.3dshapes/LED_D5.0mm_Clear.step",
+    "library": "LED_THT",
+    "name": "LED_D5.0mm_Clear",
+    "min": [
+      -1.2300000190734863,
+      -2.899967670440674,
+      -2.5
+    ],
+    "max": [
+      4.16193962097168,
+      2.899967670440674,
+      11.600000381469727
+    ]
+  },
+  "pushbutton": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Button_Switch_THT.3dshapes/SW_PUSH_6mm.step",
+    "library": "Button_Switch_THT",
+    "name": "SW_PUSH_6mm",
+    "min": [
+      -0.4372311234474182,
+      -5.25,
+      -3.5
+    ],
+    "max": [
+      6.737231254577637,
+      0.75,
+      4.300000190734863
+    ]
+  },
+  "relay": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Relay_THT.3dshapes/Relay_SPDT_Omron_G5V-1.step",
+    "library": "Relay_THT",
+    "name": "Relay_SPDT_Omron_G5V-1",
+    "min": [
+      -1.1100000143051147,
+      -11.229999542236328,
+      -3.4000000953674316
+    ],
+    "max": [
+      6.190000057220459,
+      1.0700000524520874,
+      10
+    ]
+  },
+  "resistor": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal.step",
+    "library": "Resistor_THT",
+    "name": "R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",
+    "min": [
+      -0.30000001192092896,
+      -1.25,
+      -3
+    ],
+    "max": [
+      7.920000076293945,
+      1.25,
+      2.496504783630371
+    ]
+  },
+  "rgb": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/LED_THT.3dshapes/LED_D5.0mm-4_RGB.step",
+    "library": "LED_THT",
+    "name": "LED_D5.0mm-4_RGB",
+    "min": [
+      -0.5950000286102295,
+      -2.899967670440674,
+      -2.5
+    ],
+    "max": [
+      4.796939373016357,
+      2.899967670440674,
+      11.600000381469727
+    ]
+  },
+  "serial": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_Dsub.3dshapes/DSUB-9_Pins_Horizontal_P2.77x2.84mm_EdgePinOffset9.40mm.step",
+    "library": "Connector_Dsub",
+    "name": "DSUB-9_Pins_Horizontal_P2.77x2.84mm_EdgePinOffset9.40mm",
+    "min": [
+      -9.859999656677246,
+      -18.34000015258789,
+      -3.9000000953674316
+    ],
+    "max": [
+      20.940000534057617,
+      0.31910520792007446,
+      12.5
+    ]
+  },
+  "slide": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Button_Switch_THT.3dshapes/SW_E-Switch_EG1224_SPDT_Angled.step",
+    "library": "Button_Switch_THT",
+    "name": "SW_E-Switch_EG1224_SPDT_Angled",
+    "min": [
+      -2.9000000953674316,
+      -13.5,
+      -3.5
+    ],
+    "max": [
+      10.899999618530273,
+      2,
+      8.5
+    ]
+  },
+  "to220": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_TO_SOT_THT.3dshapes/TO-220-3_Vertical.step",
+    "library": "Package_TO_SOT_THT",
+    "name": "TO-220-3_Vertical",
+    "min": [
+      -2.5850000381469727,
+      -1.2949999570846558,
+      -9.75
+    ],
+    "max": [
+      7.664999961853027,
+      3.1600000858306885,
+      18.774999618530273
+    ]
+  },
+  "to92": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_TO_SOT_THT.3dshapes/TO-92_Inline.step",
+    "library": "Package_TO_SOT_THT",
+    "name": "TO-92_Inline",
+    "min": [
+      -1.1448543071746826,
+      -1.3300000429153442,
+      -2.5
+    ],
+    "max": [
+      3.68485426902771,
+      2.4083411693573,
+      7.300000190734863
+    ]
+  },
+  "trimPot": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Potentiometer_THT.3dshapes/Potentiometer_Bourns_3296W_Vertical.step",
+    "library": "Potentiometer_THT",
+    "name": "Potentiometer_Bourns_3296W_Vertical",
+    "min": [
+      -7.304999828338623,
+      -2.4200000762939453,
+      -6.019999980926514
+    ],
+    "max": [
+      2.2249999046325684,
+      2.4100000858306885,
+      11.050000190734863
+    ]
+  },
+  "usbA": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_USB.3dshapes/USB_A_Molex_67643_Horizontal.step",
+    "library": "Connector_USB",
+    "name": "USB_A_Molex_67643_Horizontal",
+    "min": [
+      -4.550807476043701,
+      -12.989999771118164,
+      -3.7964181900024414
+    ],
+    "max": [
+      11.550806999206543,
+      2.2699999809265137,
+      7.730000019073486
+    ]
+  },
+  "usbC": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_USB.3dshapes/USB_C_Receptacle_Amphenol_12401610E4-2A.step",
+    "library": "Connector_USB",
+    "name": "USB_C_Receptacle_Amphenol_12401610E4-2A",
+    "min": [
+      -4.599999904632568,
+      -5.230000019073486,
+      -0.8999999761581421
+    ],
+    "max": [
+      4.599999904632568,
+      5.269999980926514,
+      3.2799999713897705
+    ]
+  },
+  "usbC16": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_USB.3dshapes/USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal.step",
+    "library": "Connector_USB",
+    "name": "USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal",
+    "min": [
+      -4.46999979019165,
+      -3.674999952316284,
+      -0.949999988079071
+    ],
+    "max": [
+      4.46999979019165,
+      4.105000019073486,
+      3.309999942779541
+    ]
+  },
+  "usbC6": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_USB.3dshapes/USB_C_Receptacle_GCT_USB4135-GF-A_6P_TopMnt_Horizontal.step",
+    "library": "Connector_USB",
+    "name": "USB_C_Receptacle_GCT_USB4135-GF-A_6P_TopMnt_Horizontal",
+    "min": [
+      -5.570000171661377,
+      -3.452500104904175,
+      0
+    ],
+    "max": [
+      5.570000171661377,
+      3.447499990463257,
+      3.259999990463257
+    ]
+  },
+  "usbMicro": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_USB.3dshapes/USB_Micro-B_Molex_47346-0001.step",
+    "library": "Connector_USB",
+    "name": "USB_Micro-B_Molex_47346-0001",
+    "min": [
+      -3.9885365962982178,
+      -3.76975154876709,
+      -0.2400001883506775
+    ],
+    "max": [
+      3.988539218902588,
+      1.6477532386779785,
+      2.6965792179107666
+    ]
+  },
+  "usbMini": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_USB.3dshapes/USB_Mini-B_Lumberg_2486_01_Horizontal.step",
+    "library": "Connector_USB",
+    "name": "USB_Mini-B_Lumberg_2486_01_Horizontal",
+    "min": [
+      -4.949999809265137,
+      -5.800000190734863,
+      -1
+    ],
+    "max": [
+      4.949999809265137,
+      3.4000000953674316,
+      3.996572256088257
+    ]
+  },
+  "vga": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_Dsub.3dshapes/DSUB-15-HD_Socket_Horizontal_P2.29x1.90mm_EdgePinOffset3.03mm_Housed_MountingHolesOffset4.94mm.step",
+    "library": "Connector_Dsub",
+    "name": "DSUB-15-HD_Socket_Horizontal_P2.29x1.90mm_EdgePinOffset3.03mm_Housed_MountingHolesOffset4.94mm",
+    "min": [
+      -19.407499313354492,
+      -13.239999771118164,
+      -5.400000095367432
+    ],
+    "max": [
+      11.392499923706055,
+      1.7599999904632568,
+      12.5
+    ]
+  }
+}

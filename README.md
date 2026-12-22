@@ -2,7 +2,7 @@
 
 **English** · [Български](README.bg.md)
 
-Citadela Electron is a macOS and Windows circuit editor and simulator with a linked 2D schematic, PCB placement workspace, and orbitable 3D physics preview. It uses the Citadela clover logo and teal and white palette. It starts with a voltage source, resistor, and ground reference. The 72-part built-in library includes passives, diodes, transistors, logic gates, Arduino style boards, sensors, motors, sources, controls, loads, and instruments. You can also save your own named part variants.
+Citadela Electron is a macOS and Windows circuit editor and simulator with a linked 2D schematic, PCB placement workspace, and orbitable 3D physics preview. It uses the Citadela clover logo and teal and white palette. It starts with a voltage source, resistor, and ground reference. The built-in library includes passives, diodes, transistors, logic gates, Arduino style boards, sensors, motors, connectors, displays, controls, loads, and instruments. You can also save your own named part variants.
 
 ## Run
 
@@ -84,6 +84,10 @@ The picker comes with the 107 parts in `mosfets_populares.xlsx`. A chosen part s
 The side picker searches 1,100 parts from the component catalog workbook. Pick a model or use **Use generic part**. The chosen part retains its catalog identity in the saved circuit. Open **Part specifications** in Properties for ratings, operating notes, and the source. Standard and fast silicon rectifiers share the **Rectifier diode** picker.
 
 The simulator seeds supported parameters from the catalog, including forward drop and breakdown, relay coil and contact resistance, servo supply and current where published, and inductance and DC resistance. Contact arrangements, recovery time, saturation, and other listed ratings describe the physical part. Refresh the bundled catalog with `python tools/import_electrical_parts.py PATH_TO_WORKBOOK` and rebuild.
+
+The connector pickers include USB Type A, B and C, Micro and Mini USB, VGA, RS-232, RCA, HDMI, ATX and AUX. The hardware catalog also includes RF antennas, Peltier modules, LED displays with seven segments and a decimal point, I²C screens and capacitive touch modules. Open **Part specifications** to see a model’s ratings and manufacturer documentation. The simulator drives individual LED segments and touch outputs, estimates Peltier heat pumping and shows I²C screen power state. Connector protocol performance, antenna radiation and I²C display graphics are reference features.
+
+Select an interactive component in **3D view** to turn its potentiometer, adjust illumination or temperature, flip a switch, hold a pushbutton or touch a capacitive pad. Keyboard focus on a momentary control supports holding Space or Enter. **Component shells** uses bundled KiCad CAD meshes for supported packages. License and model credits ship with the assets. [KiCad 3D library license](https://www.kicad.org/libraries/license/).
 
 ### Connect named terminals
 
@@ -210,7 +214,7 @@ Set **Copper area** under **Advanced wire settings** to match the conductor's cr
 
 ## Component library
 
-The 72 built-in entries cover:
+The built-in library covers:
 
 - DC and AC voltage sources, current source, logic input, clock, and ground
 - Resistor, capacitor, inductor, and potentiometer
@@ -254,7 +258,7 @@ The LED and RGB LED emit visible 3D light only when their solved forward current
 
 Enable **Magnetic field** under display controls to see current-driven arrows over the 3D board. Teal `⊙` points out of the board; amber `⊗` points into it. Every current-carrying conductor creates a field, and coils concentrate it. A charging capacitor contributes an equivalent displacement-current field estimate; no carriers cross its dielectric. The overlay sums finite conductor-segment contributions using the Biot–Savart law and the [2022 CODATA vacuum permeability](https://physics.nist.gov/cuu/pdf/JPCRD2022CODATA.pdf). It assumes **1 scene unit = 1 cm** and samples above simplified wire, coil, and plate geometry; **Peak field estimate** is the largest sampled magnitude, not a measured device specification. Field work is capped at 384 source segments; the count shows `+` when more are omitted. The field does not feed magnetic coupling, material permeability, hysteresis, or eddy currents back into the circuit solver. Accurate field strength for a real device needs its dimensions, winding turns, materials, and measured current distribution. At branched ideal-wire junctions, the solver's displayed wire current path is one representative allocation, so local magnetic arrows there are qualitative.
 
-Capacitor paths end on separate metal plates; no conduction electron crosses the dielectric. Inside a battery or source, the view stops at the metal terminals rather than drawing electrons through an electrolyte or an unspecified power stage. The inductor and motor views follow their windings while visible field rings respond to current. All 72 built-in entries have 3D representations; semitransparent cases reveal applicable device interiors, including board traces and an Arduino style central chip. Electrons are not consumed in a resistor; energy is transferred to heat. The density view represents the whole wire conductor, grouped markers show current direction and illustrative interior transport, and the microscope's static cube draws individual points only in its explicitly sized sample.
+Capacitor paths end on separate metal plates; no conduction electron crosses the dielectric. Inside a battery or source, the view stops at the metal terminals rather than drawing electrons through an electrolyte or an unspecified power stage. The inductor and motor views follow their windings while visible field rings respond to current. The built-in components have 3D representations; semitransparent cases reveal applicable device interiors, including board traces and an Arduino style central chip. Electrons are not consumed in a resistor; energy is transferred to heat. The density view represents the whole wire conductor, grouped markers show current direction and illustrative interior transport, and the microscope's static cube draws individual points only in its explicitly sized sample.
 
 ### Temperature layer
 

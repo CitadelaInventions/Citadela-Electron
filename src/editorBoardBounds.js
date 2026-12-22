@@ -1,4 +1,5 @@
 import { UNO_BOARD } from './arduinoUno.js';
+import { getComponentDefinition } from './componentCatalog.js';
 
 /** Board geometry shared by the schematic and 3D editors. */
 export const WORKSPACE_GRID_STEP = 1;
@@ -26,6 +27,14 @@ export function minimumBoardSizeForDocument(document) {
       const vertical = Math.abs((component.rotation || 0) % 180) === 90;
       clearanceX = (vertical ? UNO_BOARD.height : UNO_BOARD.width) / 2 + .75;
       clearanceY = (vertical ? UNO_BOARD.width : UNO_BOARD.height) / 2 + .75;
+    } else {
+      const definition = getComponentDefinition(component.type);
+      if (definition?.hardware) {
+        const vertical = Math.abs((component.rotation || 0) % 180) === 90;
+        const depth = Math.max(COMPONENT_CLEARANCE, ...definition.pins.map(({ y }) => Math.abs(y) + .75));
+        if (vertical) clearanceX = depth;
+        else clearanceY = depth;
+      }
     }
     halfWidth = Math.max(halfWidth, Math.abs(component.x) + clearanceX);
     halfHeight = Math.max(halfHeight, Math.abs(component.y) + clearanceY);

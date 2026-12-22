@@ -314,6 +314,17 @@ function symbol(group, component, definition) {
       line(group, -0.22, -0.22, 0.22, 0.22, accent);
       line(group, -0.22, 0.22, 0.22, -0.22, accent);
     } else text(group, type === 'buzzer' ? 'BZ' : type === 'voltmeter' ? 'V' : 'A');
+  } else if (definition.hardware) {
+    const height = Math.max(.80, ...definition.pins.map((pin) => Math.abs(pin.y) * 2 + .26));
+    node(group, 'rect', { x: -.42, y: -height / 2, width: .84, height, rx: .08, class: 'schematic-symbol-fill' });
+    for (const { id, x, y } of definition.pins) {
+      line(group, x, -y, Math.sign(x) * .42, -y);
+      if (definition.pins.length >= 8) {
+        const contact = text(group, id.replace(/^p(?=\d)/, '').toUpperCase(), Math.sign(x) * .23, -y + .032, 'schematic-text');
+        contact.setAttribute('font-size', '.095');
+      }
+    }
+    if (definition.pins.length < 8) text(group, definition.symbol);
   } else {
     horizontalLeads();
     node(group, 'rect', { x: -0.44, y: -0.35, width: 0.88, height: 0.70, rx: 0.08,
@@ -454,22 +465,29 @@ export function createSchematicView(container) {
       transform: `rotate(${-(Number(component.rotation) || 0)})`,
     });
     const uno = component.type === 'arduino_uno';
+    const dense = definition.hardware && definition.pins.length >= 8;
     const bodyWidth = uno ? UNO_BOARD.width : 1.10;
-    const bodyHeight = uno ? UNO_BOARD.height : 0.96;
+    const bodyHeight = uno ? UNO_BOARD.height : dense
+      ? Math.max(...definition.pins.map((pin) => Math.abs(pin.y) * 2 + .28)) : .96;
     node(rotated, 'rect', { x: uno ? -bodyWidth / 2 - .09 : -.78,
-      y: uno ? -bodyHeight / 2 - .09 : -.77, width: uno ? bodyWidth + .18 : 1.56,
-      height: uno ? bodyHeight + .18 : 1.54,
+      y: uno || dense ? -bodyHeight / 2 - .09 : -.77, width: uno ? bodyWidth + .18 : 1.56,
+      height: uno || dense ? bodyHeight + .18 : 1.54,
       rx: 0.12, class: 'schematic-selection' });
     symbol(rotated, component, definition);
     const bodyHit = node(rotated, 'rect', { x: -bodyWidth / 2, y: -bodyHeight / 2, width: bodyWidth,
       height: bodyHeight, class: 'schematic-hit-body' });
     bodyHit.dataset.hitKind = 'component';
     bodyHit.dataset.componentId = component.id;
+    if (container.id === 'schematicViewport') {
+      bodyHit.setAttribute('tabindex', '0');
+      bodyHit.setAttribute('role', 'button');
+      bodyHit.setAttribute('aria-label', `Select ${component.name || definition.label}`);
+    }
     for (const pin of definition.pins) {
       const key = `${component.id}:${pin.id}`;
-      const marker = node(rotated, 'circle', { cx: pin.x, cy: -pin.y, r: uno ? .055 : .075,
+      const marker = node(rotated, 'circle', { cx: pin.x, cy: -pin.y, r: uno || dense ? .055 : .075,
         class: 'schematic-pin' });
-      const hit = node(rotated, 'circle', { cx: pin.x, cy: -pin.y, r: uno ? .095 : .18,
+      const hit = node(rotated, 'circle', { cx: pin.x, cy: -pin.y, r: uno || dense ? .095 : .18,
         class: 'schematic-pin-hit' });
       hit.dataset.hitKind = 'pin';
       hit.dataset.componentId = component.id;
@@ -477,7 +495,7 @@ export function createSchematicView(container) {
       hit.setAttribute('aria-label', terminalName(component.type, pin.id));
       pinElements.set(key, { marker, hit });
     }
-    const label = text(outer, componentLabel(component, definition), 0, uno ? bodyHeight / 2 + .31 : .94,
+    const label = text(outer, componentLabel(component, definition), 0, uno || dense ? bodyHeight / 2 + .31 : .94,
       'schematic-component-name');
     label.setAttribute('font-size', '.20');
     const liveVoltage = component.type === 'voltmeter'

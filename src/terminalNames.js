@@ -25,6 +25,7 @@ export function terminalName(type, id) {
   const pin = definition?.pins.find((entry) => entry.id === id);
   if (!pin) return '';
   const model = definition.electricalModel ?? type;
+  if (['connector', 'aux_switched', 'segment_display', 'peltier', 'rf_antenna'].includes(model)) return pin.label;
   const name = names[model]?.[id]
     || (['diode', 'schottky', 'zener', 'led', 'photodiode'].includes(model) && { a: 'Anode', b: 'Cathode' }[id])
     || (model === 'ground' && 'Ground')
