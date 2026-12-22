@@ -13,7 +13,7 @@ const { groupPlanSchema, groupPlanMessages,
   normalizeGroupPlan, groupingNotRepresentable } = require('./aiGroupPlan.cjs');
 const { editCircuitPlanSchema, summarizeEditContext,
   editCircuitPlanMessages, normalizeEditPlan } = require('./editCircuitPlan.cjs');
-const { normalizeAiCatalog, promptCatalog } = require('./aiCatalog.cjs');
+const { normalizeAiCatalog, promptCatalog, circuitLibraryContext } = require('./aiCatalog.cjs');
 const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase.cjs');
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 const { createCncController } = require('./cncController.cjs');
@@ -27,6 +27,7 @@ const localAiPort = Number(process.env.CITADELA_LOCAL_AI_PORT);
 const externalAiBase = `http://127.0.0.1:${Number.isInteger(localAiPort) &&
   localAiPort > 0 && localAiPort < 65536 ? localAiPort : 11434}`;
 const preferredLocalModel = 'qwen3.5:4b-q4_K_M';
+const isSchematicModel = (model) => /(?:^|\/)KiCad-Gemma4-E2B-v2(?::|$)/i.test(model);
 const localServiceUnavailable = process.platform === 'win32'
   ? 'Ollama is unavailable. Start Ollama on this PC and try again.'
   : 'No local model service is available.';
@@ -274,10 +275,14 @@ async function planCompactCircuit(prompt, requestedModel) {
 }
 
 /** Ask the model for user-specific repeated load groups, not a stored circuit. */
-async function planGroupedCircuit(prompt, feedback = '', requestedModel, report = () => {}) {
+async function planGroupedCircuit(prompt, feedback = '', requestedModel, report = () => {}, catalogInput) {
   let baseMessages;
   try {
     baseMessages = groupPlanMessages(prompt, feedback);
+    if (catalogInput) {
+      const catalog = normalizeAiCatalog(catalogInput);
+      baseMessages[0].content += '\n' + circuitLibraryContext(catalog, promptCatalog(catalog, prompt));
+    }
     const unsupported = groupingNotRepresentable(prompt);
     if (unsupported) return { available: true,
       plan: { supported: false, reason: unsupported } };
@@ -300,8 +305,8 @@ async function planGroupedCircuit(prompt, feedback = '', requestedModel, report 
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, stream: false,
           format: groupPlanSchema(), keep_alive: '5m',
-          ...(isQwenThinkingModel(model) ? { think: false } : {}),
-          options: { temperature: 0, num_ctx: 4096, num_predict: 1000 },
+          ...(isQwenThinkingModel(model) || isSchematicModel(model) ? { think: false } : {}),
+          options: { temperature: 0, num_ctx: catalogInput ? 5120 : 4096, num_predict: 1000 },
           messages,
         }),
       }, process.arch === 'x64' ? 240000 : 180000);
@@ -348,13 +353,14 @@ async function planEditCircuit(prompt, context, catalogInput, requestedModel, re
     modelCatalog = promptCatalog(catalog, prompt, {
       preferredTypes: summary.focus.map((part) => part.type),
     });
-    messages = editCircuitPlanMessages(prompt, summary, modelCatalog);
+    messages = editCircuitPlanMessages(prompt, summary, catalog);
+    messages[0].content += '\n' + circuitLibraryContext(catalog, modelCatalog);
   } catch (error) {
     return { available: false, reason: error.message };
   }
   const { base, model, reason } = await resolveLocalAiModel(requestedModel);
   if (!model) return { available: false, reason };
-  const schema = editCircuitPlanSchema(modelCatalog);
+  const schema = editCircuitPlanSchema(catalog);
   let lastError;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let raw = '';
@@ -364,7 +370,7 @@ async function planEditCircuit(prompt, context, catalogInput, requestedModel, re
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, stream: false, format: schema,
           keep_alive: '5m',
-          ...(isQwenThinkingModel(model) ? { think: false } : {}),
+          ...(isQwenThinkingModel(model) || isSchematicModel(model) ? { think: false } : {}),
           options: { temperature: 0, num_ctx: 6144, num_predict: 650 },
           messages,
         }),
@@ -576,7 +582,8 @@ async function generateWithLocalModel(prompt, catalogInput, repairInput, request
       prompt.length > MAX_AI_PROMPT_LENGTH) {
     throw new Error(`Enter a circuit request under ${MAX_AI_PROMPT_LENGTH} characters.`);
   }
-  const catalog = promptCatalog(normalizeAiCatalog(catalogInput), prompt);
+  const catalog = normalizeAiCatalog(catalogInput);
+  const focusedCatalog = promptCatalog(catalog, prompt);
   const key = circuitRequestKey(prompt, catalog);
   let prior;
   try { prior = requestedRepair(repairInput, key); }
@@ -587,13 +594,14 @@ async function generateWithLocalModel(prompt, catalogInput, repairInput, request
 
   const schema = circuitNetSchema(catalog);
   const namedParts = requiredNamedParts(prompt, catalog);
-  const modelCatalog = catalog.map(({ type, label, pins, defaults }) => ({
+  const modelCatalog = focusedCatalog.map(({ type, label, pins, defaults }) => ({
     type, label, pins, parameterKeys: Object.keys(defaults).filter((key) =>
       !['thermalResistance', 'thermalCapacity', 'ambientTemperature'].includes(key)),
   }));
   const system = [
     'You design a new editable, simulation-ready circuit for the exact request, then return one JSON object matching this schema: ' + JSON.stringify(schema),
     'Available component catalog, including exact pin IDs and parameter keys: ' + JSON.stringify(modelCatalog),
+    circuitLibraryContext(catalog, focusedCatalog),
     'Explicitly named required parts in this request: ' + JSON.stringify(namedParts) + '. Use each required type at least the stated count. Never substitute a different load for a named part.',
     'Privately turn the request into concrete checks: component counts, specified values, control relationships, signal paths, and observable behavior. Build the connections to satisfy every check. A title or summary claiming a behavior does not make the circuit perform it.',
     'Design from the user request itself. Do not select a stock circuit based on a keyword or replace a more specific request with a generic LED, motor, filter, or amplifier circuit. Add useful support parts only when they help realize the stated function.',
@@ -667,8 +675,8 @@ async function generateWithLocalModel(prompt, catalogInput, repairInput, request
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model, stream: false, format: schema, keep_alive: '5m',
-            ...(isQwenThinkingModel(model) ? { think: false } : {}),
-            options: { temperature: 0, num_ctx: 6144, num_predict: 4000 },
+            ...(isQwenThinkingModel(model) || isSchematicModel(model) ? { think: false } : {}),
+            options: { temperature: 0, num_ctx: 7168, num_predict: 3800 },
             messages: history,
           }),
         }, timeout);
@@ -1009,11 +1017,11 @@ function circuitActivity(sender, requestId) {
   };
 }
 
-ipcMain.handle('ai:group-plan', (event, prompt, feedback, model, requestId) => {
+ipcMain.handle('ai:group-plan', (event, prompt, feedback, model, requestId, catalog) => {
   if (!window || event.sender !== window.webContents) {
     throw new Error('Circuit planning is available in the main window.');
   }
-  return planGroupedCircuit(prompt, feedback, model, circuitActivity(event.sender, requestId));
+  return planGroupedCircuit(prompt, feedback, model, circuitActivity(event.sender, requestId), catalog);
 });
 
 ipcMain.handle('ai:edit-plan', (event, prompt, context, catalog, model, requestId) => {

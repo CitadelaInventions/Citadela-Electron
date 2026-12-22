@@ -23,6 +23,7 @@ function requiredNamedParts(prompt, catalog) {
         ? [] : [entry.type.replace(/_/g, ' ')]),
       (entry.label || entry.type).toLowerCase().replace(/[_-]/g, ' '),
       ...(aliases[entry.type] || []),
+      ...(entry.references ?? []).map(({ name }) => name.toLowerCase().replace(/[_-]/g, ' ')),
     ];
     let requested = 0;
     for (const name of new Set(names)) {

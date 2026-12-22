@@ -307,9 +307,9 @@
               <div class="cnc-panel-tabs" role="tablist" aria-label="CNC tools">
                 <button id="cncSimulationTab" type="button" role="tab" aria-controls="cncSimulationPanel" aria-selected="true">Simulation</button>
                 <button id="cncMachineTab" type="button" role="tab" aria-controls="cncMachinePanel" aria-selected="false">Machine</button>
+                <button id="cncAiTab" type="button" role="tab" aria-controls="cncAiPanel" aria-selected="false">CNC AI</button>
                 <button id="cncSurfaceTab" type="button" role="tab" aria-controls="cncSurfacePanel" aria-selected="false">Surface probe</button>
                 <button id="cncMacroTab" type="button" role="tab" aria-controls="cncMacroPanel" aria-selected="false">Macros</button>
-                <button id="cncAiTab" type="button" role="tab" aria-controls="cncAiPanel" aria-selected="false">CNC AI</button>
               </div>
               <section class="cnc-live-job" aria-label="Run G-code on machine">
                 <h2>Run on machine</h2>
@@ -830,11 +830,23 @@
             <label for="schemePrompt">YOUR REQUEST</label>
             <textarea id="schemePrompt" name="schemePrompt" rows="5" maxlength="1000" placeholder="Describe what you want to build or change…" autocomplete="off" spellcheck="true" required></textarea>
             <p id="schemeAssistantStatus" class="scheme-assistant-status" role="status" aria-live="polite" hidden></p>
+            <section id="schemeAiSimulation" class="scheme-simulation" aria-label="Draft simulation" hidden>
+              <header><strong>Draft simulation</strong><button id="schemeAiPlayback" class="pcb-tool" type="button" aria-pressed="true">Pause</button></header>
+              <div id="schemeAiPreview"></div>
+              <p id="schemeAiCaption" class="cnc-status"></p>
+              <output id="schemeAiTelemetry" aria-label="Draft simulation readings"></output>
+            </section>
+            <section id="schemeAiReview" class="scheme-review" aria-label="Review schematic edit" hidden>
+              <h3>Review schematic edit</h3>
+              <div id="schemeAiDiff" class="scheme-diff"></div>
+              <div class="scheme-review-actions">
+                <button id="schemeAiReject" class="pcb-tool" type="button">Reject edit</button>
+                <button id="schemeAiApprove" class="pcb-tool pcb-route-tool" type="button">Approve and apply</button>
+              </div>
+            </section>
             <details id="schemeAiActivity" class="ai-activity" open hidden>
               <summary>AI activity and preview</summary>
               <ol id="schemeAiLog" role="log"></ol>
-              <p id="schemeAiCaption" class="cnc-status" hidden></p>
-              <div id="schemeAiPreview" hidden></div>
             </details>
             <div class="scheme-assistant-footer"><span class="scheme-assistant-local"><span aria-hidden="true"></span> Runs locally</span><button id="generateScheme" type="submit" disabled>Build circuit <span aria-hidden="true">→</span></button></div>
           </form>

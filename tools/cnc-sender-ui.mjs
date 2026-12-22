@@ -19,7 +19,9 @@ export async function createCncAiFixture() {
       assert.equal(body.model, model);
       const requestText = body.messages.at(-1).content;
       if (body.format.properties.objective) {
-        const answer = { supported: true, reason: 'Adjust the series resistor to the requested value.', intent: 'change', objective: 'set_value',
+        const answer = /remove X1/i.test(requestText) ? { intent: 'remove', objective: 'remove_parts', components: [], targetIds: ['X1'],
+          connection: 'auto', control: { type: 'none', count: 0, logic: 'none' }, changes: [], reason: 'Remove the requested LED.' }
+          : { supported: true, reason: 'Adjust the series resistor to the requested value.', intent: 'change', objective: 'set_value',
           components: [], targetIds: ['R1'], connection: 'parallel', control: { type: 'none', count: 0, logic: 'none' },
           changes: [{ id: 'R1', parameter: 'resistance', value: '470 Ω' }] };
         response.end(JSON.stringify({ message: { content: JSON.stringify(answer) } }));
@@ -433,21 +435,35 @@ export async function checkCncSender(page, app, profile) {
 
 export async function checkSchemeAiActivity(page) {
   await page.locator('#exampleCircuit').selectOption('led');
+  await page.waitForFunction(async () => (await window.previewSync.latest())?.title === 'LED junction');
+  const savedCircuit = await page.evaluate(async () => { const { components, wires } = await window.previewSync.latest(); return JSON.stringify({ components, wires }); });
   await page.getByRole('button', { name: 'Ask AI' }).click();
   const dialog = page.getByRole('dialog', { name: 'Ask Citadela' });
-  await page.locator('#schemePrompt').fill('Change resistor R1 to 470 ohms');
-  await page.locator('#generateScheme').click();
-  await page.waitForFunction(() => !document.getElementById('schemeAssistantDialog').open ||
-    document.getElementById('schemeAssistantStatus').classList.contains('is-error'));
-  assert.equal(await dialog.isVisible(), false, await page.locator('#schemeAssistantStatus').textContent());
-  await page.getByRole('button', { name: 'Ask AI' }).click();
-  await dialog.getByText('AI activity and preview').waitFor();
+  async function draft(prompt) {
+    await page.locator('#schemePrompt').fill(prompt);
+    await page.locator('#generateScheme').click();
+    await page.waitForFunction(() => !document.getElementById('schemeAiReview').hidden ||
+      document.getElementById('schemeAssistantStatus').classList.contains('is-error'));
+    assert.equal(await dialog.locator('#schemeAiReview').isVisible(), true, await page.locator('#schemeAssistantStatus').textContent());
+  }
+  await draft('Remove X1 from this schematic');
+  assert.match(await dialog.locator('#schemeAiDiff').textContent(), /Removed · 3/);
+  await dialog.getByRole('button', { name: 'Reject edit' }).click();
+  assert.equal(await page.locator('#schematicViewport [data-component-id="X1"]').count() > 0, true);
+  assert.equal(await page.evaluate(async () => { const { components, wires } = await window.previewSync.latest(); return JSON.stringify({ components, wires }); }), savedCircuit);
+  await draft('Change resistor R1 to 470 ohms');
+  assert.match(await dialog.locator('#schemeAiDiff').textContent(), /220 → 470/);
+  assert.match(await dialog.locator('#schemeAiTelemetry').textContent(), /mA/);
   assert.match(await dialog.locator('#schemeAiLog').textContent(), /Changed .*resistance.*470/);
   assert.match(await dialog.locator('#schemeAiLog').textContent(), /local edit planner/);
   await dialog.getByRole('button', { name: /Changed .*resistance/ }).click();
   const mini = dialog.getByLabel('AI schematic preview');
   assert.ok(await mini.locator('.schematic-component.is-selected').count());
   assert.match(await dialog.locator('#schemeAiCaption').textContent(), /470/);
+  await dialog.getByRole('button', { name: 'Approve and apply' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(async () => (await window.previewSync.latest())?.components.find(({ id }) => id === 'R1')?.params.resistance === 470);
+  await page.getByRole('button', { name: 'AI activity', exact: true }).click();
   await page.locator('#schemePrompt').fill('Build a new circuit with a 5 V source, one red LED and a 330 Ω resistor');
   await page.locator('#generateScheme').click();
   await page.waitForFunction(() => !document.getElementById('schemeAssistantDialog').open ||
@@ -457,6 +473,24 @@ export async function checkSchemeAiActivity(page) {
   assert.match(await dialog.locator('#schemeAiLog').textContent(), /Model grouped the design/);
   assert.match(await dialog.locator('#schemeAiLog').textContent(), /Schematic verified/);
   await dialog.getByRole('button', { name: 'Close Ask AI' }).click();
+}
+
+export async function checkCncLayout(page) {
+  const current = page.viewportSize();
+  await page.locator('#cncTab').click();
+  for (const width of [900, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const contained = await page.locator('#cncPanel > [role="tablist"]').evaluate((group) => {
+      const bounds = group.getBoundingClientRect();
+      const tabs = [...group.children].map((tab) => tab.getBoundingClientRect());
+      return tabs.every((tab, index) => tab.width > 40 && tab.left >= bounds.left && tab.right <= bounds.right &&
+        tabs.every((other, i) => i <= index || tab.right <= other.left || other.right <= tab.left || tab.bottom <= other.top || other.bottom <= tab.top));
+    });
+    assert.equal(contained, true, `CNC tabs overlap or overflow at ${width}px`);
+    await page.getByRole('tab', { name: 'CNC AI' }).click();
+    assert.equal(await page.getByRole('tabpanel', { name: 'CNC AI' }).isVisible(), true);
+  }
+  if (current) await page.setViewportSize(current);
 }
 
 export async function checkPcbTransfer(page) {

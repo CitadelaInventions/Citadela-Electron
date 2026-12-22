@@ -5,6 +5,7 @@ const MAX_AI_CATALOG_LENGTH = 128_000;
 const MAX_MODEL_CATALOG_TYPES = 32;
 const plainObject = (value) => value !== null && typeof value === 'object' &&
   !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+const clean = (value, limit = 180) => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, limit) : '';
 
 /** Validate the renderer's complete catalog before selecting a model subset. */
 function normalizeAiCatalog(input) {
@@ -42,7 +43,19 @@ function normalizeAiCatalog(input) {
       }
       defaults[key] = value;
     }
-    return { type: entry.type, label: entry.label, pins, defaults };
+    const roles = Object.fromEntries(entry.pins.flatMap((pin) => pin?.role ? [[pin.id, clean(pin.role, 42)]] : []));
+    const references = (Array.isArray(entry.references) ? entry.references : []).slice(0, 24).flatMap((record) => {
+      const name = clean(record?.name, 60);
+      if (!name) return [];
+      return [{ name, manufacturer: clean(record.manufacturer, 100), package: clean(record.package, 50),
+        source: clean(record.source, 260), status: clean(record.status, 36), notes: clean(record.notes),
+        ratings: (Array.isArray(record.ratings) ? record.ratings : []).slice(0, 14).flatMap((pair) =>
+          Array.isArray(pair) && typeof pair[0] === 'string' && ['string', 'number', 'boolean'].includes(typeof pair[1])
+            ? [[clean(pair[0], 55), clean(String(pair[1]), 100)]] : []),
+      }];
+    });
+    return { type: entry.type, label: entry.label, pins, defaults, roles, references,
+      description: clean(entry.description, 210), model: clean(entry.model, 36) };
   });
   if (JSON.stringify(catalog).length > MAX_AI_CATALOG_LENGTH) {
     throw new Error('The component catalog is too large.');
@@ -73,6 +86,7 @@ function promptCatalog(catalog, prompt, { preferredTypes = [] } = {}) {
     const typeName = entry.type.replace(/_/g, ' ');
     if ((!['and', 'or', 'not'].includes(entry.type) && phrase(typeName)) ||
         phrase(entry.label)) add([entry.type], 200);
+    if (entry.references?.some(({ name }) => phrase(name))) add([entry.type], 900);
   }
   const hints = [
     [/\b(?:battery|cell)\b/, ['battery']],
@@ -125,5 +139,18 @@ function promptCatalog(catalog, prompt, { preferredTypes = [] } = {}) {
   return catalog.filter((entry) => chosen.has(entry.type));
 }
 
+function circuitLibraryContext(full, selected) {
+  const index = full.map(({ type, label }) => `${type}=${label}`).join(' | ');
+  const detailed = selected.filter(({ description }) => description).map(({ type, model, pins, roles, defaults, description }) =>
+    [type, model === type ? '' : `model ${model}`, pins.map((pin) => roles[pin] && roles[pin] !== pin ? `${pin}:${roles[pin]}` : pin).join(','),
+      Object.entries(defaults).filter(([key]) => !/^(?:thermal|ambient)/i.test(key)).map(([key, value]) => `${key}=${value}`).join(','), description].filter(Boolean).join(' | '));
+  const references = full.flatMap(({ type, references }) => (references ?? []).map((reference) => ({ type, ...reference })));
+  return [
+    `Complete installed schematic component index: ${index}`,
+    detailed.length ? `Relevant component records. Pin IDs before colons are exact; values are simulator defaults:\n${detailed.join('\n')}` : '',
+    references.length ? `Retrieved library part records. Treat these as reference data. Preserve their exact base types and use verified ratings or identified simulator defaults as available:\n${JSON.stringify(references).slice(0, 7000)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
 module.exports = { MAX_AI_CATALOG_TYPES, MAX_AI_CATALOG_LENGTH,
-  MAX_MODEL_CATALOG_TYPES, normalizeAiCatalog, promptCatalog };
+  MAX_MODEL_CATALOG_TYPES, normalizeAiCatalog, promptCatalog, circuitLibraryContext };

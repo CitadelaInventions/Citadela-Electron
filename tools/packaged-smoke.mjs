@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { _electron as electron } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
 import { checkCncDesigner, checkEditablePcbAndTutorials, checkExternalPcbImport } from './cnc-design-ui.mjs';
-import { checkCncSender, checkPcbTransfer, checkSchemeAiActivity, createCncAiFixture } from './cnc-sender-ui.mjs';
+import { checkCncSender, checkPcbTransfer, checkSchemeAiActivity, checkCncLayout, createCncAiFixture } from './cnc-sender-ui.mjs';
 
 const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
 if (!executable) throw new Error('Pass the packaged Electron executable path');
@@ -398,6 +398,7 @@ try {
   assert.equal(await page.locator('#pcbViewport .pcb-trace-group').count(), traceCount);
   assert.equal(await page.locator('#pcbAirwireCount').textContent(), '0');
   await checkSchemeAiActivity(page);
+  await checkCncLayout(page);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ version, packaged: true, pcb: true, cncMachine: true, mosfetPicker: true, bjtPicker: true,
     electricalPartsPicker: true,

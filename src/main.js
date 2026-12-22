@@ -21,6 +21,8 @@ import { createEditorScene, getPinWorldPosition, getWireConductorLengthSceneUnit
   getWireWorldPolyline } from './editorScene.js';
 import { createSchematicView } from './schematicView.js';
 import { createSchemeAiActivity } from './schemeAiActivity.js';
+import { aiComponentLibrary, applyAiPartReferences } from './aiComponentLibrary.js';
+import { compileGroupPlan } from './aiGroupCompiler.js';
 import { createPcbView } from './pcbView.js';
 import { createPcb3DView } from './pcb3DView.js';
 import { getPcbFootprints, getPcbNets, movePcbComponent, validateNativePcbData,
@@ -2762,14 +2764,9 @@ const schemeAssistantStatus = $('schemeAssistantStatus');
 const schemeModel = $('schemeModel');
 const schemeActivity = createSchemeAiActivity();
 const SCHEME_MODEL_STORAGE_KEY = 'citadela-local-ai-model';
-const assistantCatalog = COMPONENT_LIST.map((part) => ({
-  type: part.type,
-  label: part.label,
-  pins: part.pins.map((pin) => pin.id),
-  defaults: part.defaults,
-}));
 let schemeGeneration = 0;
 let schemeTypingTimer = null;
+let pendingSchemeEdit;
 window.localAI?.onActivity(({ requestId, message }) => {
   if (schemeAssistantDialog.open && requestId === schemeGeneration) schemeActivity.record(message);
 });
@@ -2780,6 +2777,7 @@ schemeAssistantDialog.addEventListener('close', () => {
   $('generateScheme').disabled = true;
   schemeModel.disabled = true;
   $('schemeAssistantForm').removeAttribute('aria-busy');
+  schemeActivity.setVisible(false);
 });
 function setSchemeAssistantStatus(message, isError = false) {
   schemeAssistantStatus.textContent = message;
@@ -2789,7 +2787,7 @@ function setSchemeAssistantStatus(message, isError = false) {
 function updateSchemeAssistantAction() {
   const button = $('generateScheme');
   button.textContent = isEditRequest($('schemePrompt').value, doc)
-    ? 'Apply change ' : 'Build circuit ';
+    ? 'Preview edit ' : 'Build circuit ';
   const arrow = document.createElement('span');
   arrow.setAttribute('aria-hidden', 'true');
   arrow.textContent = '→';
@@ -2813,7 +2811,7 @@ async function refreshSchemeModels() {
     schemeModel.replaceChildren(...available.models.map((name) => new Option(name, name)));
     schemeModel.value = available.models.includes(saved) ? saved : available.defaultModel;
     schemeModel.disabled = false;
-    button.disabled = false;
+    button.disabled = Boolean(pendingSchemeEdit);
   } catch (error) {
     if (!schemeAssistantDialog.open || generation !== schemeGeneration) return;
     schemeModel.replaceChildren(new Option('No models available', ''));
@@ -2822,9 +2820,10 @@ async function refreshSchemeModels() {
 }
 
 $('openSchemeAssistant').addEventListener('click', () => {
-  setSchemeAssistantStatus('');
+  setSchemeAssistantStatus(pendingSchemeEdit ? 'Review the draft before applying it to your schematic.' : '');
   updateSchemeAssistantAction();
   schemeAssistantDialog.showModal();
+  schemeActivity.setVisible(true);
   $('schemePrompt').focus();
   void refreshSchemeModels();
 });
@@ -2834,6 +2833,37 @@ $('openSchemeActivity').addEventListener('click', () => {
   $('schemeAiActivity').scrollIntoView({ block: 'nearest' });
 });
 $('closeSchemeAssistant').addEventListener('click', () => schemeAssistantDialog.close());
+$('schemeAiReject').addEventListener('click', () => {
+  if (!pendingSchemeEdit) return;
+  pendingSchemeEdit = null;
+  schemeActivity.hideReview();
+  schemeActivity.record('Edit rejected.');
+  setSchemeAssistantStatus('Edit rejected.');
+  $('generateScheme').disabled = schemeModel.disabled || !schemeModel.value;
+});
+$('schemeAiApprove').addEventListener('click', () => {
+  const review = pendingSchemeEdit;
+  if (!review) return;
+  if (JSON.stringify(doc) !== JSON.stringify(review.base)) {
+    setSchemeAssistantStatus('The open schematic changed. Reject this draft and request a new edit.', true);
+    return;
+  }
+  pendingSchemeEdit = null;
+  schemeActivity.hideReview();
+  applySchemeActivityResult(review.generated, review.result, true);
+});
+
+function applySchemeActivityResult(generated, result, editing) {
+  cancelPendingAction();
+  commit(() => { doc = generated; });
+  select(result.focusId && generated.components.some((part) => part.id === result.focusId)
+    ? { kind: 'component', componentId: result.focusId } : null);
+  switchView('schematic');
+  schematic?.resetView?.();
+  schemeActivity.record('Applied to the schematic. Reopen Ask AI to revisit the preview and activity.');
+  schemeAssistantDialog.close();
+  status(`${editing ? 'Updated' : 'Built'} ${generated.title} locally. ${result.summary}`);
+}
 schemeModel.addEventListener('change', () => {
   try { localStorage.setItem(SCHEME_MODEL_STORAGE_KEY, schemeModel.value); } catch { /* Optional preference. */ }
 });
@@ -2847,7 +2877,7 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   const prompt = $('schemePrompt').value.trim();
   const selectedModel = schemeModel.value;
-  if (!selectedModel || schemeModel.disabled) return;
+  if (!selectedModel || schemeModel.disabled || pendingSchemeEdit) return;
   if (!prompt) {
     setSchemeAssistantStatus('Describe the circuit you want to build.', true);
     $('schemePrompt').focus();
@@ -2881,6 +2911,8 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
   };
   try {
     const editing = isEditRequest(prompt, doc);
+    const library = aiComponentLibrary(prompt, customPartTemplates, editing ? doc : null);
+    schemeActivity.record(`Library index · ${library.counts.types} circuit component types and ${library.counts.variants} part records. ${library.references.length ? `Retrieved ${library.references.join(', ')}.` : 'Using matching pinouts, operating notes, and simulator defaults.'}`);
     let result;
     let base;
     if (editing) {
@@ -2891,7 +2923,7 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
       const answer = await window.localAI?.planEdit?.(prompt, {
         document: base,
         selectedId: selection?.kind === 'component' ? selection.componentId : null,
-      }, assistantCatalog, selectedModel, generationId);
+      }, library.catalog, selectedModel, generationId);
       if (generationId !== schemeGeneration) return;
       if (!answer?.available) {
         throw new Error(answer?.reason || 'The local edit model is unavailable.');
@@ -2914,9 +2946,15 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
         planCompact: (request) => window.localAI?.planCompact?.(request, selectedModel),
         planGroups: async (request, feedback) => {
           if (feedback && generationId === schemeGeneration) schemeActivity.record(`Group-plan feedback · ${feedback}`);
-          const answer = await window.localAI?.planGroups?.(request, feedback, selectedModel, generationId);
+          if (library.explicit.length) return { available: true, plan: { supported: false, reason: 'Grouping cannot represent exact manufacturer part records.' } };
+          const answer = await window.localAI?.planGroups?.(request, feedback, selectedModel, generationId, library.catalog);
           if (generationId === schemeGeneration && answer?.plan?.groups?.length) {
             schemeActivity.record(`Model grouped the design as ${answer.plan.groups.map(({ type, count }) => `${count} × ${getComponentDefinition(type)?.label ?? type}`).join(', ')}. Building the connections and checking simulation.`);
+            try {
+              const candidate = compileGroupPlan(answer.plan, request);
+              schemeActivity.record('Simulating the arranged component groups.', candidate.document, candidate.focusId);
+              await new Promise((resolve) => setTimeout(resolve, 120));
+            } catch { /* The compiler's validation feedback is handled by the pipeline. */ }
           }
           return answer;
         },
@@ -2925,34 +2963,50 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
           const answer = await window.localAI?.generate?.(request, catalog, repair, selectedModel, generationId);
           if (generationId === schemeGeneration && answer?.proposal) {
             schemeActivity.record(`Model draft · ${answer.proposal.title}. ${answer.proposal.summary} Checking ${answer.proposal.components.length} components and ${answer.proposal.wires.length} wires.`);
+            const candidate = { title: answer.proposal.title, wires: answer.proposal.wires,
+              components: answer.proposal.components.map((part, index) => {
+                const component = createComponent(part.type, (index % 5) * 4 - 8, 4 - Math.floor(index / 5) * 4, part.id);
+                return { ...component, params: { ...component.params, ...part.params } };
+              }) };
+            schemeActivity.record('Initial wired draft · checking the electrical behavior before final placement.', candidate);
+            await new Promise((resolve) => setTimeout(resolve, 120));
           }
           return answer;
         },
-        catalog: assistantCatalog,
+        catalog: library.catalog,
         isCurrent: () => generationId === schemeGeneration,
         onProgress: showModelProgress,
       });
     }
     if (!result) return;
     showModelProgress('Checking requested parts, values, and behavior…');
-    const missing = missingSchemeRequirements(prompt, result.document);
+    const appliedParts = result.removed ? [] : applyAiPartReferences(result.document, library.explicit, base);
+    if (appliedParts.length) {
+      const simulation = analyzeCircuit(result.document, 1 / 60);
+      if (!simulation.converged || simulation.warnings.length) throw new Error(`The draft did not simulate reliably with ${appliedParts.join(', ')}.`);
+      schemeActivity.record(`Applied the catalog presets for ${appliedParts.join(', ')} and checked the simulated circuit.`, result.document, result.focusId);
+    }
+    const missing = result.removed ? [] : missingSchemeRequirements(prompt, result.document);
     if (missing.length) {
       throw new Error(`The generated circuit is missing ${missing.join(', ')}. Try a more specific request.`);
     }
     const generated = validate(result.document);
     schemeActivity.record(`${editing ? 'Edit' : 'Schematic'} verified · ${generated.components.length} components and ${generated.wires.length} wires. ${result.summary}`, generated, result.focusId);
+    if (editing) {
+      if (generationId !== schemeGeneration) return;
+      if (!schemeActivity.renderReview(base, generated)) {
+        schemeActivity.hideReview();
+        setSchemeAssistantStatus('The draft contains no changes.');
+        return;
+      }
+      pendingSchemeEdit = { base, generated, result };
+      setSchemeAssistantStatus('Review the draft before applying it to your schematic.');
+      $('schemeAiReview').scrollIntoView({ block: 'nearest' });
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, 750));
     if (generationId !== schemeGeneration) return;
-    if (base && JSON.stringify(base) !== JSON.stringify(doc)) throw new Error('The active schematic changed while this edit was being prepared. Try the edit again.');
-    cancelPendingAction();
-    commit(() => { doc = generated; });
-    select(result.focusId && generated.components.some((part) => part.id === result.focusId)
-      ? { kind: 'component', componentId: result.focusId } : null);
-    switchView('schematic');
-    schematic?.resetView?.();
-    schemeActivity.record('Applied to the schematic. Reopen Ask AI to revisit the preview and activity.');
-    schemeAssistantDialog.close();
-    status(`${editing ? 'Updated' : 'Built'} ${generated.title} locally. ${result.summary}`);
+    applySchemeActivityResult(generated, result, false);
   } catch (error) {
     if (generationId === schemeGeneration) {
       schemeActivity.record(`Stopped · ${error?.message || 'Could not build this circuit.'}`);
@@ -2961,7 +3015,7 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
   } finally {
     if (progressTimer) clearInterval(progressTimer);
     if (generationId === schemeGeneration) {
-      button.disabled = false;
+      button.disabled = Boolean(pendingSchemeEdit);
       schemeModel.disabled = false;
       $('schemeAssistantForm').removeAttribute('aria-busy');
     }

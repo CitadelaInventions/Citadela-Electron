@@ -87,7 +87,9 @@ assert.throws(() => normalizeEditPlan({ ...draft, intent: 'new' },
 assert.throws(() => normalizeEditPlan({ ...draft, targetIds: ['invented'] },
   'Add an LED', context, catalog), /not on the current board/);
 assert.throws(() => normalizeEditPlan({ ...draft, intent: 'remove' },
-  'Remove an LED', context, catalog), /usable circuit edit plan/);
+  'Remove an LED', context, catalog), /Removal requires explicit targets/);
+assert.equal(normalizeEditPlan({ ...draft, intent: 'remove', objective: 'remove_parts', components: [], changes: [], targetIds: [context.document.components[0].id] },
+  'Remove this part', context, catalog).intent, 'remove');
 assert.throws(() => normalizeEditPlan({ ...draft, objective: 'other' },
   'Add an LED', context, catalog), /implemented edit objective/);
 

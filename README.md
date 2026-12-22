@@ -125,7 +125,9 @@ In **Options → Macro Editing → Block code**, build a macro with movement, sp
 
 You can also ask CNC AI to run the loaded file or a saved block macro by name. Review the exact commands and use the operation picker for a multi-operation job. The sender checks homing, the current G54 reference, and travel limits before starting each operation. Multi-operation jobs still pause for a verified tool change. **Stop motion** interrupts the active operation. The AI activity panel shows the selection, preflight checks, and controller progress.
 
-In **Ask AI**, expand **AI activity and preview** to inspect the model's proposed changes, repair attempts, and validation results. During an edit, select an activity entry with a preview to inspect the corresponding draft and highlighted component. The **AI activity** button reopens the most recent request and previews after the editor applies the result.
+In **Ask AI**, inspect the live **Draft simulation** and expand **AI activity and preview** to see plans, repairs and checks. Select a step to inspect its draft and highlighted component. For edits, review the **Added**, **Removed**, and **Changed** lists before choosing **Approve and apply** or **Reject edit**. The editor applies an approved draft as one undoable change. The **AI activity** button reopens the previous preview and any pending review.
+
+The schematic assistant gets an index of the installed component types and detailed records for relevant parts. Name a manufacturer part number or custom library part in the request to retrieve its available pin names, simulation parameters, ratings and sources. With Ollama, the optional `hf.co/CanadaDiver/KiCad-Gemma4-E2B-v2:Q8_0` model is selectable in **Ask AI** for local non-commercial use under its [model license](https://huggingface.co/CanadaDiver/KiCad-Gemma4-E2B-v2). The app uses locally installed weights.
 
 Open **Options** beside **Explore examples** to change the colors in **PCB Designer**, **Simulation Colors** or **Schematic Colors**. Each tab can reset its own colors.
 

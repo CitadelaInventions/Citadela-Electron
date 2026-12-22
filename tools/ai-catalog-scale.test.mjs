@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { COMPONENT_LIST } from '../src/componentCatalog.js';
+import { aiComponentLibrary, applyAiPartReferences } from '../src/aiComponentLibrary.js';
+import { createComponent } from '../src/componentCatalog.js';
 
 const require = createRequire(import.meta.url);
 const { MAX_AI_CATALOG_TYPES, MAX_AI_CATALOG_LENGTH,
   MAX_MODEL_CATALOG_TYPES, normalizeAiCatalog,
-  promptCatalog } = require('../electron/aiCatalog.cjs');
+  promptCatalog, circuitLibraryContext } = require('../electron/aiCatalog.cjs');
+const { requiredNamedParts } = require('../electron/circuitNetProposal.cjs');
 const { summarizeEditContext, editCircuitPlanMessages,
   editCircuitPlanSchema } = require('../electron/editCircuitPlan.cjs');
 
@@ -61,6 +64,20 @@ const tooMany = Array.from({ length: MAX_AI_CATALOG_TYPES + 1 }, (_, index) =>
   ({ ...dummy, type: `dummy_${index}` }));
 assert.throws(() => normalizeAiCatalog(tooMany), /catalog is unavailable/);
 assert.throws(() => normalizeAiCatalog([...input, input[0]]), /catalog is invalid/);
+
+const referencePrompt = 'Build a 12 V low-side switch with an IRFZ44N and a 1N5819.';
+const library = aiComponentLibrary(referencePrompt);
+assert.deepEqual(library.counts, { types: 72, variants: 1607 });
+const enriched = normalizeAiCatalog(library.catalog);
+const context = circuitLibraryContext(enriched, promptCatalog(enriched, referencePrompt));
+assert.match(context, /IRFZ44N.*Infineon/);
+assert.match(context, /phototransistor=/);
+assert.match(context, /d:Drain/);
+assert.match(context, /17\.5 mΩ/);
+assert.ok(requiredNamedParts(referencePrompt, enriched).some(({ type }) => type === 'nmos'));
+const documented = { components: library.explicit.map(({ type }) => createComponent(type)) };
+applyAiPartReferences(documented, library.explicit);
+assert.equal(documented.components.find(({ type }) => type === 'nmos').params.onResistance, .0175);
 
 console.log(JSON.stringify({ completeCatalog: catalog.length,
   promptCatalog: selected.length, editCatalog: editCatalog.length,

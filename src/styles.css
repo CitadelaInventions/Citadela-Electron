@@ -1059,6 +1059,67 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 @media (max-width: 1080px) {
   .top-action-ai { padding: 0 8px; }
 }
+
+/* Workspaces use the same controls, with extra width given to machining panels. */
+.workspace { grid-template-columns: clamp(190px, 17.5vw, 242px) minmax(0, 1fr) clamp(248px, 23vw, 320px); }
+.topbar { grid-template-columns: minmax(174px, 18%) minmax(112px, 1fr) minmax(0, auto); }
+.brand-name span, .project-kicker { display: none; }
+.project-heading { min-width: 0; padding-inline: 12px; }
+.project-heading strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-actions { flex-wrap: wrap; justify-content: flex-end; padding-block: 6px; }
+.example-picker { width: clamp(122px, 12vw, 168px); }
+.workspace:has(.stage[data-view="cnc"]) { grid-template-columns: minmax(0, 1fr) clamp(296px, 30vw, 422px); }
+.workspace:has(.stage[data-view="designer"]) { grid-template-columns: minmax(0, 1fr) clamp(276px, 27vw, 376px); }
+.view-tabs { min-width: 0; gap: 7px; }
+.view-tabs-group { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; }
+.view-tab { padding-inline: clamp(6px, .7vw, 12px); }
+.view-tab[aria-selected="true"] { box-shadow: inset 0 -2px #24868b, 0 1px 3px #2548551a; }
+.view-tabs :is(.view-inspect, .view-popout) { flex-shrink: 0; }
+.palette-header, .detail-section { padding-inline: clamp(12px, 1.2vw, 18px); }
+.palette-header .panel-kicker, .detail-section .panel-kicker { display: none; }
+.palette-header h1, .detail-section h2 { margin-top: 0; }
+.editor-toolbar { gap: 8px; }
+.toolbar-hint { min-width: 0; }
+.workspace-modal .cnc-panel-tabs { flex-wrap: wrap; }
+.workspace-modal .cnc-panel-tabs button { flex: 1 1 max-content; }
+#cncPanel > .cnc-panel-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+#cncPanel > .cnc-panel-tabs button { grid-column: span 2; min-width: 0; min-height: 34px; padding: 6px 3px; white-space: normal; }
+#cncPanel > .cnc-panel-tabs button:nth-last-child(-n+2) { grid-column: span 3; }
+#cncPanel > .cnc-panel-tabs button[aria-selected="true"] { box-shadow: 0 1px 3px #2548551c; }
+.cnc-live-job { border-color: #bedcd7; background: #f3fbf9; }
+#cncPanel [role="tabpanel"] h2 { margin-top: 12px; }
+.scheme-assistant-dialog { width: min(665px, calc(100vw - 48px)); }
+.scheme-assistant-content form:has(#schemeAiSimulation:not([hidden])) #schemePrompt { min-height: 72px; }
+.scheme-simulation { margin-top: 12px; padding: 9px; border: 1px solid #cce4de; border-radius: 12px; background: #f6fbfa; }
+.scheme-simulation header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; color: #145d63; font-size: 13px; }
+.scheme-simulation output { display: block; color: #315660; font-size: 11px; font-variant-numeric: tabular-nums; }
+.scheme-simulation .cnc-status { margin: 6px 0 3px; }
+.scheme-review { position: sticky; bottom: 0; z-index: 1; margin-top: 10px; padding: 12px; border: 1px solid #a9d8cd; border-radius: 12px; background: #fafffe; box-shadow: 0 4px 18px #204a471c; }
+.scheme-review h3 { margin: 0 0 8px; color: #145d63; font-size: 14px; }
+.scheme-diff { max-height: 147px; overflow-y: auto; display: grid; gap: 5px; }
+.scheme-diff details { border-radius: 7px; padding: 5px 8px; border: 1px solid #d5e8e4; color: #244e52; font-size: 12px; }
+.scheme-diff summary { cursor: pointer; font-weight: 700; }
+.scheme-diff .scheme-diff-added { background: #edfbf3; }
+.scheme-diff .scheme-diff-removed { background: #fff3f1; }
+.scheme-diff .scheme-diff-changed { background: #fff8e9; }
+.scheme-diff ul { display: grid; gap: 4px; padding-inline-start: 18px; margin: 5px 0 0; }
+.scheme-diff li button { border: 0; background: none; padding: 1px 2px; color: #185d67; font: inherit; text-decoration: underline; text-align: left; }
+.scheme-diff li button[aria-current] { color: #12363a; font-weight: 750; }
+.scheme-review-actions { display: flex; justify-content: flex-end; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
+#schemeAiReview[hidden], #schemeAiSimulation[hidden] { display: none; }
+@media (max-width: 1140px) {
+  .view-tabs-caption { display: none; }
+  .view-tabs :is(.view-inspect, .view-popout) { padding-inline: 8px; }
+  .workspace:has(.stage[data-view="cnc"]) { grid-template-columns: minmax(0, 1fr) minmax(286px, 35%); }
+}
+@media (max-width: 900px) {
+  .topbar { grid-template-columns: minmax(170px, auto) minmax(0, 1fr); }
+  .file-actions { grid-column: 1 / -1; justify-content: flex-start; border-top: 1px solid var(--line); }
+  .workspace { grid-template-columns: minmax(155px, 21%) minmax(0, 1fr) minmax(220px, 27%); }
+  .view-tabs { flex-wrap: wrap; }
+  .view-tabs-group { flex-basis: 100%; }
+  .scheme-review { position: static; }
+}
 @media (max-width: 560px) {
   .scheme-assistant-dialog { width: calc(100vw - 40px); }
   .scheme-assistant-content { padding: 10px 20px 22px; }

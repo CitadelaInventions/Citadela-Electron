@@ -466,10 +466,20 @@ function changeValues(document, plan, onStep) {
 export function applyCircuitEdit(document, plan, prompt = '', onStep = () => {}) {
   if (!validDocument(document)) throw new Error('The current circuit has invalid parts or wires.');
   if (!plan || typeof plan !== 'object' ||
-      !['add', 'measure', 'control', 'change'].includes(plan.intent)) {
+      !['add', 'measure', 'control', 'change', 'remove'].includes(plan.intent)) {
     throw new Error('This edit is not supported on the current circuit yet.');
   }
   const working = structuredClone(document);
+  if (plan.intent === 'remove' && plan.objective === 'remove_parts') {
+    const ids = new Set(plan.targetIds);
+    const removed = working.components.filter(({ id }) => ids.has(id));
+    if (!ids.size || removed.length !== ids.size || !/\b(?:remove|delete|take out)\b/i.test(prompt)) throw new Error('Choose the exact components to remove.');
+    working.components = working.components.filter(({ id }) => !ids.has(id));
+    working.wires = working.wires.filter(({ from, to }) => !ids.has(from.componentId) && !ids.has(to.componentId));
+    onStep(`Removed ${removed.map(({ name, id }) => name || id).join(', ')} and their attached wires from the draft.`, working);
+    if (!electricallyValid(working)) throw new Error('The remaining circuit could not be simulated after the proposed removal.');
+    return { document: working, removed: true, summary: `Removed ${removed.length} component${removed.length === 1 ? '' : 's'} and ${document.wires.length - working.wires.length} attached wires.` };
+  }
   const parts = requestedParts(plan);
   if (!parts) throw new Error('This edit requests too many or unsupported components.');
   let objective = plan.objective || 'power_addition';
