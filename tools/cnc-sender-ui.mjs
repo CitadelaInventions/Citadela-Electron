@@ -8,6 +8,7 @@ import { planCncSequence } from '../src/cncSequence.js';
 
 export async function createCncAiFixture() {
   const model = 'qwen3.5:4b-q4_K_M';
+  let sketchAttempts = 0;
   const server = createServer(async (request, response) => {
     response.setHeader('content-type', 'application/json');
     if (request.url === '/api/tags') { response.end(JSON.stringify({ models: [{ name: model, size: 2_500_000_000 }] })); return; }
@@ -18,6 +19,37 @@ export async function createCncAiFixture() {
       const body = JSON.parse(raw);
       assert.equal(body.model, model);
       const requestText = body.messages.at(-1).content;
+      const respond = (answer) => response.end(JSON.stringify({ message: { content: JSON.stringify(answer) } }));
+      if (body.format.properties.architecture) {
+        respond({ architecture: 'Use an Uno GPIO drive with a series current limiting resistor.', blocks: ['5 V supply and common ground', 'D9 controlled LED branch'],
+          componentTypes: ['vsource', 'ground', 'arduino_uno', 'resistor', 'led', 'pushbutton'], checks: ['Check that the LED current switches when the firmware changes D9.'] });
+        return;
+      }
+      if (body.format.properties.source?.type === 'string') {
+        assert.match(body.messages[0].content, /U1\.d9/);
+        const checks = body.format.properties.checks.items.anyOf.map(({ properties }) => properties);
+        const ledVoltage = checks.find(({ part, metric }) => part.enum.length === 1 &&
+          part.enum[0] === 'D1' && metric.enum.includes('voltage'));
+        assert.deepEqual(ledVoltage?.pin.enum, ['a', 'b']);
+        assert.deepEqual(ledVoltage.inputs.items.anyOf[0].properties.setting.enum, ['pressed']);
+        const pin = ++sketchAttempts % 2 === 1 ? 8 : 9;
+        respond({ source: `void setup() { pinMode(${pin}, OUTPUT); pinMode(4, INPUT_PULLUP); }\nvoid loop() { if (digitalRead(4) == LOW) { digitalWrite(${pin}, HIGH); delay(150); } digitalWrite(${pin}, LOW); delay(150); }`,
+          checks: [{ label: 'LED current changes', part: 'D1', metric: 'currentSwing', pin: '', minimum: .002, maximum: .03, durationMs: 530,
+            inputs: [{ part: 'S1', setting: 'pressed', value: 1 }] }] });
+        return;
+      }
+      if (body.format.properties.components && !body.format.properties.objective) {
+        assert.match(body.messages[0].content, /Design brief for this request/);
+        respond({ supported: true, reason: '', title: 'Programmed Uno LED', summary: 'The Uno drives an LED through a resistor.', components: [
+          { id: 'V1', type: 'vsource', params: { voltage: 5 }, nets: { p: 'V5', n: 'GND' } },
+          { id: 'GND1', type: 'ground', params: {}, nets: { g: 'GND' } },
+          { id: 'U1', type: 'arduino_uno', params: {}, nets: { vcc: 'V5', gnd: 'GND', d9: 'DRIVE', d4: 'BUTTON' } },
+          { id: 'R1', type: 'resistor', params: { resistance: 220 }, nets: { a: 'DRIVE', b: 'LED_IN' } },
+          { id: 'D1', type: 'led', params: {}, nets: { a: 'LED_IN', b: 'GND' } },
+          { id: 'S1', type: 'pushbutton', params: {}, nets: { a: 'BUTTON', b: 'GND' } },
+        ] });
+        return;
+      }
       if (body.format.properties.objective) {
         const answer = /remove X1/i.test(requestText) ? { intent: 'remove', objective: 'remove_parts', components: [], targetIds: ['X1'],
           connection: 'auto', control: { type: 'none', count: 0, logic: 'none' }, changes: [], reason: 'Remove the requested LED.' }
@@ -491,6 +523,34 @@ export async function checkCncLayout(page) {
     assert.equal(await page.getByRole('tabpanel', { name: 'CNC AI' }).isVisible(), true);
   }
   if (current) await page.setViewportSize(current);
+}
+
+export async function checkAiArduino(page) {
+  await page.getByRole('button', { name: 'Ask AI' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ask Citadela' });
+  await page.locator('#schemePrompt').fill('Build a new circuit with an Arduino Uno that blinks an LED on D9 through a 220 Ω resistor every 150 ms while a pushbutton on D4 is held. Keep the LED off when released. Generate the sketch.');
+  await page.locator('#generateScheme').click();
+  await dialog.getByLabel('AI schematic preview').waitFor({ timeout: 35000 });
+  const adjacent = await dialog.locator('#schemeAiWorkspace').evaluate((node) => {
+    const [preview, notes] = [...node.children].map((element) => element.getBoundingClientRect());
+    return preview.right < notes.left && Math.abs(preview.top - notes.top) <= 1;
+  });
+  assert.equal(adjacent, true);
+  try {
+    await page.waitForFunction(() => !document.getElementById('schemeAssistantDialog').open ||
+      document.getElementById('schemeAssistantStatus').classList.contains('is-error'), null, { timeout: 90000 });
+  } catch (error) {
+    const recent = (await dialog.locator('#schemeAiLog li').allTextContents()).slice(-12);
+    throw new Error(`The Arduino draft did not finish.\n${recent.join('\n')}`, { cause: error });
+  }
+  assert.equal(await dialog.isVisible(), false, await page.locator('#schemeAssistantStatus').textContent());
+  await page.waitForFunction(async () => (await window.previewSync.latest()).components.some((part) =>
+    part.id === 'U1' && /^:/.test(part.firmware?.hex || '') && part.firmware?.source.includes('pinMode(9, OUTPUT)')));
+  await page.getByRole('button', { name: 'AI activity', exact: true }).click();
+  assert.match(await dialog.locator('#schemeAiLog').textContent(), /ran but drove no wired output/i);
+  assert.match(await dialog.locator('#schemeAiLog').textContent(), /Passed D1 off with the button released/);
+  assert.match(await dialog.locator('#schemeAiLog').textContent(), /Passed LED current changes/);
+  await dialog.getByRole('button', { name: 'Close Ask AI' }).click();
 }
 
 export async function checkPcbTransfer(page) {

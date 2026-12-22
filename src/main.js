@@ -22,6 +22,7 @@ import { createEditorScene, getPinWorldPosition, getWireConductorLengthSceneUnit
 import { createSchematicView } from './schematicView.js';
 import { createSchemeAiActivity } from './schemeAiActivity.js';
 import { aiComponentLibrary, applyAiPartReferences } from './aiComponentLibrary.js';
+import { needsCircuitDesign, prepareUnoFirmware, requestsUno, runCircuitChecks } from './aiCircuitChecks.js';
 import { compileGroupPlan } from './aiGroupCompiler.js';
 import { createPcbView } from './pcbView.js';
 import { createPcb3DView } from './pcb3DView.js';
@@ -2910,12 +2911,30 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
     setSchemeAssistantStatus(`${progressPhase} · ${Math.floor((Date.now() - progressStarted) / 1000)} s`);
   };
   try {
-    const editing = isEditRequest(prompt, doc);
+    const isCurrent = () => generationId === schemeGeneration;
+    const codeEdit = /^\s*(?:please\s+)?(?:program|write|rewrite|modify|update|change|edit)\b/i.test(prompt) &&
+      /\b(?:arduino|uno|sketch|firmware)\b/i.test(prompt) && /\b(?:write|program|code|sketch|firmware)\b/i.test(prompt) &&
+      doc.components.some(({ type }) => type === 'arduino_uno') && !/\b(?:add|insert|replace)\b/i.test(prompt);
+    const editing = codeEdit || isEditRequest(prompt, doc);
     const library = aiComponentLibrary(prompt, customPartTemplates, editing ? doc : null);
     schemeActivity.record(`Library index · ${library.counts.types} circuit component types and ${library.counts.variants} part records. ${library.references.length ? `Retrieved ${library.references.join(', ')}.` : 'Using matching pinouts, operating notes, and simulator defaults.'}`);
+    const firmwareOptions = { isCurrent, report: (message) => { if (isCurrent()) schemeActivity.record(message); },
+      writeSketch: (context) => window.localAI?.firmware?.(prompt, context, selectedModel, generationId),
+      compile: window.arduino?.compile ? (source) => window.arduino.compile(source) : null };
     let result;
     let base;
-    if (editing) {
+    if (codeEdit) {
+      base = copy(doc);
+      const document = copy(doc);
+      const boards = document.components.filter(({ type }) => type === 'arduino_uno');
+      const selected = boards.find(({ id }) => selection?.componentId === id);
+      const targets = selected || boards.length === 1 ? [selected ?? boards[0]] : boards;
+      showModelProgress('Updating the Arduino sketch…');
+      schemeActivity.record('Checking the existing Uno wiring before writing firmware.', document, targets[0].id);
+      const ready = await prepareUnoFirmware(document, prompt, { ...firmwareOptions, only: new Set(targets.map(({ id }) => id)) });
+      if (!ready || !isCurrent()) return;
+      result = { document, focusId: targets[0].id, firmwareChecked: true, summary: 'Updated and tested the Arduino firmware.' };
+    } else if (editing) {
       base = copy(doc);
       schemeActivity.record(`Current circuit · ${base.components.length} components and ${base.wires.length} connections.`, base,
         selection?.kind === 'component' ? selection.componentId : null);
@@ -2942,11 +2961,27 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
         throw new Error('I could not connect that change safely to the current circuit. Name the part it should follow or measure.');
       }
     } else {
-      result = await buildPromptScheme(prompt, {
+      const complex = needsCircuitDesign(prompt);
+      let design;
+      async function planCircuit(feedback) {
+        if (!complex || !isCurrent()) return;
+        showModelProgress(feedback ? 'Planning a different circuit topology…' : 'Finding a circuit topology and suitable parts…');
+        const answer = await window.localAI?.design?.(prompt, library.catalog, feedback, selectedModel, generationId);
+        if (!isCurrent()) return;
+        if (!answer?.available) { if (answer?.reason) schemeActivity.record(answer.reason); return; }
+        design = answer.design;
+        schemeActivity.record(design.architecture);
+        for (const stage of design.blocks) schemeActivity.record(stage);
+        schemeActivity.record(`Retrieved detailed records for ${design.componentTypes.join(', ')}.`);
+        for (const check of design.checks) schemeActivity.record(`Verification target · ${check}`);
+      }
+      await planCircuit();
+      if (!isCurrent()) return;
+      const build = (alternative = false) => buildPromptScheme(prompt, {
         planCompact: (request) => window.localAI?.planCompact?.(request, selectedModel),
         planGroups: async (request, feedback) => {
           if (feedback && generationId === schemeGeneration) schemeActivity.record(`Group-plan feedback · ${feedback}`);
-          if (library.explicit.length) return { available: true, plan: { supported: false, reason: 'Grouping cannot represent exact manufacturer part records.' } };
+          if (library.explicit.length || requestsUno(request) || alternative) return { available: true, plan: { supported: false, reason: 'The full netlist is needed for this design.' } };
           const answer = await window.localAI?.planGroups?.(request, feedback, selectedModel, generationId, library.catalog);
           if (generationId === schemeGeneration && answer?.plan?.groups?.length) {
             schemeActivity.record(`Model grouped the design as ${answer.plan.groups.map(({ type, count }) => `${count} × ${getComponentDefinition(type)?.label ?? type}`).join(', ')}. Building the connections and checking simulation.`);
@@ -2960,7 +2995,7 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
         },
         generate: async (request, catalog, repair) => {
           if (repair && generationId === schemeGeneration) schemeActivity.record(`Draft repair · ${repair.error}`);
-          const answer = await window.localAI?.generate?.(request, catalog, repair, selectedModel, generationId);
+          const answer = await window.localAI?.generate?.(request, catalog, repair, selectedModel, generationId, design);
           if (generationId === schemeGeneration && answer?.proposal) {
             schemeActivity.record(`Model draft · ${answer.proposal.title}. ${answer.proposal.summary} Checking ${answer.proposal.components.length} components and ${answer.proposal.wires.length} wires.`);
             const candidate = { title: answer.proposal.title, wires: answer.proposal.wires,
@@ -2973,20 +3008,53 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
           }
           return answer;
         },
+        verifyDraft: async (draft, answer) => {
+          const { document } = draft;
+          const refs = applyAiPartReferences(document, library.explicit);
+          if (refs.length) schemeActivity.record(`Applied catalog part models · ${refs.join(', ')}.`, document);
+          const uno = document.components.find(({ type }) => type === 'arduino_uno');
+          if (requestsUno(prompt) && !uno) throw new Error('Wire an Arduino Uno and its requested inputs and outputs so its firmware can be tested.');
+          if (uno) {
+            showModelProgress('Writing, compiling, and testing Uno firmware…');
+            schemeActivity.record('Wiring draft · about to bind firmware to the Uno pins.', document, uno.id);
+            if (!await prepareUnoFirmware(document, prompt, firmwareOptions)) return null;
+            draft.firmwareChecked = true;
+            draft.focusId = uno.id;
+            schemeActivity.record('Compiled Arduino sketch loaded into this draft.', document, uno.id);
+          }
+          const checks = answer?.proposal?.checks ?? [];
+          if (design && answer?.proposal && !draft.firmwareChecked && !checks.some(({ metric }) => metric !== 'powered')) {
+            throw new Error('Include a measurable test of the requested output in the draft, with the input state, output ID and expected reading.');
+          }
+          if (!uno && checks.length) {
+            showModelProgress('Executing the draft’s electrical test cases…');
+            if (!await runCircuitChecks(document, checks, firmwareOptions)) return null;
+          }
+          return draft;
+        },
         catalog: library.catalog,
-        isCurrent: () => generationId === schemeGeneration,
+        isCurrent,
         onProgress: showModelProgress,
       });
+      try { result = await build(); }
+      catch (error) {
+        if (!complex || !isCurrent()) throw error;
+        const previous = design?.architecture || 'The initial netlist';
+        schemeActivity.record(`Initial topology did not verify · ${error.message}`);
+        await planCircuit(`${previous} failed this check: ${String(error.message).slice(0, 900)}. Select a different feasible topology for the affected stages.`);
+        if (!isCurrent()) return;
+        result = await build(true);
+      }
     }
     if (!result) return;
     showModelProgress('Checking requested parts, values, and behavior…');
-    const appliedParts = result.removed ? [] : applyAiPartReferences(result.document, library.explicit, base);
+    const appliedParts = result.removed || !editing ? [] : applyAiPartReferences(result.document, library.explicit, base);
     if (appliedParts.length) {
       const simulation = analyzeCircuit(result.document, 1 / 60);
       if (!simulation.converged || simulation.warnings.length) throw new Error(`The draft did not simulate reliably with ${appliedParts.join(', ')}.`);
       schemeActivity.record(`Applied the catalog presets for ${appliedParts.join(', ')} and checked the simulated circuit.`, result.document, result.focusId);
     }
-    const missing = result.removed ? [] : missingSchemeRequirements(prompt, result.document);
+    const missing = result.removed ? [] : missingSchemeRequirements(prompt, result.document, result);
     if (missing.length) {
       throw new Error(`The generated circuit is missing ${missing.join(', ')}. Try a more specific request.`);
     }

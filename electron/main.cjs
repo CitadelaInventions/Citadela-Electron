@@ -14,6 +14,7 @@ const { groupPlanSchema, groupPlanMessages,
 const { editCircuitPlanSchema, summarizeEditContext,
   editCircuitPlanMessages, normalizeEditPlan } = require('./editCircuitPlan.cjs');
 const { normalizeAiCatalog, promptCatalog, circuitLibraryContext } = require('./aiCatalog.cjs');
+const { designSchema, sanitizeDesign, firmwareSchemaFor, checkInstructions, checkSketch } = require('./aiSchematicDesign.cjs');
 const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase.cjs');
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 const { createCncController } = require('./cncController.cjs');
@@ -526,7 +527,7 @@ function normalizeCircuitProposal(answer, catalog) {
       title: answer.title.trim(),
       summary: answer.summary.trim(),
       components: [...components.values()],
-      wires,
+      wires, checks: Array.isArray(answer.checks) ? answer.checks.slice(0, 8) : [],
     },
   };
 }
@@ -576,14 +577,15 @@ function rememberDraft(raw, key, model, deadline, prior = null) {
   return id;
 }
 
-async function generateWithLocalModel(prompt, catalogInput, repairInput, requestedModel, report = () => {}) {
+async function generateWithLocalModel(prompt, catalogInput, repairInput, requestedModel, report = () => {}, designInput) {
   const requestStarted = Date.now();
   if (typeof prompt !== 'string' || !prompt.trim() ||
       prompt.length > MAX_AI_PROMPT_LENGTH) {
     throw new Error(`Enter a circuit request under ${MAX_AI_PROMPT_LENGTH} characters.`);
   }
   const catalog = normalizeAiCatalog(catalogInput);
-  const focusedCatalog = promptCatalog(catalog, prompt);
+  const design = designInput ? sanitizeDesign(designInput, catalog) : null;
+  const focusedCatalog = promptCatalog(catalog, prompt, { preferredTypes: design?.componentTypes });
   const key = circuitRequestKey(prompt, catalog);
   let prior;
   try { prior = requestedRepair(repairInput, key); }
@@ -602,6 +604,9 @@ async function generateWithLocalModel(prompt, catalogInput, repairInput, request
     'You design a new editable, simulation-ready circuit for the exact request, then return one JSON object matching this schema: ' + JSON.stringify(schema),
     'Available component catalog, including exact pin IDs and parameter keys: ' + JSON.stringify(modelCatalog),
     circuitLibraryContext(catalog, focusedCatalog),
+    ...(design ? ['Design brief for this request: ' + JSON.stringify(design),
+      'Use the catalog records to implement each block and shared interface. If the planned topology fails validation, retain the requested behavior and try a different valid topology for the failed block.',
+      'Include runnable checks on the final IDs in checks, especially for behavior that requires multiple input states.', checkInstructions] : []),
     'Explicitly named required parts in this request: ' + JSON.stringify(namedParts) + '. Use each required type at least the stated count. Never substitute a different load for a named part.',
     'Privately turn the request into concrete checks: component counts, specified values, control relationships, signal paths, and observable behavior. Build the connections to satisfy every check. A title or summary claiming a behavior does not make the circuit perform it.',
     'Design from the user request itself. Do not select a stock circuit based on a keyword or replace a more specific request with a generic LED, motor, filter, or amplifier circuit. Add useful support parts only when they help realize the stated function.',
@@ -613,7 +618,8 @@ async function generateWithLocalModel(prompt, catalogInput, repairInput, request
     'Include a ground component with its g pin on GND. Put every two-terminal source return n on GND. Keep source p and n on different nets. Every named net must contain at least two pins. Connect all required pins and make one connected circuit.',
     'Use one shared DC source for loads on the same supply rail unless the user specifically asks for separate supplies. Never place two ideal voltage sources directly in parallel on the same pair of nets.',
     'A switch controlling a load must be on that load\'s only supply-to-return current path. Mentally open the switch: the controlled load must stop drawing power, with no bypass; independently switched loads must keep their other branches working. A resistor limiting an LED must likewise be in its current path, not across it. Connect voltmeters across nodes they measure.',
-    'Use a time-varying source or an appropriate oscillator when the request requires flashing, counting, sequencing, or another changing behavior. A static battery alone cannot produce that behavior. Use an actual transistor or logic network for requested logic instead of claiming the function in the summary.',
+    'Use a time-varying source or oscillator for timing unless an Arduino Uno supplies the timed signals in firmware. If the request calls for Arduino or firmware, use arduino_uno unless a specific different board is requested. Wire the Uno vcc to a regulated 5 V rail and gnd to the circuit return; wire the requested Dn/An signals to the parts they drive or read. Use only its actual circuit pins, leave unused I/O out of nets, use d3/d5/d6/d9/d10/d11 for PWM and avoid d0/d1 when using Serial. Uno code is generated separately from the verified wiring. Model physical buttons, loads, power and protection in the circuit.',
+    'When designing combinational logic or sequential circuits, design explicit signal paths and distinct state nodes. Add support parts such as pull-ups, current limiting, driver transistors or protection diodes when appropriate. Keep signal and power return paths explicit and preserve their requested voltage ranges.',
     'Before answering, trace supply-to-return paths and test each requested control state. Check requested parts and values, every pin and net, source return, ground, and solvability. If the catalog truly cannot represent the function, use supported=false with a precise reason and an empty components array.',
     'Return no prose outside JSON.',
   ].join('\n');
@@ -714,6 +720,45 @@ async function generateWithLocalModel(prompt, catalogInput, repairInput, request
     return { available: false, reason: timedOut
       ? 'The local model reached its time limit while checking this circuit.'
       : `The circuit failed local checks after three draft tries: ${detail}` };
+  }
+}
+
+async function requestSchematicJson(prompt, catalogInput, context, requestedModel, kind, report) {
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_AI_PROMPT_LENGTH) throw new Error('Enter a circuit request under 1,000 characters.');
+  const { base, model, reason } = await resolveLocalAiModel(requestedModel);
+  if (!model) return { available: false, reason };
+  const firmware = kind === 'firmware';
+  const catalog = firmware ? null : normalizeAiCatalog(catalogInput);
+  const detail = context == null ? '' : JSON.stringify(context);
+  if (detail.length > (firmware ? 28000 : 4000)) throw new Error('The local schematic context is too large.');
+  const system = firmware ? [
+    'Generate a complete Arduino Uno AVR sketch for this exact circuit and request. Return JSON with source (a standalone C++ sketch, no Markdown) and checks.',
+    'Use only wired Arduino pins and the built-in LED/Serial when requested. Map exact netlist IDs d0..d13 to 0..13 and a0..a5 to A0..A5. Use PWM only on 3, 5, 6, 9, 10, 11. For an active-low button to ground use INPUT_PULLUP. For a resistor divider use analogRead, and for a servo use the bundled Servo library. With multiple boards, write the sketch for the board specified in the context. Respect requested values and timing. Use the existing wiring and available catalog components. Do not invent extra devices.',
+    'The sketch is compiled and run on an AVR emulator connected to the simulated circuit. Use only bundled Arduino core, Servo, Wire, SPI, EEPROM or math headers. Avoid busy loops that depend on unsupported external peripherals.',
+    checkInstructions,
+    'For an LED driven by a GPIO, measure the LED branch with current or currentSwing and leave pin empty. For a voltage test use a listed pin of the measured part itself. When setting an input, copy that part’s control field into setting. For a pushbutton use pressed=1 when held and pressed=0 when released. These are numeric values, independent of whether the sketch reads HIGH or LOW.',
+    'Circuit, exact Arduino connections and previous test or compile feedback: ' + detail,
+  ] : [
+    'Plan an editable electrical schematic. Return JSON with architecture, blocks, componentTypes and checks. Work out how the requested behavior can be implemented with available parts. State the actual topology and the function of each stage.',
+    'Break down power/ground, inputs, logic or firmware, drivers and loads. Search the installed index for suitable exact type IDs, including interface/support parts and any model requirements. Use measured output checks for each requested mode, input state and transition. For complex requests consider alternative topologies and select a feasible implementation.',
+    circuitLibraryContext(catalog, promptCatalog(catalog, prompt)),
+    detail && 'Previous design problem to work around: ' + detail,
+  ];
+  report(firmware ? 'Writing firmware for the wired Uno pins.' : 'Searching the component index and designing the functional stages.');
+  try {
+    const response = await localAiRequest(base, '/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, stream: false, format: firmware ? firmwareSchemaFor(context?.circuit) : designSchema, keep_alive: '5m',
+        ...(isQwenThinkingModel(model) || isSchematicModel(model) ? { think: false } : {}),
+        options: { temperature: 0, num_ctx: 6144, num_predict: firmware ? 2200 : 900 },
+        messages: [{ role: 'system', content: system.filter(Boolean).join('\n') }, { role: 'user', content: prompt.trim() }],
+      }),
+    }, 180000);
+    const parsed = JSON.parse(response?.message?.content || '{}');
+    return firmware ? { available: true, source: checkSketch(parsed.source), checks: Array.isArray(parsed.checks) ? parsed.checks.slice(0, 8) : [] }
+      : { available: true, design: sanitizeDesign(parsed, catalog) };
+  } catch (error) {
+    return { available: false, reason: `${firmware ? 'Firmware' : 'Design plan'} · ${String(error.message).slice(0, 200)}` };
   }
 }
 
@@ -1031,12 +1076,19 @@ ipcMain.handle('ai:edit-plan', (event, prompt, context, catalog, model, requestI
   return planEditCircuit(prompt, context, catalog, model, circuitActivity(event.sender, requestId));
 });
 
-ipcMain.handle('ai:generate', (event, prompt, catalog, repair, model, requestId) => {
+ipcMain.handle('ai:generate', (event, prompt, catalog, repair, model, requestId, design) => {
   if (!window || event.sender !== window.webContents) {
     throw new Error('Circuit generation is available in the main window.');
   }
-  return generateWithLocalModel(prompt, catalog, repair, model, circuitActivity(event.sender, requestId));
+  return generateWithLocalModel(prompt, catalog, repair, model, circuitActivity(event.sender, requestId), design);
 });
+
+for (const kind of ['design', 'firmware']) {
+  ipcMain.handle(`ai:${kind}`, (event, prompt, catalog, context, model, requestId) => {
+    if (!window || event.sender !== window.webContents) throw new Error('Schematic AI is available in the main window.');
+    return requestSchematicJson(prompt, catalog, context, model, kind, circuitActivity(event.sender, requestId));
+  });
+}
 
 ipcMain.on('preview:publish', (event, circuit) => {
   if (!window || event.sender !== window.webContents) return;

@@ -47,8 +47,10 @@ contextBridge.exposeInMainWorld('localAI', {
   planGroups: (prompt, feedback, model, requestId, catalog) => ipcRenderer.invoke('ai:group-plan', prompt, feedback, model, requestId, catalog),
   planEdit: (prompt, context, catalog, model, requestId) =>
     ipcRenderer.invoke('ai:edit-plan', prompt, context, catalog, model, requestId),
-  generate: (prompt, catalog, repair, model, requestId) =>
-    ipcRenderer.invoke('ai:generate', prompt, catalog, repair, model, requestId),
+  generate: (prompt, catalog, repair, model, requestId, design) =>
+    ipcRenderer.invoke('ai:generate', prompt, catalog, repair, model, requestId, design),
+  design: (prompt, catalog, feedback, model, requestId) => ipcRenderer.invoke('ai:design', prompt, catalog, feedback, model, requestId),
+  firmware: (prompt, context, model, requestId) => ipcRenderer.invoke('ai:firmware', prompt, null, context, model, requestId),
   onActivity: (callback) => {
     const handler = (_event, entry) => callback(entry);
     ipcRenderer.on('ai:activity', handler);

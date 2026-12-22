@@ -24,16 +24,16 @@ const CHECKED_KINDS = {
   'transistor-counter': 'transistor counter',
 };
 
-export const missingSchemeRequirements = (prompt, document) => [...new Set([
+export const missingSchemeRequirements = (prompt, document, { firmwareChecked = false } = {}) => [...new Set([
   ...missingRequestedComponents(prompt, document),
-  ...missingRequestedBehavior(prompt, document),
+  ...(firmwareChecked ? [] : missingRequestedBehavior(prompt, document)),
   ...missingRequestedValues(prompt, document),
 ])];
 
 /** Let the local model design new circuits; retain checked builders for offline callers. */
 export async function buildPromptScheme(prompt, {
   generate = null, catalog = null, planCompact = null, planGroups = null,
-  isCurrent = () => true, onProgress = () => {},
+  isCurrent = () => true, onProgress = () => {}, verifyDraft = async (draft) => draft,
 } = {}) {
   const unavailable = unmodeledRequestReason(prompt);
   if (unavailable) throw new Error(unavailable);
@@ -43,7 +43,7 @@ export async function buildPromptScheme(prompt, {
   const accept = (draft, source) => {
     if (!draft?.document) return null;
     const document = polishGeneratedSchemeLayout(draft.document);
-    const issues = missingSchemeRequirements(prompt, document);
+    const issues = missingSchemeRequirements(prompt, document, draft);
     if (issues.length) {
       lastIssues = issues;
       return null;
@@ -81,8 +81,9 @@ export async function buildPromptScheme(prompt, {
         }
         try {
           const synthesized = compileGroupPlan(response.plan, prompt);
-          const checked = accept({ ...synthesized, model: response.model,
-            attempts: attempt }, 'model-synthesized');
+          const draft = await verifyDraft({ ...synthesized, model: response.model, attempts: attempt }, response);
+          if (!isCurrent()) return null;
+          const checked = accept(draft, 'model-synthesized');
           if (checked) return checked;
           feedback = `The simulated circuit missed: ${lastIssues.join(', ')}.`.slice(0, 420);
         } catch (error) {
@@ -96,6 +97,7 @@ export async function buildPromptScheme(prompt, {
       const authored = await generateValidatedDraft({
         prompt, catalog, generate,
         validate: validateGeneratedCircuit,
+        verifyDraft,
         missingRequested: missingSchemeRequirements,
         maxAttempts: 4,
         isCurrent,

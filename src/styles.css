@@ -1089,7 +1089,7 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .cnc-live-job { border-color: #bedcd7; background: #f3fbf9; }
 #cncPanel [role="tabpanel"] h2 { margin-top: 12px; }
 .scheme-assistant-dialog { width: min(665px, calc(100vw - 48px)); }
-.scheme-assistant-content form:has(#schemeAiSimulation:not([hidden])) #schemePrompt { min-height: 72px; }
+.scheme-assistant-content form:has(#schemeAiWorkspace:not([hidden])) #schemePrompt { min-height: 72px; }
 .scheme-simulation { margin-top: 12px; padding: 9px; border: 1px solid #cce4de; border-radius: 12px; background: #f6fbfa; }
 .scheme-simulation header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; color: #145d63; font-size: 13px; }
 .scheme-simulation output { display: block; color: #315660; font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -1106,6 +1106,14 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .scheme-diff li button { border: 0; background: none; padding: 1px 2px; color: #185d67; font: inherit; text-decoration: underline; text-align: left; }
 .scheme-diff li button[aria-current] { color: #12363a; font-weight: 750; }
 .scheme-review-actions { display: flex; justify-content: flex-end; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
+#schemeAssistantDialog { width: min(940px, calc(100vw - 42px)); }
+.scheme-ai-workspace { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: stretch; gap: 12px; margin-top: 12px; }
+.scheme-ai-workspace > * { min-width: 0; margin-top: 0; }
+.scheme-ai-workspace .ai-activity ol { max-height: 250px; }
+#schemeAiWorkspace:not([hidden]) #schemeAiPreview { height: clamp(180px, 26vh, 295px); background: #eaf5f3; }
+#schemeAiWaiting { display: grid; height: 100%; place-items: center; margin: 0; padding: 18px; color: #315660; text-align: center; font-size: 13px; }
+#schemeAiWorkspace[hidden], #schemeAiPreview [hidden] { display: none; }
+@media (max-width: 740px) { .scheme-ai-workspace { grid-template-columns: 1fr; } }
 #schemeAiReview[hidden], #schemeAiSimulation[hidden] { display: none; }
 @media (max-width: 1140px) {
   .view-tabs-caption { display: none; }
@@ -1300,8 +1308,16 @@ body[data-startup="waiting"] .app-shell { opacity: 0; }
     .stage[data-view="pcb"][data-pcb-view="3d"] #pcb3dViewport,
     .stage[data-view="designer"] #cncDesignerViewport,
     .stage[data-view="cnc"] #cncViewport,
-    [role="tabpanel"]:not([hidden])
+    [role="tabpanel"]:not([hidden]),
+    .workspace:has(.stage[data-view="cnc"]) #cncPanel,
+    .workspace:has(.stage[data-view="designer"]) #cncDesignerPanel,
+    .scheme-ai-workspace:not([hidden]),
+    .scheme-review:not([hidden]),
+    .pcb-toolbar:not([hidden]),
+    details[open] > :is(.disclosure-content, .settings-content, .tutorial-body, .cnc-setup)
   ) { animation: citadela-panel-in 180ms ease-out; }
+  :is(.scheme-ai-workspace .ai-activity li, .scheme-diff details, .custom-part-params label) { animation: citadela-row-in 175ms ease-out both; }
+  :is(.pcb-tool, .top-action, .icon-button, [role="tab"]):enabled:active { scale: .975; }
   dialog {
     opacity: 0; translate: 0 5px; scale: .992;
     transition: opacity 160ms ease, translate 180ms ease, scale 180ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete;
@@ -1316,6 +1332,7 @@ body[data-startup="waiting"] .app-shell { opacity: 0; }
   }
 }
 @keyframes citadela-panel-in { from { opacity: .7; } to { opacity: 1; } }
+@keyframes citadela-row-in { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: none; } }
 body[data-startup="revealing"] .app-shell { animation: citadela-workspace-in 230ms ease-out both; }
 @keyframes citadela-workspace-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {

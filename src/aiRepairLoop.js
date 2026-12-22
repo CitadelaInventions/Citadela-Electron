@@ -1,7 +1,7 @@
 /** Validate a model draft and return exact failures for bounded local repair. */
 export async function generateValidatedDraft({
   prompt, catalog, generate, validate, missingRequested,
-  onProgress = () => {}, isCurrent = () => true, maxAttempts = 4,
+  onProgress = () => {}, verifyDraft = async (result) => result, isCurrent = () => true, maxAttempts = 4,
 }) {
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 4) {
     throw new Error('Invalid local repair limit.');
@@ -18,8 +18,9 @@ export async function generateValidatedDraft({
       throw new Error(answer.reason || 'The requested circuit cannot be represented here.');
     }
     try {
-      const result = validate(answer, prompt);
-      const missing = missingRequested(prompt, result.document);
+      const result = await verifyDraft(validate(answer, prompt), answer);
+      if (!isCurrent() || !result) return null;
+      const missing = missingRequested(prompt, result.document, result);
       if (missing.length) {
         throw new Error(`The draft is missing ${missing.join(', ')}.`);
       }

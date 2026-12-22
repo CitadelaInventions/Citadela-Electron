@@ -1,5 +1,6 @@
 const ID = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
 const NET = /^[A-Za-z0-9_]{1,32}$/;
+const { checkSchema } = require('./aiSchematicDesign.cjs');
 
 const plainObject = (value) => value !== null && typeof value === 'object' &&
   !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
@@ -65,6 +66,7 @@ function circuitNetSchema(catalog) {
       reason: { type: 'string' },
       title: { type: 'string' },
       summary: { type: 'string' },
+      checks: { type: 'array', maxItems: 8, items: checkSchema },
       components: {
         type: 'array',
         items: {

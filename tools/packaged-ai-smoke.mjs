@@ -5,9 +5,11 @@ import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
 import { analyzeCircuit } from '../src/circuitModel.js';
+import { runCircuitChecks } from '../src/aiCircuitChecks.js';
 
 const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
 if (!executable) throw new Error('Pass the packaged Electron executable path');
+const development = process.env.CITADELA_TEST_UNPACKAGED === '1';
 const root = path.resolve(import.meta.dirname, '..');
 const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-packaged-ai-'));
 let app;
@@ -31,7 +33,7 @@ function solve(document, pressed) {
 try {
   app = await electron.launch({
     executablePath: path.resolve(root, executable),
-    args: [`--user-data-dir=${profile}`],
+    args: [...(development ? ['.'] : []), `--user-data-dir=${profile}`],
     cwd: root,
   });
   const page = await firstWorkspaceWindow(app);
@@ -90,6 +92,32 @@ try {
     'The green LED must stay lit in both states.');
   await page.locator('#undoButton').click();
   assert.equal(await page.locator('#componentCount').textContent(), initialCount);
+
+  if (process.env.CITADELA_TEST_AI_UNO === '1') {
+    await openAssistant();
+    await page.locator('#schemePrompt').fill('Build a new circuit with an Arduino Uno and a 5 V DC source. Through a 220 Ω resistor, drive one red LED from D9. Put a pushbutton from D4 to ground using INPUT_PULLUP. Write the Arduino sketch so the LED blinks with a 150 ms on and 150 ms off interval while the button is held and stays off when it is released.');
+    await page.locator('#generateScheme').click();
+    await page.waitForFunction(() => !document.querySelector('#schemeAssistantDialog')?.open ||
+      document.querySelector('#schemeAssistantStatus')?.classList.contains('is-error'), null, { timeout: 960000 });
+    assert.equal(await dialog.evaluate((element) => element.open), false, await page.locator('#schemeAssistantStatus').textContent());
+    const programmed = await page.evaluate(() => window.previewSync.latest());
+    const uno = programmed.components.find(({ type }) => type === 'arduino_uno');
+    const pushbutton = programmed.components.find(({ type }) => type === 'pushbutton');
+    const led = programmed.components.find(({ type }) => type === 'led');
+    assert.match(uno?.firmware?.hex ?? '', /^:/);
+    const pins = programmed.wires.flatMap(({ from, to }) => [from, to])
+      .filter(({ componentId }) => componentId === uno.id).map(({ pin }) => pin);
+    assert.ok(pins.includes('d4') && pins.includes('d9'), 'Wire the exact input and output pins requested.');
+    const checks = [
+      { label: 'LED off while released', part: led?.id, metric: 'current', pin: '', minimum: 0, maximum: .0001, durationMs: 480,
+        inputs: [{ part: pushbutton?.id, setting: 'pressed', value: 0 }] },
+      { label: 'LED blinks while held', part: led?.id, metric: 'currentSwing', pin: '', minimum: .002, maximum: .03, durationMs: 620,
+        inputs: [{ part: pushbutton?.id, setting: 'pressed', value: 1 }] },
+    ];
+    assert.equal(await runCircuitChecks(programmed, checks, { report: console.log }), true);
+    await page.locator('#undoButton').click();
+    console.log(JSON.stringify({ model, generatedUnoSketch: true, firmwareBehaviorVerified: true }));
+  }
 
   await openAssistant();
   await page.locator('#schemePrompt').fill('Build a WiFi radio transceiver with a USB interface');

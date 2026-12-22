@@ -2,6 +2,7 @@
 // conservative guard: it catches omitted named parts without guessing intent
 // from generic words such as "control", "output", or "amplifier".
 import { analyzeCircuit } from './circuitModel.js';
+import { requestsUno } from './aiCircuitChecks.js';
 
 const RULES = [
   ['AC source', /\b(?:ac (?:source|signal|input|supply|voltage)|alternating(?:\s+current)? (?:source|signal|input)|sine[ -]?wave (?:source|signal|input))\b/i, ['acsource']],
@@ -99,14 +100,15 @@ function missingRequestedCounts(text, document) {
 
 export function unmodeledRequestReason(prompt) {
   const text = String(prompt ?? '');
-  if (/\b(?:rf|radio|microwave|antennas?|transmitters?|transceivers?|receivers?|wi[ -]?fi|wireless|bluetooth|usb)\b/i.test(text)) {
+  const hardware = requestsUno(text) ? text.replace(/\busb[ -]?(?:power(?:ed|ing)?|supply|serial)\b/gi, '') : text;
+  if (/\b(?:rf|radio|microwave|antennas?|transmitters?|transceivers?|receivers?|wi[ -]?fi|wireless|bluetooth|usb)\b/i.test(hardware)) {
     return 'Radio, wireless, and USB hardware need parts and signal models this simulator does not have.';
   }
   if (/\b(?:transformers?|mains|grid[ -]?tie)\b/i.test(text)) {
     return 'This simulator does not have a transformer or mains power model.';
   }
-  if (/\b(?:firmware|arduino sketch|microcontroller code)\b/i.test(text)) {
-    return 'The board model shows electrical I/O; it does not run firmware.';
+  if (/\b(?:firmware|arduino sketch|microcontroller code)\b/i.test(text) && !requestsUno(text)) {
+    return 'Executable Arduino firmware is available on the simulated Uno. Name an Arduino Uno in your request.';
   }
   return null;
 }
