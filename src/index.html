@@ -154,7 +154,7 @@
                   <section class="optical-card" aria-label="Board alignment workspace">
                     <header><h2>Board workspace</h2><div class="pcb-view-switch" role="group" aria-label="Optical workspace view">
                       <button id="opticalPlanNormal" type="button" aria-pressed="true" class="is-active">Program</button>
-                      <button id="opticalPlanAligned" type="button" aria-pressed="false">Aligned G54</button>
+                      <button id="opticalPlanAligned" type="button" aria-pressed="false">Aligned workspace</button>
                     </div></header>
                     <svg id="opticalPlan" xmlns="http://www.w3.org/2000/svg" aria-label="Board and cutting paths"></svg>
                     <p id="opticalPlanHint" class="cnc-status" role="status">Use the program loaded in CNC or open an isolation file.</p>
@@ -202,7 +202,7 @@
                       <b>B</b><label>Plan X<input id="opticalBX" type="number" step="any"></label><label>Plan Y<input id="opticalBY" type="number" step="any"></label>
                       <button id="opticalPickB" class="pcb-tool" type="button">Pick B</button><button id="opticalCaptureB" class="pcb-tool" type="button">Capture B</button><output id="opticalReadB">—</output>
                     </div>
-                    <div class="optical-actions"><button id="opticalAlign" class="pcb-tool pcb-route-tool" type="button">Align board</button><button id="opticalUseG54" class="pcb-tool" type="button">Use current G54</button></div>
+                    <div class="optical-actions"><button id="opticalAlign" class="pcb-tool pcb-route-tool" type="button">Align board</button><button id="opticalUseWorkSystem" class="pcb-tool" type="button">Use current work offset</button></div>
                     </details>
                     <p id="opticalAlignmentState" class="cnc-status">No alignment applied.</p>
                     <div class="optical-jog" role="group" aria-label="Jog inspection camera"><button data-optical-jog="0,1" class="pcb-tool" type="button" aria-label="Jog Y positive">↑</button><button data-optical-jog="-1,0" class="pcb-tool" type="button" aria-label="Jog X negative">←</button><button data-optical-jog="0,-1" class="pcb-tool" type="button" aria-label="Jog Y negative">↓</button><button data-optical-jog="1,0" class="pcb-tool" type="button" aria-label="Jog X positive">→</button></div>
@@ -226,7 +226,7 @@
                       <label>Camera feed (mm/min)<input name="cameraFeed" type="number" value="160" step="any" min="1" max="1500" required></label>
                       <label>Settle time (ms)<input name="settle" type="number" value="180" min="80" max="2000" required></label>
                       <label>File material Z (mm)<input name="fileSurface" type="number" value="0" step="any" required></label>
-                      <label>Board top G54 Z (mm)<input name="surface" type="number" value="0" step="any" required></label>
+                      <label>Board top work Z (mm)<input name="surface" type="number" value="0" step="any" required></label>
                       <label>Mill clearance Z (mm)<input name="safe" type="number" value="5" step="any" required></label>
                       <label>Spindle (RPM)<input name="spindle" type="number" min="1" max="100000" placeholder="Set for cutter"></label>
                       <label>Cut feed (mm/min)<input name="feed" type="number" value="100" step="any" min="1" max="5000" required></label>
@@ -240,7 +240,7 @@
                     <p id="opticalStatus" class="cnc-status" role="status">Home the CNC, set the scan Z, and stop the spindle before moving the camera.</p>
                     <div class="optical-actions"><button id="opticalStart" class="pcb-tool pcb-route-tool" type="button">Start inspection</button><button id="opticalStop" class="pcb-tool" type="button" disabled>Stop motion</button></div>
                     <div id="opticalResults" class="optical-results" aria-label="Review flagged locations"></div>
-                    <div class="optical-actions"><button id="opticalRepair" class="pcb-tool" type="button" disabled>Preview selected repairs</button><button id="opticalMill" class="pcb-tool" type="button" disabled>Preview aligned milling</button></div>
+                    <div class="optical-actions"><button id="opticalRepair" class="pcb-tool" type="button" disabled>Preview selected repairs</button><button id="opticalMill" class="pcb-tool" type="button" disabled>Send aligned job to CNC</button></div>
                   </section>
                 </aside>
               </div>
@@ -441,6 +441,7 @@
                 <progress id="cncRunProgress" max="100" value="0"></progress>
                 <p id="cncRunStatus" class="cnc-status" role="status">Connect a controller in Machine.</p>
                 <button id="cncSelectJobOffset" type="button" class="pcb-tool" hidden></button>
+                <button id="cncRetargetSequence" type="button" class="pcb-tool" hidden></button>
                 <p id="cncRunError" class="cnc-error" role="alert"></p>
                 <p id="cncJobCheckStatus" class="cnc-status" role="status"></p>
               </section>
@@ -718,7 +719,7 @@
         <p id="cncToolChangeOperation"></p>
         <strong id="cncToolChangeBit"></strong>
         <p>Wait for the spindle to stop and install the new bit.</p>
-        <div class="cnc-change-z"><span>G54 WPos Z</span><output id="cncToolChangeZ">—</output></div>
+        <div class="cnc-change-z"><span id="cncToolChangeZLabel">Work Z</span><output id="cncToolChangeZ">—</output></div>
         <div class="cnc-setup">
           <label>Z jog step (mm)<input id="cncToolChangeStep" type="number" min=".001" max="25" step="any" value=".1" required /></label>
           <label>Z jog feed (mm/min)<input id="cncToolChangeFeed" type="number" min="1" max="5000" step="any" value="50" required /></label>

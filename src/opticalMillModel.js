@@ -96,15 +96,16 @@ export function inspectionSamples(paths, spacing, limit = 1600) {
 
 export function opticalFrame(live) {
   const axes = ['x', 'y', 'z'];
-  if (!live?.connected || live.workSystem !== 'G54' || !live.homed || live.positionUnverified ||
+  if (!live?.connected || !/^G5[4-9]$/.test(live.workSystem ?? '') || !live.homed || live.positionUnverified ||
       !axes.every((axis) => Number.isFinite(live.work?.[axis]) && Number.isFinite(live.machine?.[axis]) &&
         Number.isFinite(live.workArea?.[axis]?.min) && Number.isFinite(live.workArea?.[axis]?.max))) return null;
-  return { connectionId: live.connectionId, homeId: live.homeId,
+  return { connectionId: live.connectionId, homeId: live.homeId, workSystem: live.workSystem,
     offset: Object.fromEntries(axes.map((axis) => [axis, live.machine[axis] - live.work[axis]])) };
 }
 
 export function sameOpticalFrame(a, b) {
   return Boolean(a && b && a.connectionId === b.connectionId && a.homeId === b.homeId &&
+    a.workSystem === b.workSystem &&
     ['x', 'y', 'z'].every((axis) => Math.abs(a.offset[axis] - b.offset[axis]) <= .005));
 }
 
@@ -165,12 +166,13 @@ export function opticalSections(paths, samples) {
 }
 
 export function makeOpticalProgram(sections, alignment, setup, limits) {
-  const { surface, safe, spindle, feed, plunge } = setup;
+  const { surface, safe, spindle, feed, plunge, workSystem = 'G54' } = setup;
+  if (!/^G5[4-9]$/.test(workSystem)) throw new Error('Select a work offset from G54 to G59 before previewing.');
   if (![surface, safe, spindle, feed, plunge].every(Number.isFinite) || safe < surface + .05 ||
       !Number.isInteger(spindle) || spindle < 1 || spindle > 100_000 || feed < 1 || feed > 5000 ||
       plunge < 1 || plunge > 500) throw new Error('Set the board top, clearance, spindle RPM, cutting feed and plunge feed.');
   if (!sections.length) throw new Error('Select at least one path to preview.');
-  const lines = ['G21 G17 G90 G94 G54', 'M5', `G0 Z${format(safe)}`, `M3 S${spindle}`];
+  const lines = [`G21 G17 G90 G94 ${workSystem}`, 'M5', `G0 Z${format(safe)}`, `M3 S${spindle}`];
   if (!within(safe, limits?.z)) throw new Error('The clearance is outside homed Z travel.');
   for (const { depth, points } of sections) {
     const z = format(surface - depth);

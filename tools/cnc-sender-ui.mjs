@@ -118,19 +118,20 @@ export async function checkCncSender(page, app, profile) {
           if (block === 'M5') rpm = 0;
           if (/^M3 S/.test(block)) rpm = Number(block.split('S')[1]);
           if (block.startsWith('N2G1')) { phase = 'Run'; line = 2; x = 6; }
-          const touch = /^G21 G10 L20 P1 Z(.*)$/.exec(block);
+          if (/^N\d+M(?:2|30)$/.test(block)) workSystem = 'G54';
+          const touch = /^G21 G10 L20 P[12] Z(.*)$/.exec(block);
           if (touch) offsetZ = machineZ - Number(touch[1]);
           const jog = /^\$J=G91 G21 Z([\d.-]+) F/.exec(block);
           if (jog) machineZ += Number(jog[1]);
           const rapid = /^N\d+G0Z([\d.-]+)$/.exec(block);
           if (rapid) machineZ = offsetZ + Number(rapid[1]);
-          const sample = /^G21 G90 G54 G94 G38\.([23]) Z([\d.-]+) F/.exec(block);
+          const sample = /^G21 G90 G5[45] G94 G38\.([23]) Z([\d.-]+) F/.exec(block);
           if (sample) {
             pin = sample[1] === '2';
             machineZ = pin ? Number((1 + x / 100 + y / 100).toFixed(3)) : offsetZ + Number(sample[2]);
             socket.write(`[PRB:${x},${y},${machineZ}:${Number(pin)}]\r\n`);
           }
-          const move = /^G21 G90 G54 G94 G1 (.*) F/.exec(block);
+          const move = /^G21 G90 G5[45] G94 G1 (.*) F/.exec(block);
           if (move) {
             for (const [, axis, value] of move[1].matchAll(/([XYZ])(-?[\d.]+)/g)) {
               if (axis === 'X') x = Number(value);
@@ -246,6 +247,10 @@ export async function checkCncSender(page, app, profile) {
     x = 8;
     workSystem = 'G54';
     await page.waitForFunction(() => document.getElementById('cncRunPercent').textContent.startsWith('100%'));
+    await page.getByRole('tab', { name: 'Machine' }).click();
+    await machinePanel.getByLabel('Active work offset').selectOption('G55');
+    await page.waitForFunction(() => document.getElementById('cncDroFrame').textContent === 'G55 · mm');
+    await page.getByRole('tab', { name: 'Simulation' }).click();
 
     const stock = { ...DEFAULT_STOCK, clearance: 2 };
     const base = { width: 5, height: 5, depth: .2, rotation: 0 };
@@ -255,6 +260,8 @@ export async function checkCncSender(page, app, profile) {
     ]);
     await page.locator('#cncLoadFile').setInputFiles({ name: combined.file, mimeType: 'application/json', buffer: Buffer.from(combined.text) });
     await page.waitForFunction(() => document.getElementById('cncFileName').textContent.endsWith('.citadela-cnc'));
+    const sequenceStart = received.length;
+    await actions.getByRole('button', { name: 'Use G55 for this job' }).click();
     await actions.getByRole('button', { name: 'Start', exact: true }).click();
     const toolChange = page.getByRole('dialog', { name: 'Change CNC bit' });
     await toolChange.waitFor();
@@ -266,7 +273,7 @@ export async function checkCncSender(page, app, profile) {
     await toolChange.getByRole('button', { name: 'Set work Z here' }).click();
     await page.waitForFunction(() => document.getElementById('cncToolChangeZ').value === '1.000 mm' &&
       document.getElementById('cncToolChangeStatus').textContent.startsWith('Work Z set.'));
-    assert.ok(received.includes('G21 G10 L20 P1 Z1'));
+    assert.ok(received.includes('G21 G10 L20 P2 Z1'));
     assert.equal(await next.isDisabled(), true, 'Wait for cutter clearance after touching off.');
     await toolChange.getByLabel('Z jog step (mm)').fill('1.5');
     await toolChange.getByRole('button', { name: 'Jog Z+', exact: true }).click();
@@ -286,12 +293,18 @@ export async function checkCncSender(page, app, profile) {
       document.getElementById('cncToolChangeError').textContent);
     assert.equal(await toolChange.locator('#cncToolChangeError').textContent(), '');
     assert.equal(await toolChange.locator('#cncToolChangeZ').textContent(), '4.000 mm');
-    assert.ok(received.includes('G21 G10 L20 P1 Z1.25'));
+    assert.ok(received.includes('G21 G10 L20 P2 Z1.25'));
+    assert.ok(received.some((block) => /^G21 G90 G55 G94 G38\.2 /.test(block)));
     await next.click();
     await toolChange.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.getElementById('cncRunPercent').textContent.startsWith('100%'));
+    assert.equal(workSystem, 'G55');
+    assert.equal(received.slice(sequenceStart).filter((block) => block === 'G21G90G17G94G55G0').length, 4);
+    assert.ok(received.slice(sequenceStart).every((block) => !/^N\d+M(?:2|30)$/.test(block)));
 
     await page.getByRole('tab', { name: 'Machine' }).click();
+    await machinePanel.getByLabel('Active work offset').selectOption('G54');
+    await page.waitForFunction(() => document.getElementById('cncDroFrame').textContent === 'G54 · mm');
     await machinePanel.getByRole('button', { name: 'Home machine' }).click();
     await page.waitForFunction(() => !document.getElementById('cncMinPos').disabled);
     await machinePanel.getByLabel('Max XYZ (mm)').fill('10, 12, 3');

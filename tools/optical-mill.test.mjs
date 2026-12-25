@@ -37,6 +37,7 @@ const limits = Object.fromEntries(['x', 'y', 'z'].map((axis) => [axis, { min: -2
 const repair = makeOpticalProgram(combined, locate, setup, limits);
 assert.match(repair, /G0 Z5\nM3 S8000\nG0 X15 Y15\nG1 Z0.02 F30\nG1 X15 Y17.667 F90/);
 assert.match(repair, /G0 Z5\nM5\nM2\n$/);
+assert.equal(parseGcode(makeOpticalProgram(combined, locate, { ...setup, workSystem: 'G55' }, limits)).workSystem, 'G55');
 assert.ok(parseGcode(repair).moves.every(({ to }) => to.x <= 15));
 assert.throws(() => makeOpticalProgram(combined, locate, setup, { ...limits, y: { min: 18, max: 20 } }), /XY travel/);
 
@@ -61,6 +62,8 @@ const machine = { connected: true, homed: true, homeId: 1, connectionId: 7, work
 assert.ok(sameOpticalFrame(opticalFrame(machine), opticalFrame({ ...machine,
   work: { ...machine.work, x: 12 }, machine: { ...machine.machine, x: 32 } })));
 assert.equal(sameOpticalFrame(opticalFrame(machine), opticalFrame({ ...machine, homeId: 2 })), false);
+assert.equal(opticalFrame({ ...machine, workSystem: 'G55' }).workSystem, 'G55');
+assert.equal(sameOpticalFrame(opticalFrame(machine), opticalFrame({ ...machine, workSystem: 'G55' })), false);
 const cameraRectangle = (paint, width = 300, height = 220) => {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {

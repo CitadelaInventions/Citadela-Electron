@@ -42,15 +42,16 @@ function scanGrid(request) {
 
 async function runCncMotion(action, request, live, io) {
   const offsets = fixture(live);
+  const { workSystem } = live;
   function verifyFrame(current, withZ = true) {
     const currentOffsets = fixture(current);
-    if (current.connectionId !== live.connectionId || (withZ ? axes : axes.slice(0, 2))
-      .some((axis) => !near(currentOffsets[axis], offsets[axis]))) throw new Error('The active G54 setup changed.');
+    if (current.connectionId !== live.connectionId || current.workSystem !== workSystem || (withZ ? axes : axes.slice(0, 2))
+      .some((axis) => !near(currentOffsets[axis], offsets[axis]))) throw new Error(`The active ${workSystem} setup changed.`);
   }
   async function move(target, feed) {
     const current = io.current();
     const distance = Math.hypot(...Object.keys(target).map((axis) => target[axis] - current.work[axis]));
-    await io.send(motionLine(target, feed), 7000);
+    await io.send(motionLine(target, feed, workSystem), 7000);
     const moved = await io.wait((state) => Object.keys(target).every((axis) => near(target[axis], state.work[axis])),
       distance / feed * 90_000 + 8000);
     verifyFrame(moved);
@@ -66,8 +67,9 @@ async function runCncMotion(action, request, live, io) {
     verifyFrame(current);
     const expected = request.frame;
     if (!current.homed || current.homeId !== expected?.homeId || current.connectionId !== expected?.connectionId ||
+        workSystem !== expected?.workSystem ||
         axes.some((axis) => !Number.isFinite(expected.offset?.[axis]) || !near(offsets[axis], expected.offset[axis]))) {
-      throw new Error('Refresh the optical alignment after homing or changing the G54 setup.');
+      throw new Error('Refresh the optical alignment after homing or changing the work offset.');
     }
     if (current.spindle !== 0 || current.probeTriggered || Math.abs(current.work.z - scanZ) > .02) {
       throw new Error('Optical motion requires the spindle stopped, the probe released, and the camera at the confirmed scan Z.');
@@ -75,7 +77,8 @@ async function runCncMotion(action, request, live, io) {
     verifyTarget(current, { ...target, z: scanZ }, true);
     if (axes.slice(0, 2).every((axis) => near(target[axis], current.work[axis]))) return current.work;
     const duration = Math.hypot(target.x - current.work.x, target.y - current.work.y) / feed * 90_000 + 8000;
-    await io.send(`$J=G21 G90 G54 X${target.x} Y${target.y} F${feed}`, 7000);
+    const machineTarget = { x: mm(target.x + offsets.x), y: mm(target.y + offsets.y) };
+    await io.send(`$J=G21 G90 G53 X${machineTarget.x} Y${machineTarget.y} F${feed}`, 7000);
     const arrived = await io.wait((state) => near(state.work.x, target.x) && near(state.work.y, target.y), duration);
     verifyFrame(arrived);
     if (arrived.spindle !== 0 || Math.abs(arrived.work.z - scanZ) > .02) throw new Error('The spindle or camera height changed during the scan.');
@@ -103,7 +106,7 @@ async function runCncMotion(action, request, live, io) {
     if (current.probeTriggered) throw new Error('The probe input is already triggered. Check the probe and refresh status.');
     if (target >= current.work.z - .0005) throw new Error('The probe target must be below the current work Z.');
     const distance = current.work.z - target;
-    const hit = await io.send(`G21 G90 G54 G94 G38.${search ? 2 : 3} Z${target} F${feed}`, distance / feed * 90_000 + 8000);
+    const hit = await io.send(`G21 G90 ${workSystem} G94 G38.${search ? 2 : 3} Z${target} F${feed}`, distance / feed * 90_000 + 8000);
     if (!hit || hit.success !== search) throw new Error(search ? 'The controller did not report a successful probe contact.'
       : 'The probe touched the surface above Safe Z. Raise Safe Z and check clearance.');
     if (!near(hit.x, current.machine.x) || !near(hit.y, current.machine.y) ||
@@ -135,8 +138,9 @@ async function runCncMotion(action, request, live, io) {
   const limit = number(request.limit, -100_000, 100_000, 'Lowest probe Z');
   if (action === 'tool-probe') {
     const clearance = number(request.clearance, -100_000, 100_000, 'Next operation clearance');
-    if (live.connectionId !== request.id || !near(offsets.x, request.x) || !near(offsets.y, request.y)) {
-      throw new Error('The controller or the verified G54 XY setup changed.');
+    if (live.connectionId !== request.id || workSystem !== (request.workSystem ?? 'G54') ||
+        !near(offsets.x, request.x) || !near(offsets.y, request.y)) {
+      throw new Error(`The controller or the verified ${workSystem} XY setup changed.`);
     }
     if (safe < clearance || safe <= thickness + .01) throw new Error('Retract Z must clear the plate and be at or above the next operation clearance.');
     const distance = live.work.z - limit;

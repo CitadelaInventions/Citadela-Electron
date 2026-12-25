@@ -21,7 +21,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   const reference = ['A', 'B'].map((key) => ({ key, x: id(`${key}X`), y: id(`${key}Y`), capture: null }));
   const axisJog = [...document.querySelectorAll('[data-optical-jog]')];
   const keepDisabled = ['CameraToggle', 'UseLoaded', 'File', 'Center', 'PickA', 'PickB', 'CaptureA', 'CaptureB', 'Align',
-    'UseG54', 'JogCursor', 'Test', 'Start', 'Repair', 'Mill', 'DetectEdges', 'NextCorner', 'AcceptEdges',
+    'UseWorkSystem', 'JogCursor', 'Test', 'Start', 'Repair', 'Mill', 'DetectEdges', 'NextCorner', 'AcceptEdges',
     'EdgeX', 'EdgeY', 'EdgeAngle', 'StockW', 'StockH', 'StockX', 'StockY'].map(id);
   let state, stream, cameraAttempt = 0, visible = false, drawing, alignment, frame, pick = null, target = null;
   let alignedView = false, clipDot, cameraDot;
@@ -125,7 +125,13 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
       id(`Read${mark.key}`).textContent = mark.capture ? pointText(mark.capture.point) : '—';
     }
     id('Align').disabled ||= reference.some(({ capture }) => !capture);
-    id('UseG54').disabled ||= !drawing || !ready;
+    const activeSystem = opticalFrame(state)?.workSystem;
+    id('UseWorkSystem').textContent = activeSystem ? `Use current ${activeSystem}` : 'Use current work offset';
+    id('UseWorkSystem').disabled ||= !drawing || !ready || Boolean(drawing?.workSystem && drawing.workSystem !== activeSystem);
+    id('UseWorkSystem').title = drawing?.workSystem && drawing.workSystem !== activeSystem
+      ? `This file uses ${drawing.workSystem}. Detect the board edges or capture reference marks to align it in the active work offset.` : '';
+    const alignedSystem = frame?.workSystem ?? activeSystem;
+    id('PlanAligned').textContent = alignedSystem ? `Aligned ${alignedSystem}` : 'Aligned workspace';
     id('DetectEdges').disabled ||= !drawing || !ready || !stream;
     id('NextCorner').disabled ||= !detected;
     id('AcceptEdges').disabled ||= !ready || !proposed || !sameOpticalFrame(detected?.frame, opticalFrame(state));
@@ -139,7 +145,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     id('Mill').disabled ||= !ready || !alignment || !drawing;
     id('PlanAligned').disabled = !alignment && !detected;
     id('AlignmentState').textContent = alignment ? alignment === unchangedAlignment
-      ? 'Using current G54 program coordinates.'
+      ? `Using current ${frame?.workSystem} program coordinates.`
       : `Rotated ${(alignment.angle * 180 / Math.PI).toFixed(2)}° · mark spacing error ${alignment.error.toFixed(2)} mm`
       : 'No alignment applied.';
     id('PlanHint').textContent = pick ? `Click the programmed location for mark ${pick}.`
@@ -242,14 +248,14 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   }
 
   function importProgram({ file, program, surface, outline }) {
-    drawing = { file, ...opticalCutPaths(program, surface), outline: Array.isArray(outline) ? outline : [] };
+    drawing = { file, ...opticalCutPaths(program, surface), outline: Array.isArray(outline) ? outline : [], workSystem: program.workSystem };
     alignedView = false;
     clearAlignment();
     reference.forEach((mark) => { mark.x.value = mark.y.value = ''; });
     const count = drawing.paths.length;
     id('Source').textContent = `${file} · ${count} passes${drawing.skipped ? ` · ${drawing.skipped} ramp or drill moves skipped` : ''}`;
     repaint();
-    report('Choose two reference marks or confirm the existing G54 board location.');
+    report('Detect board edges, capture reference marks, or confirm the existing work offset.');
   }
   id('UseLoaded').addEventListener('click', () => {
     try { importProgram(getProgram()); } catch (error) { report(unroll(error), true); }
@@ -349,7 +355,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
 
   function checkIdle(current, setup) {
     const currentFrame = opticalFrame(current);
-    if (!currentFrame || current.state !== 'Idle' || current.busy) throw new Error('Home the CNC and wait for an idle G54 position.');
+    if (!currentFrame || current.state !== 'Idle' || current.busy) throw new Error('Home the CNC and wait for an idle position in G54 through G59.');
     if (current.spindle !== 0 || current.probeTriggered) throw new Error('Stop the spindle and release the probe.');
     if (setup && (!inside(setup.scanZ, current.workArea.z) || Math.abs(current.work.z - setup.scanZ) > .02)) {
       throw new Error(`Jog Z in the CNC tab to the camera’s confirmed clearance of ${coord(setup.scanZ)} mm.`);
@@ -440,7 +446,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   id('AcceptEdges').addEventListener('click', async () => {
     try {
       const currentFrame = checkIdle(await command('snapshot'));
-      if (!proposed || !sameOpticalFrame(detected?.frame, currentFrame)) throw new Error('Detect the outline again in the current G54 frame.');
+      if (!proposed || !sameOpticalFrame(detected?.frame, currentFrame)) throw new Error('Detect the outline again in the active work offset.');
       alignment = proposed.alignment;
       acceptedStock = drawing.outline.length ? drawing.outline : proposed.stock.corners;
       proposed = null;
@@ -483,18 +489,19 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   id('Align').addEventListener('click', async () => {
     try {
       const currentFrame = checkIdle(await command('snapshot'), fields(true));
-      if (reference.some(({ capture }) => !sameOpticalFrame(capture?.frame, currentFrame))) throw new Error('Capture both marks in the current G54 frame.');
+      if (reference.some(({ capture }) => !sameOpticalFrame(capture?.frame, currentFrame))) throw new Error(`Capture both marks in the current ${currentFrame.workSystem} frame.`);
       applyAlignment(fitOpticalAlignment(reference.map(({ x, y }) => ({ x: x.valueAsNumber, y: y.valueAsNumber })),
         reference.map(({ capture }) => capture.point)), currentFrame);
       report('Board alignment applied. Review the aligned paths before inspection or milling.');
     } catch (error) { report(unroll(error), true); }
   });
-  id('UseG54').addEventListener('click', async () => {
+  id('UseWorkSystem').addEventListener('click', async () => {
     try {
       const currentFrame = checkIdle(await command('snapshot'));
-      if (!window.confirm('Use the loaded program’s XY coordinates in the current G54 frame? Confirm the board is still in that position.')) return;
+      if (drawing?.workSystem && drawing.workSystem !== currentFrame.workSystem) throw new Error('Align the loaded program to the active work offset first.');
+      if (!window.confirm(`Use the loaded program’s XY coordinates in the current ${currentFrame.workSystem} frame? Confirm the board is still in that position.`)) return;
       applyAlignment(unchangedAlignment, currentFrame);
-      report('Current G54 selected. Verify the physical board location in the camera.');
+      report(`Current ${currentFrame.workSystem} selected. Verify the physical board location in the camera.`);
     } catch (error) { report(unroll(error), true); }
   });
   id('PlanNormal').addEventListener('click', () => { alignedView = false; repaint(); });
@@ -652,7 +659,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
       if (requests.some(({ target }) => !inside(target.x, current.workArea.x) || !inside(target.y, current.workArea.y))) {
         throw new Error('A camera stop falls outside homed travel. Check the camera offset and board alignment.');
       }
-      if (!window.confirm(`Scan ${samples.length} points at G54 Z ${coord(setup.scanZ)} mm? Verify cutter, camera and clamp clearance before the machine moves.`)) return;
+      if (!window.confirm(`Scan ${samples.length} points at ${scanFrame.workSystem} Z ${coord(setup.scanZ)} mm? Verify cutter, camera and clamp clearance before the machine moves.`)) return;
       clearReview();
       alignedView = true;
       id('Progress').max = samples.length;
@@ -680,17 +687,17 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     const setup = fields();
     const current = await command('snapshot');
     const currentFrame = checkIdle(current);
-    if (!sameOpticalFrame(currentFrame, frame)) throw new Error('Align the board in the current homed G54 frame.');
+    if (!sameOpticalFrame(currentFrame, frame)) throw new Error('Align the board in the current homed work offset.');
     if (repair && (!completed || !selected.size)) throw new Error('Complete the inspection and select flagged locations to re-cut.');
     if (!repair && drawing.skipped) throw new Error('Load a dedicated isolation stage with level milling paths before previewing aligned milling.');
     const chosen = repair ? review.filter(({ sample }) => selected.has(sample.id)).map(({ sample }) => sample) : null;
     const sections = opticalSections(drawing.paths, chosen);
-    const text = makeOpticalProgram(sections, alignment, setup, current.workArea);
+    const text = makeOpticalProgram(sections, alignment, { ...setup, workSystem: currentFrame.workSystem }, current.workArea);
     const file = repair ? 'Citadela-Optical-Repair.nc' : 'Citadela-Aligned-Isolation.nc';
     previewProgram({ file, text, surface: setup.surface, startZ: setup.safe, start: current.work,
       outline: (acceptedStock ?? drawing.outline).map((point) => opticalPoint(alignment, point)),
       optical: { frame: currentFrame, spindle: setup.spindle },
-      notice: `${repair ? 'Selected repairs' : 'Aligned isolation'} · ${sections.length} passes · confirm cutter, board top and clearance before starting.` });
+      notice: `${repair ? 'Selected repairs' : 'Aligned isolation'} · ${currentFrame.workSystem} · ${sections.length} passes · confirm cutter, board top and clearance before starting.` });
   }
   id('Repair').addEventListener('click', () => { void preview(true).catch((error) => report(unroll(error), true)); });
   id('Mill').addEventListener('click', () => { void preview(false).catch((error) => report(unroll(error), true)); });
@@ -715,7 +722,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
       stopOperation();
       alignedView = false;
       clearAlignment();
-      report('The controller or G54 frame changed. Align the board again.', true);
+      report('The controller or work offset changed. Align the board again.', true);
     }
     if (visible) { updateMachine(); if (stream && detected) drawCrosshair(); updateActions(); }
   });

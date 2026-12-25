@@ -11,6 +11,9 @@ assert.throws(() => prepareJob('G1 X' + '1'.repeat(90)), /line buffer/);
 assert.equal(prepareJob('G55\nG0X4\nM30', 'G55')[0].text, 'G21G90G17G94G55G0');
 assert.equal(prepareJob('G0X4\nM30', 'G55')[0].text, 'G21G90G17G94G55G0');
 assert.throws(() => prepareJob('G54\nG0X4\nM30', 'G55'), /Line 1 uses G54, but G55 is active/);
+assert.deepEqual(prepareJob('G55\nG0 X4\nM5 M30', 'G55', { keepWorkSystem: true }).map(({ text }) => text),
+  ['G21G90G17G94G55G0', 'N1G55', 'N2G0X4', 'N3M5', 'M5M9']);
+assert.throws(() => prepareJob('G55\nG0 X4\nM30\nG0 X5', 'G55', { keepWorkSystem: true }), /program end/);
 
 let time = 0;
 const writes = [];

@@ -300,7 +300,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         c.workSystem = workSystem;
       }
       const contact = line.match(/^\[PRB:([^:]+):([01])\]$/i);
-      if (contact && c.scale !== null && /^G21 G90 G54 G94 G38\.[23] /.test(c.pending?.command ?? '')) {
+      if (contact && c.scale !== null && /^G21 G90 G5[4-9] G94 G38\.[23] /.test(c.pending?.command ?? '')) {
         const point = vector(contact[1]);
         if (point) c.pending.contact = { ...Object.fromEntries(AXES.map((axis) => [axis, point[axis] * c.scale])), success: contact[2] === '1' };
       }
@@ -423,8 +423,10 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
   }
 
   async function controlledMotion(c, action, request, live) {
-    if (!live.work || !live.machine || live.workSystem !== 'G54' || live.positionUnverified) {
-      throw new Error('Motion requires verified, live G54 work coordinates.');
+    const workSystem = action === 'optical-step' ? request.frame?.workSystem
+      : action === 'tool-probe' ? request.workSystem ?? 'G54' : 'G54';
+    if (!validWorkSystem(workSystem) || !live.work || !live.machine || live.workSystem !== workSystem || live.positionUnverified) {
+      throw new Error('Motion requires a verified live position in the operation’s work offset.');
     }
     const operation = c.operation = { type: action, resetCount: c.resetCount };
     publish();
@@ -443,9 +445,10 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         if (c.reportIndex === previous) continue;
         if (['Alarm', 'Door', 'Hold', 'Estop', 'Sleep'].includes(c.report?.state)) throw new Error(`Controller entered ${c.report.state}.`);
         const state = snapshot();
-        if (state.state === 'Idle' && state.workSystem === 'G54' && state.machine && state.work && test(state)) return state;
+        if (state.workSystem && state.workSystem !== workSystem) throw new Error(`The active work offset changed from ${workSystem}.`);
+        if (state.state === 'Idle' && state.workSystem === workSystem && state.machine && state.work && test(state)) return state;
       }
-      throw new Error('The controller did not verify the expected G54 position.');
+      throw new Error(`The controller did not verify the expected ${workSystem} position.`);
     };
     try {
       return await runCncMotion(action, request, live, {
@@ -454,7 +457,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         setWorkZ: (height) => {
           check();
           c.offset = null;
-          return send(c, `G21 G10 L20 P1 Z${fmt(height)}`, { motion: true });
+          return send(c, `G21 G10 L20 P${Number(workSystem.slice(1)) - 53} Z${fmt(height)}`, { motion: true });
         },
         sample: (data) => emit({ type: 'surface-sample', ...data }),
       });
@@ -483,8 +486,8 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     return controlledMotion(c, 'ai-motion', { moves, workspace: reviewedWorkspace }, live);
   }
 
-  async function checkReviewedProgram(text, live, allowStationary = false) {
-    const blocks = prepareJob(text);
+  async function checkReviewedProgram(text, live, allowStationary = false, keepWorkSystem = false) {
+    const blocks = prepareJob(text, live.workSystem ?? 'G54', { keepWorkSystem });
     const { parseGcode } = await import('../src/gcodePreview.js');
     let program;
     try { program = parseGcode(text, { start: live.work }); }
@@ -568,25 +571,27 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     if (c.fault || live.state === 'Waiting for status') throw new Error('Wait for a live controller status.');
     if (live.busy) throw new Error('Wait for the current CNC command to finish.');
     if (['start-job', 'check-job', 'start-macro', 'start-reviewed-program', 'start-optical-job'].includes(action)) {
-      const plain = action === 'start-job' || action === 'check-job';
+      const optical = action === 'start-optical-job';
+      const reviewed = action === 'start-reviewed-program' || optical;
       const workSystem = live.workSystem;
       if (live.state !== 'Idle' || !validWorkSystem(workSystem) || !live.work || positionUnverified) {
         throw new Error('Start requires an idle controller and a live, verified work position.');
       }
-      if ((!plain || request.setup) && workSystem !== 'G54') throw new Error('This operation requires G54. Select it in CNC → Machine and verify its work zero.');
+      if ((action === 'start-macro' || action === 'start-reviewed-program') && workSystem !== 'G54') {
+        throw new Error('This operation requires G54. Select it in CNC → Machine and verify its work zero.');
+      }
       if (request.workSystem && workSystem !== request.workSystem) throw new Error('The active work offset changed. Review the job again.');
       if (typeof request.key !== 'string' || request.key.length > 80) throw new Error('Load a G-code program first.');
-      const optical = action === 'start-optical-job';
-      const reviewed = action === 'start-reviewed-program' || optical;
       if (optical) {
         const { frame, spindle } = request;
         const minimum = Math.max(1, Number(c.settings.get('31') ?? 0));
         const maximum = Number(c.settings.get('30'));
         const spindleCodes = typeof request.text === 'string' ? [...request.text.matchAll(/^M3 S(\d+)$/gm)] : [];
-        if (!frame || frame.homeId !== live.homeId || frame.connectionId !== live.connectionId ||
+        if (!frame || frame.workSystem !== workSystem || !live.machine ||
+            frame.homeId !== live.homeId || frame.connectionId !== live.connectionId ||
             AXES.some((axis) => !Number.isFinite(frame.offset?.[axis]) ||
               Math.abs(live.machine[axis] - live.work[axis] - frame.offset[axis]) > .005)) {
-          throw new Error('The homing or G54 frame changed. Align and preview the optical program again.');
+          throw new Error('The homing or work offset changed. Align and preview the optical program again.');
         }
         if (Number(c.settings.get('32')) === 1 || !Number.isFinite(maximum) ||
             !Number.isInteger(spindle) || spindle < minimum || spindle > maximum ||
@@ -595,11 +600,11 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
             ? `Use milling mode and set the optical job spindle between ${minimum} and ${maximum} RPM.`
             : 'The controller has not reported its milling spindle range. Read its settings.');
         }
-        request = { ...request, workspace: verifiedWorkspace(live), setup: {
-          id: frame.connectionId, ...frame.offset, clearance: request.clearance,
+        request = { ...request, workspace: verifiedWorkspace(live, workSystem), setup: {
+          id: frame.connectionId, ...frame.offset, workSystem, clearance: request.clearance,
         } };
       }
-      if (reviewed && !sameWorkspace(verifiedWorkspace(live), request.workspace)) throw new Error('The reviewed CNC setup changed.');
+      if (reviewed && !sameWorkspace(verifiedWorkspace(live, workSystem), request.workspace)) throw new Error('The reviewed CNC setup changed.');
       if (action === 'start-macro' && !live.homed) throw new Error('Home the connected machine before running a macro.');
       if (action === 'start-macro' && (typeof request.text !== 'string' || request.text.length > 8000)) {
         throw new Error('Enter a G-code macro of up to 8,000 characters.');
@@ -607,18 +612,20 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       function verifySetup(state) {
         if (!request.setup) return;
         const { id, x, y, z, clearance } = request.setup;
-        if (state.connectionId !== id || !state.machine || !state.work || ![x, y, clearance].every(Number.isFinite) ||
+        if (state.connectionId !== id || state.workSystem !== (request.setup.workSystem ?? 'G54') ||
+            !state.machine || !state.work || ![x, y, clearance].every(Number.isFinite) ||
             (z !== undefined && (!Number.isFinite(z) || Math.abs(state.machine.z - state.work.z - z) > .005)) ||
             Math.abs(state.machine.x - state.work.x - x) > .005 || Math.abs(state.machine.y - state.work.y - y) > .005) {
-          throw new Error('The controller or the verified G54 setup changed.');
+          throw new Error(`The controller or the verified ${request.setup.workSystem ?? 'G54'} setup changed.`);
         }
         if (state.work.z + .0005 < clearance) throw new Error(`Retract to at least Z ${clearance} mm before starting this operation.`);
       }
       verifySetup(live);
       if (!request.start || AXES.some((axis) => !Number.isFinite(request.start[axis]) ||
           Math.abs(request.start[axis] - live.work[axis]) > .05)) throw new Error('The confirmed start position changed. Review it before starting.');
-      const checked = reviewed ? await checkReviewedProgram(request.text, request.workspace, request.stationary) : null;
-      const blocks = checked?.blocks ?? prepareJob(request.text, workSystem);
+      const keepWorkSystem = Boolean(request.setup);
+      const checked = reviewed ? await checkReviewedProgram(request.text, request.workspace, request.stationary, keepWorkSystem) : null;
+      const blocks = checked?.blocks ?? prepareJob(request.text, workSystem, { keepWorkSystem });
       const capacity = c.receiveCapacity || c.report.buffer;
       if (capacity && blocks.some((block) => block.text.length + 1 > capacity)) {
         throw new Error('A G-code block exceeds the controller’s reported receive buffer.');
@@ -649,7 +656,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       if (action === 'start-macro' && (!current.homed || current.homeId !== live.homeId)) {
         throw new Error('Homing changed. Review the macro before starting.');
       }
-      if (reviewed && !sameWorkspace(verifiedWorkspace(current), request.workspace)) throw new Error('The reviewed CNC setup changed.');
+      if (reviewed && !sameWorkspace(verifiedWorkspace(current, workSystem), request.workspace)) throw new Error('The reviewed CNC setup changed.');
       if (action === 'start-macro' && parsed?.moves.some(({ to }) => AXES.some((axis) => {
         const range = current.workArea?.[axis];
         return !range || to[axis] < range.min || to[axis] > range.max;
@@ -765,13 +772,14 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     }
     if (action === 'tool-touch-off') {
       const { id, machineZ, height } = request;
-      if (live.connectionId !== id || live.workSystem !== 'G54' || !live.work || !live.machine ||
+      const workSystem = request.workSystem ?? 'G54';
+      if (!validWorkSystem(workSystem) || live.connectionId !== id || live.workSystem !== workSystem || !live.work || !live.machine ||
           live.spindle > 0 || positionUnverified || !Number.isFinite(machineZ) || Math.abs(machineZ - live.machine.z) > .005) {
-        throw new Error('Refresh the verified G54 position before setting the new tool’s Z reference.');
+        throw new Error(`Refresh the verified ${workSystem} position before setting the new tool’s Z reference.`);
       }
       if (!Number.isFinite(height) || height < 0 || height > 100) throw new Error('Enter a touch-off height from 0 to 100 mm.');
       c.offset = null;
-      await send(c, `G21 G10 L20 P1 Z${fmt(height)}`, { motion: true });
+      await send(c, `G21 G10 L20 P${Number(workSystem.slice(1)) - 53} Z${fmt(height)}`, { motion: true });
       if (connection === c) write(c, '?');
       return;
     }

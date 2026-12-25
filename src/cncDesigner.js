@@ -416,7 +416,6 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem
   });
   function syncMulti() {
     lookup('cncDesignExport').textContent = multiInput.checked ? 'Export CNC job' : 'Export G-code';
-    lookup('cncDesignOffsetField').hidden = multiInput.checked;
     inspector();
   }
   multiInput.addEventListener('change', () => { syncMulti(); persist(); });
@@ -429,8 +428,9 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem
       if (!stockForm.reportValidity() || (selected && !itemForm.reportValidity())) return;
       try {
         const prepared = items.map((item) => ({ ...item, renderArt: geometry(item) }));
-        const job = multiInput.checked ? planCncSequence(stock, prepared, getPcbMillingSettings)
-          : planCncDesign({ ...stock, workSystem: selectedWorkSystem() }, prepared);
+        const jobSettings = { ...stock, workSystem: selectedWorkSystem() };
+        const job = multiInput.checked ? planCncSequence(jobSettings, prepared, getPcbMillingSettings)
+          : planCncDesign(jobSettings, prepared);
         status.textContent = job.notice;
         await output(job);
       } catch (error) {

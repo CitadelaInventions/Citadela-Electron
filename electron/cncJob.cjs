@@ -4,7 +4,7 @@ const FOOTER = 'M5M9';
 const validWorkSystem = (value) => /^G5[4-9]$/.test(value ?? '');
 const travelAlarm = (message) => /^ALARM:2(?:\D|$)/i.test(message) ? `${message} · Firmware soft limit. The target exceeds machine travel.` : message;
 
-function prepareJob(text, workSystem = 'G54') {
+function prepareJob(text, workSystem = 'G54', { keepWorkSystem = false } = {}) {
   if (typeof text !== 'string' || text.length > 10_000_000) throw new Error('Choose a G-code file up to 10 MB.');
   if (!validWorkSystem(workSystem)) throw new Error('Select a work coordinate system from G54 to G59.');
   const blocks = [{ line: 0, text: `G21G90G17G94${workSystem}G0` }];
@@ -32,7 +32,12 @@ function prepareJob(text, workSystem = 'G54') {
       if (word[0] === 'M' && [2, 30].includes(code)) ended = true;
     }
     if (!motion.length) continue;
-    const numbered = `N${line}${motion.join('')}`;
+    // Grbl's M2/M30 resets the fixture to G54. Our drained footer stops the
+    // spindle and coolant while keeping the fixture for inspection/tool changes.
+    const streamed = keepWorkSystem && ended
+      ? motion.filter((word) => word[0] !== 'M' || ![2, 30].includes(Number(word.slice(1)))) : motion;
+    if (!streamed.length) continue;
+    const numbered = `N${line}${streamed.join('')}`;
     if (numbered.length > 79) throw new Error(`Line ${line}: block exceeds the Grbl line buffer.`);
     blocks.push({ line, text: numbered });
   }

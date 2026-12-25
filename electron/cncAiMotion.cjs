@@ -18,26 +18,27 @@ const cncAiSchema = {
   },
 };
 
-function verifiedWorkspace(live) {
+function verifiedWorkspace(live, workSystem = 'G54') {
   if (!live.connected || !live.homed || live.positionUnverified || !live.homeId) {
-    throw new Error('Home the connected machine before planning or running AI motion.');
+    throw new Error('Home the connected machine before reviewing or running this operation.');
   }
-  if (!live.work || !live.machine || live.workSystem !== 'G54' || live.state !== 'Idle' || live.busy) {
-    throw new Error('Wait for a live, idle G54 position.');
+  if (!live.work || !live.machine || live.workSystem !== workSystem || live.state !== 'Idle' || live.busy) {
+    throw new Error(`Wait for a live, idle ${workSystem} position.`);
   }
   if (!axes.every((axis) => {
     const bounds = live.workArea?.[axis];
     return Number.isFinite(live.work[axis]) && Number.isFinite(live.machine[axis]) && bounds &&
       Number.isFinite(bounds.min) && Number.isFinite(bounds.max) && bounds.max > bounds.min;
   })) throw new Error('Verify the controller’s XYZ travel settings after homing.');
-  if (live.spindle !== 0 || live.probeTriggered) throw new Error('Stop the spindle and release the probe input before requesting AI motion.');
+  if (live.spindle !== 0 || live.probeTriggered) throw new Error('Stop the spindle and release the probe input before continuing.');
   return {
-    connectionId: live.connectionId, homeId: live.homeId, work: live.work, machine: live.machine, limits: live.workArea,
+    connectionId: live.connectionId, homeId: live.homeId, workSystem, work: live.work, machine: live.machine, limits: live.workArea,
   };
 }
 
 function sameWorkspace(a, b) {
   return a.connectionId === b.connectionId && a.homeId === b.homeId &&
+    (a.workSystem ?? 'G54') === (b.workSystem ?? 'G54') &&
     axes.every((axis) => Math.abs(a.work[axis] - b.work[axis]) <= .005 &&
       Math.abs(a.machine[axis] - b.machine[axis]) <= .005 &&
       Math.abs(a.limits[axis].min - b.limits[axis].min) <= .005 && Math.abs(a.limits[axis].max - b.limits[axis].max) <= .005);
@@ -52,9 +53,9 @@ function planSettings(request) {
   return { safe: round(safe), xyFeed: round(xyFeed), zFeed: round(zFeed) };
 }
 
-function motionLine(target, feed) {
+function motionLine(target, feed, workSystem = 'G54') {
   const words = Object.entries(target).map(([axis, value]) => `${axis.toUpperCase()}${value}`).join(' ');
-  return `G21 G90 G54 G94 G1 ${words} F${feed}`;
+  return `G21 G90 ${workSystem} G94 G1 ${words} F${feed}`;
 }
 
 function compileAiMotion(proposal, settings, workspace) {

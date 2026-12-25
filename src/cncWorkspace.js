@@ -4,7 +4,7 @@ import { createCncScene } from './cncScene.js';
 import { createCncMachinePanel } from './cncMachinePanel.js';
 import { createCncSenderOptions } from './cncSenderOptions.js';
 import { trackLiveProgress } from './cncLiveProgress.js';
-import { readCncSequence } from './cncSequence.js';
+import { readCncSequence, retargetCncSequence } from './cncSequence.js';
 import { createCncToolChange } from './cncToolChange.js';
 import { createCncSurfaceProbe } from './cncSurfaceProbe.js';
 import { createCncMacros } from './cncMacros.js';
@@ -44,7 +44,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let sequence;
   let aiProgramKey;
   const activeWorkSystem = () => /^G5[4-9]$/.test(liveState?.workSystem ?? '') ? liveState.workSystem : null;
-  const jobWorkSystem = () => source?.stages || source?.optical ? 'G54' : program?.workSystem;
+  const jobWorkSystem = () => source?.workSystem ?? source?.optical?.frame?.workSystem ?? program?.workSystem;
   const command = (action, data) => window.cncMachine?.command(action, data);
   const surface = createCncSurfaceProbe({ command, show: (drawing) => getScene().setMeasuredSurface(drawing), fit: () => getScene().fit() });
   const macros = createCncMacros(command);
@@ -141,6 +141,10 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     selectOffset.hidden = !mismatch || locked;
     selectOffset.disabled = !connectionReady;
     selectOffset.textContent = targetWorkSystem ? `Select ${targetWorkSystem} for this file` : '';
+    const retarget = element('cncRetargetSequence');
+    retarget.hidden = !source?.stages || !mismatch || locked;
+    retarget.disabled = !connectionReady;
+    retarget.textContent = `Use ${activeWorkSystem() ?? 'active work offset'} for this job`;
     element('cncRunStart').disabled = locked || !source || !connectionReady || mismatch || Boolean(source.stages && !state.machine);
     const check = element('cncCheckJob');
     check.hidden = !source || Boolean(source.optical || source.stages);
@@ -464,7 +468,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
         program = parsed;
         previewSurface = 0;
         sequence = { id: state.connectionId, x: state.machine.x - state.work.x, y: state.machine.y - state.work.y,
-          index: 0, phase: 'running', reviewToken: token };
+          workSystem: state.workSystem, index: 0, phase: 'running', reviewToken: token };
       }
       return { ...result, key };
     } finally { starting = false; updateLiveJob(); }
@@ -491,8 +495,8 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     if (first) {
       const { connectionId: id, work, machine } = state;
       const x = machine.x - work.x, y = machine.y - work.y, z = machine.z - work.z;
-      setup = { id, x, y, z, clearance: first.startZ };
-      sequence = { id, x, y, index: 0, phase: 'running' };
+      setup = { id, x, y, z, workSystem: state.workSystem, clearance: first.startZ };
+      sequence = { id, x, y, workSystem: state.workSystem, index: 0, phase: 'running' };
     }
     try { await runStage(first ?? source, setup); }
     catch (error) { endSequence(error.message.replace(/^Error invoking remote method .*?: Error: /, '')); }
@@ -502,6 +506,13 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     if (!workSystem) return;
     try { await command('work-system', { workSystem }); element('cncRunError').textContent = ''; }
     catch (error) { element('cncRunError').textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
+  });
+  element('cncRetargetSequence').addEventListener('click', () => {
+    const workSystem = activeWorkSystem();
+    if (!source?.stages || !workSystem || element('cncRetargetSequence').disabled) return;
+    if (!window.confirm(`Use ${workSystem} for every operation in this job? Confirm the stock is set to the ${workSystem} work zero. The job’s coordinates stay the same.`)) return;
+    try { loadSequence(retargetCncSequence(source, workSystem)); element('cncRunError').textContent = ''; }
+    catch (error) { element('cncRunError').textContent = error.message; }
   });
   element('cncCheckJob').addEventListener('click', async () => {
     if (!source || element('cncCheckJob').disabled) return;

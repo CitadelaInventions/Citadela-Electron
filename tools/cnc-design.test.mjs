@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_STOCK, designGeometry, planCncDesign } from '../src/cncDesignModel.js';
 import { traceArtwork, svgArtworkPaths } from '../src/cncArtwork.js';
 import { parseGcode } from '../src/gcodePreview.js';
-import { planCncSequence, readCncSequence } from '../src/cncSequence.js';
+import { planCncSequence, readCncSequence, retargetCncSequence } from '../src/cncSequence.js';
 
 const profile = { name: 'Board cutout', type: 'rectangle', x: 30, y: 30, width: 20, height: 10,
   rotation: 0, depth: 3, operation: 'outside', tabs: true, tabCount: 2, tabWidth: 3, tabHeight: .6 };
@@ -19,6 +19,17 @@ assert.deepEqual(multi.stages.map(({ name }) => name), ['Mill', 'Drill', 'Drill'
 assert.match(multi.stages[1].bit, /0\.8 mm/);
 assert.match(multi.stages[2].bit, /1\.2 mm/);
 assert.deepEqual(readCncSequence(multi.text).stages, multi.stages);
+const g55Job = planCncSequence({ ...DEFAULT_STOCK, workSystem: 'G55' }, [profile, drill]);
+assert.equal(readCncSequence(g55Job.text).workSystem, 'G55');
+const retargeted = retargetCncSequence(multi, 'G55');
+assert.equal(readCncSequence(retargeted.text).workSystem, 'G55');
+for (const [index, stage] of retargeted.stages.entries()) {
+  const start = { x: 0, y: 0, z: stage.startZ };
+  assert.deepEqual(parseGcode(stage.text, { start }).moves, parseGcode(multi.stages[index].text, { start }).moves);
+}
+const mixedOffsets = JSON.parse(retargeted.text);
+mixedOffsets.stages[1].text = mixedOffsets.stages[1].text.replaceAll('G55', 'G54');
+assert.throws(() => readCncSequence(JSON.stringify(mixedOffsets)), /same work offset/);
 const tampered = JSON.parse(multi.text);
 tampered.stages[1].text = tampered.stages[1].text.replace('M5\nM30', 'M30');
 assert.throws(() => readCncSequence(JSON.stringify(tampered)), /stop the spindle/);
