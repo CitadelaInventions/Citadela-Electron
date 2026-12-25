@@ -40,7 +40,7 @@ import { createCncDesigner } from './cncDesigner.js';
 import { createPcbCncDesign } from './pcbCncDesign.js';
 import { effectiveCutDiameter } from './pcbMilling.js';
 import { installAppearance } from './appearance.js';
-import { createExampleCircuit } from './examples.js';
+import { catalogLabOptions, createExampleCircuit } from './examples.js';
 import { buildPromptScheme, missingSchemeRequirements } from './aiSchemePipeline.js';
 import { isEditRequest } from './aiEditRouter.js';
 import { applyCircuitEdit } from './aiCircuitEditor.js';
@@ -63,6 +63,10 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const viewport = $('viewport');
+const catalogExamples = document.createElement('optgroup');
+catalogExamples.label = 'Catalog labs';
+for (const { key, title } of catalogLabOptions) catalogExamples.append(new Option(title, key));
+$('exampleCircuit').append(catalogExamples);
 const openMosfetPicker = createMosfetPicker($('mosfetPicker'));
 const openBjtPicker = createCatalogPicker($('bjtPicker'), { models: bjtModels, getModel: getBjtModel,
   baseType: bjtBaseType, ratings: bjtRatings, titleFor: (type) =>
@@ -257,6 +261,7 @@ let unsubscribeSimulation = null, unsubscribeObserving = null;
 const remotePreview = previewOnly && Boolean(window.previewSync?.onSimulation);
 let previewObserving = false, previewRevision = 0, lastPreviewFrame = -Infinity;
 let placing = null, selection = null, wireStart = null, drag = null;
+let placementPreview = null;
 let microscopeTargetWireId = null;
 let running = true, lastFrame = performance.now(), frameId = 0;
 const modelClock = createModelClock({ targetWallStepsPerSecond: 120,
@@ -498,6 +503,7 @@ function switchView(next) {
   if (previewOnly || !['preview', 'schematic', 'pcb', 'designer', 'cnc', 'optical'].includes(next)) return;
   if (['pcb', 'designer', 'cnc', 'optical'].includes(next)) cancelPendingAction();
   activeTab = next;
+  forEachView((view) => view.setPlacementPreview?.(null));
   $('inspectElectrons').setAttribute('aria-expanded', String(next === 'preview' &&
     !$('electronMicroscopePanel').hidden));
   document.querySelector('.stage').dataset.view = next;
@@ -565,6 +571,8 @@ function updateInteractionState() {
 
 function cancelPendingAction() {
   placing = null;
+  placementPreview = null;
+  forEachView((view) => view.setPlacementPreview?.(null));
   wireStart = null;
   sharedWirePreview(null, null);
   sharedSelection(selection);
@@ -608,6 +616,7 @@ function pickCatalogPart(type, callback) {
 function preparePart(type) {
   cancelPendingAction();
   placing = type;
+  placementPreview = placementComponent(type, { x: 0, y: 0 }, 'placement-preview');
   updateInteractionState();
 }
 
@@ -1617,6 +1626,9 @@ function inspector() {
     if (electrical?.type === part.type) {
       holder.append(partDatasheet('Part specifications', electrical, electricalRatings(electrical),
         electricalInstructions(electrical), electrical.subtype));
+    } else if (definition.datasheet) {
+      holder.append(partDatasheet('Part specifications', { model: definition.label, source: definition.datasheet },
+        [], definition.guide));
     }
     const thermalParameters = parameters.filter(([key]) =>
       ['thermalResistance', 'thermalCapacity'].includes(key));
@@ -1945,20 +1957,31 @@ function deleteSelected() {
   status('Removed selected item');
 }
 
-function place(type, clientX, clientY, view = activeEditor()) {
+function snappedPlacement(clientX, clientY, view) {
   const point = view.getWorldPoint(clientX, clientY);
-  if (!point) return;
+  if (!point) return null;
   const b = view.boardBounds;
   const x = Math.max(b.minX, Math.min(b.maxX, Math.round(point.x * 4) / 4));
   const y = Math.max(b.minY, Math.min(b.maxY, Math.round(point.y * 4) / 4));
+  return { x, y };
+}
+
+function placementComponent(type, { x, y }, id) {
   const template = templateForPlacement(type);
   const preset = placementPreset(type);
   const baseType = preset?.type || template?.baseType || type;
   const part = template
-    ? createComponentFromTemplate(template, x, y, freshId(baseType))
-    : createComponent(baseType, x, y, freshId(baseType));
+    ? createComponentFromTemplate(template, x, y, id ?? freshId(baseType))
+    : createComponent(baseType, x, y, id ?? freshId(baseType));
   if (preset) preset.apply(part, preset.part);
   if (baseType === 'arduino_uno' && !template) part.params.usbPower = true;
+  return part;
+}
+
+function place(type, clientX, clientY, view = activeEditor()) {
+  const point = snappedPlacement(clientX, clientY, view);
+  if (!point) return;
+  const part = placementComponent(type, point);
   commit(() => doc.components.push(part));
   select({ kind: 'component', componentId: part.id });
   const pins = getComponentDefinition(part.type)?.pins ?? [];
@@ -2087,6 +2110,7 @@ function pointerMove(event, view) {
     return;
   }
   const hit = view.hitTest(event.clientX, event.clientY);
+  if (placing) view.setPlacementPreview?.(placementPreview, hit ? null : snappedPlacement(event.clientX, event.clientY, view));
   showTerminal(view, hit, event);
   view.setHover(hit);
   updateCursor(view, hit);
@@ -2357,7 +2381,10 @@ function bindEditor(view, container) {
   tooltip.hidden = true;
   container.append(tooltip);
   terminalTooltips.set(view, tooltip);
-  view.canvas.addEventListener('pointerleave', () => { tooltip.hidden = true; });
+  view.canvas.addEventListener('pointerleave', () => {
+    tooltip.hidden = true;
+    view.setPlacementPreview?.(placementPreview, null);
+  });
   view.canvas.addEventListener('pointerdown', (event) => pointerDown(event, view), true);
   view.canvas.addEventListener('pointermove', (event) => pointerMove(event, view), true);
   view.canvas.addEventListener('pointerup', pointerUp, true);

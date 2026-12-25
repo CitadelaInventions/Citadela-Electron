@@ -6,9 +6,10 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { COMPONENT_LIST } from '../src/componentCatalog.js';
 import { hardwareDefinitions } from '../src/hardwareDefinitions.js';
+import { interactiveParts } from '../src/interactiveParts.js';
 import { COPPER_ATOMS_PER_M3 } from '../src/electronPhysics.js';
 
-assert.equal(COMPONENT_LIST.length, 72 + hardwareDefinitions.length);
+assert.equal(COMPONENT_LIST.length, 72 + hardwareDefinitions.length + interactiveParts.length);
 
 const root = path.resolve(import.meta.dirname, '..');
 const packaged = process.env.ELECTRON_EXECUTABLE || process.argv[2];

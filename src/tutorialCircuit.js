@@ -1,4 +1,5 @@
 import { createComponent, getComponentDefinition } from './componentCatalog.js';
+import { isEducationChip } from './educationChips.js';
 
 const directions = {
   vsource: 'Connect the load between positive and negative. Use the negative terminal as the return reference.',
@@ -105,8 +106,86 @@ function build(type, overrides) {
     connect(p, 'p', resistor, 'a'); connect(resistor, 'b', target, pinA); ground(target, pinB);
   };
   let controls = [];
-  let guide = directions[type] || directions[model];
-  if (['vsource', 'acsource', 'battery', 'isource', 'thermocouple', 'solar_cell'].includes(model)) {
+  let guide = definition.guide || directions[type] || directions[model];
+  if (isEducationChip(type)) {
+    const power = source(5, 'supply', -4.6, -.5);
+    connect(power, 'p', target, 'vcc');
+    ground(target, 'gnd');
+    const consumer = load('chip-load', 4, -.4, 470);
+    const clock = (id, x, y, frequency) => add('clock', id, id === 'clock' ? 'Clock' : 'Latch clock', x, y, { frequency });
+    const driver = (id, x, y, value) => add('logic_input', id, id, x, y, { value });
+    if (type === 'ne555') {
+      const trig = source(4, 'trigger', -4.3, 2.2);
+      const threshold = source(0, 'threshold', 2.2, 2.2);
+      connect(trig, 'p', target, 'trig');
+      connect(threshold, 'p', target, 'thresh');
+      connect(power, 'p', target, 'reset');
+      connect(target, 'out', consumer, 'a');
+      ground(consumer, 'b');
+      controls = [slider(trig, 'voltage', 'Trigger voltage · V', 0, 5, .1),
+        slider(threshold, 'voltage', 'Threshold voltage · V', 0, 5, .1)];
+    } else if (type === 'l293d') {
+      const first = driver('Input A', -.5, 2.1, true);
+      const second = driver('Input B', 2.3, 2.1, false);
+      connect(power, 'p', target, 'vmotor');
+      connect(power, 'p', target, 'enable1');
+      ground(target, 'enable2');
+      connect(first, 'out', target, 'in0');
+      connect(second, 'out', target, 'in1');
+      connect(target, 'out0', consumer, 'a');
+      connect(target, 'out1', consumer, 'b');
+      controls = [toggle(first, 'value', 'Input A'), toggle(second, 'value', 'Input B')];
+    } else {
+      const driveClock = clock('clock', -4.3, 2, 2);
+      connect(driveClock, 'out', target, 'clock');
+      ground(consumer, 'b');
+      controls = [slider(driveClock, 'frequency', 'Clock frequency · Hz', .2, 8, .2)];
+      if (type === 'cd4017') {
+        const reset = driver('Reset', 2.5, 2, false);
+        connect(reset, 'out', target, 'reset');
+        ground(target, 'inhibit');
+        connect(target, 'q1', consumer, 'a');
+        controls.push(toggle(reset, 'value', 'Reset counter'));
+      } else {
+        const serial = driver('Serial data', .1, 2.2, true);
+        const latch = clock('latch', 2.9, 2.3, .7);
+        connect(power, 'p', target, 'clear');
+        ground(target, 'enable');
+        connect(serial, 'out', target, 'data');
+        connect(latch, 'out', target, 'latch');
+        connect(target, 'q0', consumer, 'a');
+        controls.push(toggle(serial, 'value', 'Serial data high'));
+      }
+    }
+  } else if (model === 'interactive_part') {
+    const power = source();
+    const pins = new Set(definition.pins.map(({ id }) => id));
+    const consumer = load('meter-load', 4, -.35, 10000);
+    ground(consumer, 'b');
+    if (pins.has('vcc')) {
+      connect(power, 'p', target, 'vcc');
+      ground(target, 'gnd');
+      const signal = pins.has('out') ? 'out' : pins.has('echo') ? 'echo' : 'sig';
+      connect(target, signal, consumer, 'a');
+      if (pins.has('trig') || pins.has('sig')) {
+        const clock = add('clock', 'trigger', 'Trigger pulses', -3, 2.2, { frequency: 10, dutyCycle: .025 });
+        if (pins.has('trig')) connect(clock, 'out', target, 'trig');
+        else {
+          clock.params.outputResistance = 1500;
+          connect(clock, 'out', target, 'sig');
+        }
+      }
+      if (type === 'hall_switch') {
+        const pullup = load('pullup', 2, 1.8, 4700);
+        connect(power, 'p', pullup, 'a'); connect(pullup, 'b', target, 'out');
+      }
+    } else {
+      const input = pins.has('a') ? 'a' : 'r1', output = pins.has('b') ? 'b' : 'c1';
+      connect(power, 'p', target, input); connect(target, output, consumer, 'a');
+      if (pins.has('h1')) { connect(power, 'p', target, 'h1'); ground(target, 'h2'); }
+    }
+    controls = definition.controls.map((control) => ({ ...control, part: target }));
+  } else if (['vsource', 'acsource', 'battery', 'isource', 'thermocouple', 'solar_cell'].includes(model)) {
     const [a, b] = definition.pins.map(({ id }) => id);
     const resistor = load('load', 3.5, .2, model === 'thermocouple' ? 100000 : 100);
     connect(target, a, resistor, 'a'); ground(resistor, 'b'); ground(target, b);

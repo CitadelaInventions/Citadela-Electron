@@ -327,7 +327,43 @@ export function physicalComponentModel(component, useCad = true) {
   const definition = getComponentDefinition(component.type);
   const type = definition?.visualModel ?? component.type;
   const pins = definition?.pins || [];
-  if (definition?.hardware) {
+  if (type === 'ultrasonic_hcsr04' || type === 'ultrasonic_ping') {
+    boardPins(group, pins);
+    box(group, 1.24, .69, .08, 0, 0, .38, type === 'ultrasonic_ping' ? 0x277b59 : 0x224c9a, {}, .04);
+    for (const x of [-.32, .32]) {
+      cylinder(group, .205, .28, x, .025, .57, STEEL, 'z', { metalness: .8, roughness: .28 });
+      cylinder(group, .16, .025, x, .025, .715, 0x333b40, 'z');
+      for (const row of [-.065, -.024, .022, .067]) box(group, .21, .009, .006, x, row + .025, .732, 0x7d8485);
+    }
+    text(group, type === 'ultrasonic_ping' ? 'PING' : 'HC-SR04', 0, -.275, .436, .60, .12);
+  } else if (type === 'pir_motion') {
+    boardPins(group, pins);
+    box(group, 1.1, .84, .09, 0, 0, .38, 0x1e6e52, {}, .05);
+    const lens = new THREE.Mesh(new THREE.SphereGeometry(.30, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      material(0xf0f0dc, { flatShading: true, roughness: .6 }));
+    lens.rotation.x = Math.PI / 2;
+    lens.position.z = .44;
+    group.add(lens);
+  } else if (type === 'microphone') {
+    boardPins(group, pins);
+    cylinder(group, .32, .21, 0, 0, .5, STEEL, 'z', { metalness: .72 });
+    cylinder(group, .248, .014, 0, 0, .61, 0x303940, 'z');
+    cylinder(group, .065, .011, 0, .11, .623, 0xacaaa1, 'z');
+  } else if (type === 'keypad4x4') {
+    boardPins(group, pins);
+    box(group, 1.1, 1.4, .11, 0, 0, .42, 0x252c39, {}, .07);
+    const values = '123A456B789C*0#D';
+    for (let i = 0; i < values.length; i += 1) {
+      const x = (i % 4 - 1.5) * .22, y = (1.5 - Math.floor(i / 4)) * .27;
+      box(group, .18, .21, .044, x, y, .49, i % 4 === 3 ? 0xa84035 : 0x354988, {}, .02);
+      text(group, values[i], x, y, .52, .17, .15);
+    }
+  } else if (type === 'flex_sensor' || type === 'force_sensor') {
+    boardPins(group, pins);
+    const height = type === 'flex_sensor' ? .26 : .48;
+    box(group, 1.14, height, .04, 0, 0, .43, 0x352f24, {}, .09);
+    box(group, .91, height * .63, .014, 0, 0, .46, 0x9b7c42, {}, .07);
+  } else if (definition?.hardware) {
     hardwarePackage(group, component, definition);
   } else if (type === 'resistor') {
     axialResistor(group, component);

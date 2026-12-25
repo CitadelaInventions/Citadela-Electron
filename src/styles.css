@@ -844,7 +844,8 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .schematic-svg .schematic-symbol-accent { stroke: var(--view-schematic-accent, var(--brand-dark)); }
 .schematic-svg .schematic-led-on .schematic-symbol-accent { stroke: #ffb477; }
 .schematic-svg :is(.schematic-text, .schematic-component-name, .schematic-board-label) { fill: var(--view-schematic-label, var(--text)); }
-.schematic-svg .schematic-pin { fill: var(--view-schematic-pin, var(--brand)); }
+.schematic-svg .schematic-pin { fill: var(--view-schematic-pin, #7a7468); stroke: #f3ede1; stroke-width: .018; }
+.schematic-placement-preview { opacity: .53; pointer-events: none; }
 .schematic-svg .schematic-pin:is(.is-hovered, .is-selected) { fill: #fff3c9; }
 .workspace-modal { width: min(565px, calc(100vw - 32px)); max-height: calc(100vh - 38px); padding: 22px; border: 1px solid #bcdad3; border-radius: 17px; color: var(--text); background: #fbfffe; box-shadow: 0 24px 70px #163c4840; }
 .workspace-modal::backdrop { background: #1837407d; backdrop-filter: blur(2px); }
@@ -1396,3 +1397,20 @@ body[data-startup="revealing"] .app-shell { animation: citadela-workspace-in 230
 @media (prefers-reduced-motion: reduce) {
   body[data-startup="revealing"] .app-shell { animation: none; }
 }
+.optical-edge-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(78px,1fr)); gap: .45rem; margin-block: .4rem; }
+.optical-edge-fields label { display: grid; gap: .2rem; font-size: .73rem; }
+.optical-edge-fields input { min-width: 0; width: 100%; }
+.optical-detected-edge { fill: none; stroke: #f7a94c; stroke-dasharray: 6 3; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.optical-corner { fill: #f7a94c; stroke: #faf4e9; stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.tutorial-pulse-legend { display: flex; flex-wrap: wrap; gap: .45rem 1rem; color: var(--muted); font-size: .73rem; }
+.tutorial-pulse-legend span { display: inline-flex; gap: .4rem; align-items: center; }
+.tutorial-pulse-legend i { width: .9rem; height: .23rem; border-radius: .2rem; background: #0da896; }
+.tutorial-pulse-legend i.reverse { background: #d87632; }
+.tutorial-pulse-legend i.voltage { background: #8d71d5; }
+.tutorial-actions label { display: inline-flex; align-items: center; gap: .35rem; margin-inline-start: auto; font-size: .77rem; }
+#tutorialCircuit .schematic-signal-pulse { stroke-width: .114; filter: drop-shadow(0 0 .025px currentColor); }
+.mosfet-option { display: flex; gap: .75rem; align-items: flex-start; }
+.catalog-option-details { flex: 1; min-width: 0; display: block; }
+.catalog-reference-photo { width: clamp(56px, 17%, 100px); flex: none; display: grid; gap: .3rem; text-align: center; }
+.catalog-reference-photo img { width: 100%; aspect-ratio: 1.27; object-fit: contain; border-radius: .45rem; background: #e7f2ef; }
+.catalog-reference-photo small { color: var(--muted); font-size: .6rem; }

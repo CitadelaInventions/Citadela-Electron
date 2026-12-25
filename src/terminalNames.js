@@ -18,6 +18,7 @@ const common = {
   minus: 'Inverting input', vcc: 'Supply', signal: 'Control signal', vin: 'Supply input',
   reset: 'Reset', aref: 'Analog reference', ioref: 'I/O voltage reference', v3v3: '3.3 V supply',
   scl: 'I²C clock', sda: 'I²C data', nc: 'No connection', a: 'Terminal A', b: 'Terminal B',
+  trig: 'Trigger input', echo: 'Echo output', sig: 'Bidirectional trigger and echo',
 };
 
 export function terminalName(type, id) {
@@ -26,10 +27,10 @@ export function terminalName(type, id) {
   if (!pin) return '';
   const model = definition.electricalModel ?? type;
   if (['connector', 'aux_switched', 'segment_display', 'peltier', 'rf_antenna'].includes(model)) return pin.label;
-  const name = names[model]?.[id]
+  const name = names[type]?.[id] || names[model]?.[id]
     || (['diode', 'schottky', 'zener', 'led', 'photodiode'].includes(model) && { a: 'Anode', b: 'Cathode' }[id])
     || (model === 'ground' && 'Ground')
-    || (/^a\d+$/.test(id) && 'Analog input')
+    || (/^a\d+$/.test(id) && model !== 'interactive_part' && 'Analog input')
     || (/^d\d+$/.test(id) && 'Digital I/O')
     || common[id] || pin.label;
   return name === pin.label ? name : `${name} (${pin.label})`;

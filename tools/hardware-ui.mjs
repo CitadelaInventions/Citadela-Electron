@@ -14,11 +14,11 @@ export async function checkHardwareUi(page) {
     window.loadedHardwareShells = new Set();
     window.addEventListener('citadela:hardware-shell', ({ detail }) => window.loadedHardwareShells.add(detail));
   });
-  const [supply, ground, pot, button, led, touch, touchLed] = [
+  const [supply, ground, pot, button, led, touch, touchLed, mic, sonar] = [
     ['vsource', -6, 2, 'SOURCE'], ['ground', -6, -2, 'GROUND'],
     ['potentiometer', -3, 0, 'KNOB'], ['pushbutton', 0, 0, 'BUTTON'],
     ['led', 1.8, 1, 'BUTTON_LED'], ['touch_sensor', 4, 0, 'TOUCH'],
-    ['led', 6, 1, 'TOUCH_LED'],
+    ['led', 6, 1, 'TOUCH_LED'], ['microphone', 0, -2.5, 'MIC'], ['ultrasonic_hcsr04', 4, -2, 'SONAR'],
   ].map(([type, x, y, id]) => createComponent(type, x, y, id));
   supply.params.voltage = 5;
   for (const light of [led, touchLed]) light.params.onResistance = 330;
@@ -31,7 +31,7 @@ export async function checkHardwareUi(page) {
   const loadCase = async () => {
     await page.locator('#loadFile').setInputFiles({
       name: 'hardware-ui.json', mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify({ title: 'Hardware checks', components: [supply, ground, pot, button, led, touch, touchLed], wires })),
+      buffer: Buffer.from(JSON.stringify({ title: 'Hardware checks', components: [supply, ground, pot, button, led, touch, touchLed, mic, sonar], wires })),
     });
     await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.includes('Hardware checks'));
   };
@@ -42,10 +42,14 @@ export async function checkHardwareUi(page) {
   assert.ok(await picker.locator('.mosfet-option').count() >= 20);
   await picker.locator('input[type="search"]').fill('USB4105-GF-A');
   assert.equal(await picker.locator('.mosfet-option').count(), 1);
+  await picker.locator('.mosfet-option img').evaluate((photo) => photo.decode());
   await picker.locator('.mosfet-option').click();
   await page.getByRole('tab', { name: 'Schematic', exact: true }).click();
   const surface = page.locator('#schematicViewport svg');
+  await surface.hover({ position: { x: 45, y: 45 } });
+  await surface.locator('.schematic-placement-preview[visibility="visible"] rect').first().waitFor();
   await surface.click({ position: { x: 45, y: 45 } });
+  assert.equal(await surface.locator('circle.schematic-pin').count(), 0);
   const placed = await page.evaluate(() => window.previewSync.latest());
   assert.equal(placed.components.find(({ partNumber }) => partNumber === 'USB4105-GF-A')?.type, 'usb_c_16');
   await page.getByRole('link', { name: 'Open datasheet', exact: true }).waitFor();
@@ -93,6 +97,16 @@ export async function checkHardwareUi(page) {
     await page.keyboard.up('Space');
     await check(false);
   }
+  await selectPart('SONAR');
+  await control.getByRole('slider', { name: /Target distance/ }).focus();
+  await page.keyboard.press('End');
+  await page.waitForFunction(async () => (await window.previewSync.latest()).components.find(({ id }) => id === 'SONAR')?.params.distanceCm === 400);
+  await selectPart('MIC');
+  const liveMic = control.getByRole('button', { name: 'Use laptop microphone' });
+  await liveMic.click();
+  await control.getByRole('button', { name: 'Stop microphone' }).waitFor({ timeout: 10000 });
+  await control.getByRole('button', { name: 'Stop microphone' }).click();
+  await liveMic.waitFor();
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
@@ -102,7 +116,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try {
     app = await electron.launch({
       executablePath: path.join(root, 'node_modules/electron/dist/electron.exe'),
-      args: ['.', `--user-data-dir=${profile}`], cwd: root,
+      args: ['.', `--user-data-dir=${profile}`, '--use-fake-device-for-media-stream'], cwd: root,
     });
     const page = await firstWorkspaceWindow(app);
     const errors = [];

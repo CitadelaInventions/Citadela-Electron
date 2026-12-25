@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { parseGcode } from '../src/gcodePreview.js';
+import { detectBoardEdges, boardRectangle, matchBoardEdges } from '../src/opticalBoardEdges.js';
 import { fitOpticalAlignment, opticalPoint, opticalCameraOffset, opticalCutPaths, inspectionSamples, inspectGroove,
   opticalSections, makeOpticalProgram, opticalFrame, sameOpticalFrame } from '../src/opticalMillModel.js';
 
@@ -60,4 +61,28 @@ const machine = { connected: true, homed: true, homeId: 1, connectionId: 7, work
 assert.ok(sameOpticalFrame(opticalFrame(machine), opticalFrame({ ...machine,
   work: { ...machine.work, x: 12 }, machine: { ...machine.machine, x: 32 } })));
 assert.equal(sameOpticalFrame(opticalFrame(machine), opticalFrame({ ...machine, homeId: 2 })), false);
+const cameraRectangle = (paint, width = 300, height = 220) => {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const value = paint(x, y);
+    data.set([value, value, value, 255], (y * width + x) * 4);
+  }
+  return { width, height, data };
+};
+const tilt = .24;
+const camFit = detectBoardEdges(cameraRectangle((x, y) => {
+  const localX = (x - 130) * Math.cos(tilt) + (y - 100) * Math.sin(tilt);
+  const localY = -(x - 130) * Math.sin(tilt) + (y - 100) * Math.cos(tilt);
+  return Math.abs(localX) <= 68 && Math.abs(localY) <= 39 ? 202 : 36;
+}));
+assert.ok(Math.abs(camFit.center.x - 130) < 1 && Math.abs(camFit.center.y - 100) < 1);
+const match = [0, 1, 2, 3].map((orientation) => {
+  try { return matchBoardEdges({ width: 136, height: 78, angle: 0, center: { x: 0, y: 0 } },
+    camFit, orientation, { x: 1.25, y: -.5, angle: .02 }); } catch { return null; }
+}).find(Boolean);
+assert.ok(match && Math.abs(match.x - camFit.center.x - 1.25) < 1e-8);
+assert.throws(() => detectBoardEdges(cameraRectangle(() => 126)), /low contrast/);
+assert.throws(() => detectBoardEdges(cameraRectangle((x, y) => x < 170 && y < 160 ? 200 : 20)), /entire/);
+assert.throws(() => matchBoardEdges(boardRectangle([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 4 }, { x: 0, y: 4 }]),
+  camFit, 0, { x: 0, y: 0, angle: 0 }), /differs/);
 console.log('Optical mill geometry, frame validation, groove contrast, coverage and bounded repair paths passed.');

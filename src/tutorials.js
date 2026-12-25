@@ -4,6 +4,8 @@ import { componentBehavior, componentBehaviorReadings } from './componentBehavio
 import { createSchematicView } from './schematicView.js';
 import { terminalName } from './terminalNames.js';
 import { tutorialCircuit } from './tutorialCircuit.js';
+import { getWireWorldPolyline } from './editorScene.js';
+import { advancePulseOffset, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
 
 const byId = (id) => document.getElementById(id);
 function element(tag, text, className) {
@@ -19,13 +21,19 @@ export function installTutorials(getSelection, getCustomParts) {
   const controls = byId('tutorialControls'), readings = byId('tutorialReadings'), pins = byId('tutorialPins');
   const graph = byId('tutorialGraphPath'), run = byId('tutorialRun');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let view, lesson, selected = 'resistor', state, running = false, timer, history = [], phase = 0;
+  const pulseMode = byId('tutorialPulseMode');
+  let view, lesson, selected = 'resistor', state, running = false, timer, history = [], traces;
   const limit = 100;
 
   function drawReading() {
     if (!lesson || !view || !dialog.open) return;
     const { doc, target } = lesson;
-    const result = analyzeCircuit(doc, 1 / 30, state);
+    const sonar = target.type.startsWith('ultrasonic_');
+    let result;
+    for (let step = 0; step < (sonar ? 16 : 1); step += 1) {
+      result = analyzeCircuit(doc, sonar ? .0001 : 1 / 30, state, {}, { sampleOnly: !running });
+      state = result.state;
+    }
     state = result.state;
     view.setAnalysis(result);
     const returnCurrent = Object.values(result.wireCurrents || {}).find((current) => Math.abs(current) > 1e-8) || 0;
@@ -45,10 +53,16 @@ export function installTutorials(getSelection, getCustomParts) {
     if (history.length > limit) history.shift();
     const min = Math.min(0, ...history), max = Math.max(.001, ...history);
     graph.setAttribute('d', history.map((value, i) => `${i ? 'L' : 'M'}${i * 300 / (limit - 1)} ${38 - (value - min) * 32 / (max - min)}`).join(' '));
-    phase += .065;
-    const signals = !reduced.matches && running ? doc.wires.flatMap(({ id }) => {
-      const current = result.wireCurrents?.[id] || 0;
-      return Math.abs(current) > 1e-7 ? [{ id, offset: Math.sign(current) * phase, pitch: .53, length: 5, color: '#58e1d3' }] : [];
+    const signals = pulseMode.checked ? traces.flatMap((trace) => {
+      const current = result.wireCurrents?.[trace.id] ?? 0;
+      const potential = (end) => result.nodeVoltages?.[result.pinNodes?.[`${end.componentId}:${end.pin}`]] ?? 0;
+      const voltage = (potential(trace.from) + potential(trace.to)) / 2;
+      const flowing = Math.abs(current) > SIGNAL_VISIBLE_CURRENT_A;
+      if (!flowing && Math.abs(voltage) < .35) return [];
+      const polarity = flowing ? Math.sign(current) : Math.sign(voltage);
+      if (running && !reduced.matches) trace.offset = advancePulseOffset(trace.offset, trace.pitch, polarity, .073);
+      return [{ ...trace, color: polarity < 0 && flowing ? '#d87632' : flowing ? '#0da896' : '#8d71d5',
+        intensity: flowing ? .94 : .62, staticPulse: reduced.matches }];
     }) : [];
     view.render(signals);
   }
@@ -92,7 +106,12 @@ export function installTutorials(getSelection, getCustomParts) {
     lesson = tutorialCircuit(model, custom?.params);
     state = null;
     history = [];
-    phase = 0;
+    const lookup = new Map(lesson.doc.components.map((part) => [part.id, part]));
+    traces = lesson.doc.wires.map((wire) => {
+      const path = getWireWorldPolyline(wire, lookup);
+      const length = path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - path[i].x, p.y - path[i].y), 0);
+      return { id: wire.id, from: wire.from, to: wire.to, length: Math.max(.001, length), pitch: pulsePitch(Math.max(.001, length)), offset: 0 };
+    });
     const definition = getComponentDefinition(model);
     byId('tutorialPartName').textContent = custom?.name ?? definition.label;
     byId('tutorialGuide').textContent = lesson.guide;
@@ -101,20 +120,23 @@ export function installTutorials(getSelection, getCustomParts) {
     view.setDocument(lesson.doc);
     view.canvas.setAttribute('viewBox', '-6.7 -3.2 13.4 7.3');
     controls.replaceChildren();
-    for (const { part, key, label, min, max, step } of lesson.controls) {
+    for (const { part, key, label, min, max, step, options } of lesson.controls) {
       const row = element('label', label);
-      const input = document.createElement('input');
-      if (typeof part.params[key] === 'boolean') {
+      const input = document.createElement(options ? 'select' : 'input');
+      if (options) {
+        options.forEach((value, index) => input.add(new Option(value, String(index))));
+        input.value = part.params[key];
+      } else if (typeof part.params[key] === 'boolean') {
         input.type = 'checkbox';
         input.checked = part.params[key];
       } else {
         input.type = 'range';
         Object.assign(input, { min, max, step, value: part.params[key] });
       }
-      const value = element('output', input.type === 'checkbox' ? '' : input.value);
+      const value = element('output', input.type === 'range' ? input.value : '');
       input.addEventListener('input', () => {
-        part.params[key] = input.type === 'checkbox' ? input.checked : input.valueAsNumber;
-        if (input.type !== 'checkbox') value.value = input.value;
+        part.params[key] = input.type === 'checkbox' ? input.checked : Number(input.value);
+        if (input.type === 'range') value.value = input.value;
         if (key === 'stateOfCharge') state = null;
         drawReading();
       });
@@ -131,6 +153,7 @@ export function installTutorials(getSelection, getCustomParts) {
   });
   search.addEventListener('input', fillLibrary);
   run.addEventListener('click', () => setRunning(!running));
+  pulseMode.addEventListener('change', drawReading);
   byId('tutorialReset').addEventListener('click', () => select(selected));
   byId('openTutorials').addEventListener('click', () => {
     search.value = '';

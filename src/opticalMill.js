@@ -1,4 +1,5 @@
 import { parseGcode } from './gcodePreview.js';
+import { boardRectangle, detectBoardEdges, matchBoardEdges } from './opticalBoardEdges.js';
 import { fitOpticalAlignment, unchangedAlignment, opticalPoint, opticalCameraOffset, opticalCutPaths, opticalFrame,
   sameOpticalFrame, inspectionSamples, inspectGroove, opticalSections, makeOpticalProgram } from './opticalMillModel.js';
 
@@ -20,11 +21,13 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   const reference = ['A', 'B'].map((key) => ({ key, x: id(`${key}X`), y: id(`${key}Y`), capture: null }));
   const axisJog = [...document.querySelectorAll('[data-optical-jog]')];
   const keepDisabled = ['CameraToggle', 'UseLoaded', 'File', 'Center', 'PickA', 'PickB', 'CaptureA', 'CaptureB', 'Align',
-    'UseG54', 'JogCursor', 'Test', 'Start', 'Repair', 'Mill'].map(id);
+    'UseG54', 'JogCursor', 'Test', 'Start', 'Repair', 'Mill', 'DetectEdges', 'NextCorner', 'AcceptEdges',
+    'EdgeX', 'EdgeY', 'EdgeAngle', 'StockW', 'StockH', 'StockX', 'StockY'].map(id);
   let state, stream, cameraAttempt = 0, visible = false, drawing, alignment, frame, pick = null, target = null;
   let alignedView = false, clipDot, cameraDot;
   let crosshair = { x: .5, y: .5 };
   let active, calibration, review = [], completed = false;
+  let detected, proposed, acceptedStock, edgeError = '', corner = 0;
   const selected = new Set();
   const unroll = (error) => String(error?.message ?? error).replace(/^Error invoking remote method .*?: Error: /, '');
 
@@ -59,7 +62,14 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     id('Progress').value = 0;
   }
 
+  function clearEdges() {
+    detected = proposed = null;
+    acceptedStock = null;
+    edgeError = '';
+  }
+
   function clearAlignment() {
+    clearEdges();
     alignment = null;
     alignedView = false;
     calibration = null;
@@ -116,12 +126,18 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     }
     id('Align').disabled ||= reference.some(({ capture }) => !capture);
     id('UseG54').disabled ||= !drawing || !ready;
+    id('DetectEdges').disabled ||= !drawing || !ready || !stream;
+    id('NextCorner').disabled ||= !detected;
+    id('AcceptEdges').disabled ||= !ready || !proposed || !sameOpticalFrame(detected?.frame, opticalFrame(state));
+    id('EdgeStatus').textContent = edgeError || (detected
+      ? `Detected ${coord(detected.rectangle.width)} × ${coord(detected.rectangle.height)} mm · corner ${corner + 1} of 4. Review the orange outline before accepting.`
+      : 'Fit all four edges in the camera view. Use a plain, contrasting background.');
     id('JogCursor').disabled ||= !ready || !target || !stream;
     id('Test').disabled ||= !stream || !drawing;
     id('Start').disabled ||= !ready || !alignment || !stream || !calibration;
     id('Repair').disabled ||= !ready || !completed || !selected.size || !alignment;
     id('Mill').disabled ||= !ready || !alignment || !drawing;
-    id('PlanAligned').disabled = !alignment;
+    id('PlanAligned').disabled = !alignment && !detected;
     id('AlignmentState').textContent = alignment ? alignment === unchangedAlignment
       ? 'Using current G54 program coordinates.'
       : `Rotated ${(alignment.angle * 180 / Math.PI).toFixed(2)}° · mark spacing error ${alignment.error.toFixed(2)} mm`
@@ -143,15 +159,18 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     map.replaceChildren();
     clipDot = cameraDot = null;
     if (!drawing) { map.setAttribute('viewBox', '0 0 160 80'); return; }
-    const aligned = alignedView && alignment;
-    const planTransform = aligned ? (point) => opticalPoint(alignment, point) : (point) => point;
-    const outline = drawing.outline.map(planTransform);
+    const transform = proposed?.alignment ?? alignment;
+    const aligned = alignedView && transform;
+    const planTransform = aligned ? (point) => opticalPoint(transform, point) : (point) => point;
+    const outline = (proposed?.stock.corners ?? acceptedStock ?? drawing.outline).map(planTransform);
     const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
     const addToBounds = ({ x, y }) => {
       bounds.minX = Math.min(bounds.minX, x); bounds.maxX = Math.max(bounds.maxX, x);
       bounds.minY = Math.min(bounds.minY, y); bounds.maxY = Math.max(bounds.maxY, y);
     };
     for (const point of outline) addToBounds(point);
+    const observed = alignedView ? detected?.rectangle.corners : null;
+    for (const point of observed ?? []) addToBounds(point);
     const paths = drawing.paths.map(({ points }) => points.map((point) => {
       const world = planTransform(point);
       addToBounds(world);
@@ -162,9 +181,11 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     const margin = Math.max(frameWidth, frameHeight) * .075 + .65;
     map.setAttribute('viewBox', [bounds.minX - margin, -bounds.maxY - margin, frameWidth + margin * 2, frameHeight + margin * 2].join(' '));
     if (outline.length > 2) svg('polygon', { class: 'optical-outline', points: outline.map(({ x, y }) => `${x},${-y}`).join(' ') });
+    if (observed) svg('polygon', { class: 'optical-detected-edge', points: observed.map(({ x, y }) => `${x},${-y}`).join(' ') });
     const trail = paths.map((points) => points.map(({ x, y }, index) => `${index ? 'L' : 'M'}${coord(x)} ${coord(-y)}`).join(' ')).join('');
     svg('path', { class: 'optical-toolpath', d: trail });
     const dotSize = Math.max(frameWidth, frameHeight) * .008 + .18;
+    if (observed) svg('circle', { class: 'optical-corner', cx: observed[corner].x, cy: -observed[corner].y, r: dotSize * 1.15 });
     for (const mark of reference) {
       if (!Number.isFinite(mark.x.valueAsNumber) || !Number.isFinite(mark.y.valueAsNumber)) continue;
       const point = aligned && mark.capture?.point || planTransform({ x: mark.x.valueAsNumber, y: mark.y.valueAsNumber });
@@ -199,6 +220,15 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
       cross.moveTo(x, y + sign * 5); cross.lineTo(x, y + sign * arm);
     }
     cross.stroke();
+    if (detected && state?.work && Math.hypot(state.work.x - detected.work.x, state.work.y - detected.work.y) < .02) {
+      cross.strokeStyle = '#ffbf69';
+      cross.beginPath();
+      for (const [index, point] of detected.image.corners.entries()) {
+        if (index) cross.lineTo(point.x, point.y); else cross.moveTo(point.x, point.y);
+      }
+      cross.closePath();
+      cross.stroke();
+    }
   }
 
   function repaint() {
@@ -207,6 +237,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     id('PlanNormal').classList.toggle('is-active', !alignedView);
     id('PlanAligned').classList.toggle('is-active', alignedView);
     renderPlan();
+    if (stream) drawCrosshair();
     updateActions();
   }
 
@@ -326,14 +357,109 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     return currentFrame;
   }
 
+  function programmedStock() {
+    if (drawing.outline.length >= 4) {
+      const fit = boardRectangle(drawing.outline);
+      const area = Math.abs(drawing.outline.reduce((sum, p, i, all) => {
+        const q = all[(i + 1) % all.length];
+        return sum + p.x * q.y - q.x * p.y;
+      }, 0)) / 2;
+      if (area / fit.area >= .97) return fit;
+    }
+    const [w, h, x, y] = ['StockW', 'StockH', 'StockX', 'StockY'].map((name) => id(name).valueAsNumber);
+    if (!(w >= 1 && h >= 1 && Number.isFinite(x) && Number.isFinite(y))) {
+      throw new Error('Enter programmed stock width, height and lower-left position for this file.');
+    }
+    return { width: w, height: h, angle: 0, center: { x: x + w / 2, y: y + h / 2 },
+      corners: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }] };
+  }
+
+  function proposeEdges() {
+    if (!detected) return;
+    proposed = null;
+    acceptedStock = null;
+    alignment = null;
+    target = null;
+    clearReview();
+    calibration = null;
+    let stock;
+    try {
+      stock = programmedStock();
+      const [x, y, angle] = ['EdgeX', 'EdgeY', 'EdgeAngle'].map((name) => id(name).valueAsNumber);
+      if (![x, y, angle].every(Number.isFinite)) throw new Error('Enter numeric outline adjustments.');
+      const fit = matchBoardEdges(stock, detected.rectangle, corner, { x, y, angle: angle * Math.PI / 180 });
+      proposed = { stock, alignment: fit };
+      edgeError = '';
+    } catch (error) { edgeError = unroll(error); }
+    alignedView = true;
+    repaint();
+  }
+
+  id('DetectEdges').addEventListener('click', () => {
+    const setup = fields();
+    void withOperation(async (token) => {
+      clearAlignment();
+      const initial = await command('snapshot');
+      const edgeFrame = checkIdle(initial, setup);
+      if (!stream || ![setup.offsetX, setup.offsetY, setup.angle, setup.pixelsPerMm].every(Number.isFinite) || setup.pixelsPerMm <= 0) {
+        throw new Error('Start the camera and verify its calibration.');
+      }
+      await waitForCameraFrame();
+      if (token.cancelled || !stream) return;
+      const current = await command('snapshot');
+      if (!sameOpticalFrame(edgeFrame, checkIdle(current, setup)) ||
+          Math.hypot(current.work.x - initial.work.x, current.work.y - initial.work.y) > .005) {
+        throw new Error('The board image moved. Stop the machine and detect the edges again.');
+      }
+      pixels.width = video.videoWidth;
+      pixels.height = video.videoHeight;
+      camera.drawImage(video, 0, 0);
+      let image;
+      try { image = detectBoardEdges(camera.getImageData(0, 0, pixels.width, pixels.height)); }
+      catch (error) { edgeError = unroll(error); throw error; }
+      const rectangle = boardRectangle(image.corners.map((point) => {
+        const offset = opticalCameraOffset(setup, { x: point.x / pixels.width, y: point.y / pixels.height }, pixels.width, pixels.height);
+        return { x: current.work.x + offset.x, y: current.work.y + offset.y };
+      }));
+      detected = { image, rectangle, frame: edgeFrame, work: { ...current.work } };
+      frame = edgeFrame;
+      corner = 0;
+      for (const name of ['EdgeX', 'EdgeY', 'EdgeAngle']) id(name).value = '0';
+      proposeEdges();
+      if (!proposed && !edgeError.startsWith('Enter')) {
+        corner = 1;
+        proposeEdges();
+      }
+      report('Detected board edges. Review the overlay before applying the alignment.');
+    });
+  });
+  id('NextCorner').addEventListener('click', () => { corner = (corner + 1) % 4; proposeEdges(); });
+  for (const name of ['EdgeX', 'EdgeY', 'EdgeAngle', 'StockW', 'StockH', 'StockX', 'StockY']) {
+    id(name).addEventListener('input', proposeEdges);
+  }
+  id('AcceptEdges').addEventListener('click', async () => {
+    try {
+      const currentFrame = checkIdle(await command('snapshot'));
+      if (!proposed || !sameOpticalFrame(detected?.frame, currentFrame)) throw new Error('Detect the outline again in the current G54 frame.');
+      alignment = proposed.alignment;
+      acceptedStock = drawing.outline.length ? drawing.outline : proposed.stock.corners;
+      proposed = null;
+      frame = currentFrame;
+      alignedView = true;
+      repaint();
+      report('Reviewed board outline applied. Preview the aligned isolation to send it to CNC.');
+    } catch (error) { report(unroll(error), true); }
+  });
+
   for (const mark of reference) {
-    id(`Pick${mark.key}`).addEventListener('click', () => { pick = mark.key; alignedView = false; repaint(); });
+    id(`Pick${mark.key}`).addEventListener('click', () => { clearEdges(); pick = mark.key; alignedView = false; repaint(); });
     id(`Capture${mark.key}`).addEventListener('click', async () => {
       try {
         const setup = fields(true);
         const current = await command('snapshot');
         const captureFrame = checkIdle(current, setup);
         if (!stream) throw new Error('Start the camera before capturing a mark.');
+        clearEdges();
         mark.capture = { point: cameraAt(current.work, setup), frame: captureFrame };
         alignment = null;
         clearReview();
@@ -342,10 +468,11 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
       } catch (error) { report(unroll(error), true); }
     });
     for (const field of [mark.x, mark.y]) field.addEventListener('input', () => {
-      alignment = null; alignedView = false; clearReview(); repaint();
+      clearEdges(); alignment = null; alignedView = false; clearReview(); repaint();
     });
   }
   function applyAlignment(next, currentFrame) {
+    clearEdges();
     alignment = next;
     frame = currentFrame;
     target = null;
@@ -371,7 +498,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     } catch (error) { report(unroll(error), true); }
   });
   id('PlanNormal').addEventListener('click', () => { alignedView = false; repaint(); });
-  id('PlanAligned').addEventListener('click', () => { alignedView = Boolean(alignment); pick = null; repaint(); });
+  id('PlanAligned').addEventListener('click', () => { alignedView = Boolean(alignment || detected); pick = null; repaint(); });
   map.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || active) return;
     const matrix = map.getScreenCTM();
@@ -561,7 +688,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     const text = makeOpticalProgram(sections, alignment, setup, current.workArea);
     const file = repair ? 'Citadela-Optical-Repair.nc' : 'Citadela-Aligned-Isolation.nc';
     previewProgram({ file, text, surface: setup.surface, startZ: setup.safe, start: current.work,
-      outline: drawing.outline.map((point) => opticalPoint(alignment, point)),
+      outline: (acceptedStock ?? drawing.outline).map((point) => opticalPoint(alignment, point)),
       optical: { frame: currentFrame, spindle: setup.spindle },
       notice: `${repair ? 'Selected repairs' : 'Aligned isolation'} · ${sections.length} passes · confirm cutter, board top and clearance before starting.` });
   }
@@ -590,7 +717,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
       clearAlignment();
       report('The controller or G54 frame changed. Align the board again.', true);
     }
-    if (visible) { updateMachine(); updateActions(); }
+    if (visible) { updateMachine(); if (stream && detected) drawCrosshair(); updateActions(); }
   });
   return {
     setVisible(value) {

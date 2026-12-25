@@ -32,9 +32,9 @@ function openWorkspace() {
   const trustedEditor = (contents, details) => contents === window.webContents && details.isMainFrame &&
     (details.requestingUrl || contents.getURL()).split(/[?#]/)[0] === editorUrl;
   window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
-    permission === 'media' && ['video', 'unknown', undefined].includes(details.mediaType) && trustedEditor(contents, details));
+    permission === 'media' && ['video', 'audio', 'unknown', undefined].includes(details.mediaType) && trustedEditor(contents, details));
   window.webContents.session.setPermissionRequestHandler((contents, permission, reply, details) => {
-    reply(permission === 'media' && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video' &&
+    reply(permission === 'media' && details.mediaTypes?.length === 1 && ['video', 'audio'].includes(details.mediaTypes[0]) &&
       trustedEditor(contents, details));
   });
   startWindow(window, display, workspace, () => {

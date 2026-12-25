@@ -314,7 +314,7 @@ function symbol(group, component, definition) {
       line(group, -0.22, -0.22, 0.22, 0.22, accent);
       line(group, -0.22, 0.22, 0.22, -0.22, accent);
     } else text(group, type === 'buzzer' ? 'BZ' : type === 'voltmeter' ? 'V' : 'A');
-  } else if (definition.hardware) {
+  } else if (definition.hardware || definition.electricalModel === 'interactive_part') {
     const height = Math.max(.80, ...definition.pins.map((pin) => Math.abs(pin.y) * 2 + .26));
     node(group, 'rect', { x: -.42, y: -height / 2, width: .84, height, rx: .08, class: 'schematic-symbol-fill' });
     for (const { id, x, y } of definition.pins) {
@@ -367,6 +367,25 @@ export function createSchematicView(container) {
   const wiresLayer = node(svg, 'g', { class: 'schematic-wires' });
   const partsLayer = node(svg, 'g', { class: 'schematic-components' });
   const previewLayer = node(svg, 'g', { class: 'schematic-preview-layer' });
+  const placementLayer = node(svg, 'g', { class: 'schematic-placement-preview' });
+  let placementSource;
+  function setPlacementPreview(part, point) {
+    if (!part || !point) {
+      placementLayer.setAttribute('visibility', 'hidden');
+      if (!part) { placementSource = null; placementLayer.replaceChildren(); }
+      return;
+    }
+    if (part !== placementSource) {
+      placementSource = part;
+      placementLayer.replaceChildren();
+      const definition = getComponentDefinition(part.type);
+      symbol(placementLayer, part, definition);
+      for (const pin of definition.pins) node(placementLayer, 'rect', { x: pin.x - .055, y: -pin.y - .04,
+        width: .11, height: .08, rx: .013, class: 'schematic-pin' });
+    }
+    placementLayer.setAttribute('transform', `translate(${point.x} ${-point.y}) rotate(${-(part.rotation || 0)})`);
+    placementLayer.setAttribute('visibility', 'visible');
+  }
 
   const partElements = new Map();
   const wireElements = new Map();
@@ -465,7 +484,7 @@ export function createSchematicView(container) {
       transform: `rotate(${-(Number(component.rotation) || 0)})`,
     });
     const uno = component.type === 'arduino_uno';
-    const dense = definition.hardware && definition.pins.length >= 8;
+    const dense = (definition.hardware && definition.pins.length >= 8) || definition.electricalModel === 'interactive_part';
     const bodyWidth = uno ? UNO_BOARD.width : 1.10;
     const bodyHeight = uno ? UNO_BOARD.height : dense
       ? Math.max(...definition.pins.map((pin) => Math.abs(pin.y) * 2 + .28)) : .96;
@@ -485,7 +504,8 @@ export function createSchematicView(container) {
     }
     for (const pin of definition.pins) {
       const key = `${component.id}:${pin.id}`;
-      const marker = node(rotated, 'circle', { cx: pin.x, cy: -pin.y, r: uno || dense ? .055 : .075,
+      const size = uno || dense ? .092 : .126;
+      const marker = node(rotated, 'rect', { x: pin.x - size / 2, y: -pin.y - size * .34, width: size, height: size * .68, rx: .012,
         class: 'schematic-pin' });
       const hit = node(rotated, 'circle', { cx: pin.x, cy: -pin.y, r: uno || dense ? .095 : .18,
         class: 'schematic-pin-hit' });
@@ -606,14 +626,15 @@ export function createSchematicView(container) {
   function resetView() { setView(fittedView()); }
   function render(signalWires = []) {
     const next = new Set();
-    for (const { id, offset, length, pitch, color } of signalWires) {
+    for (const { id, offset, length, pitch, color, intensity = 1, staticPulse = false } of signalWires) {
       const pulse = wireElements.get(id)?.pulse;
       if (!pulse) continue;
       next.add(id);
       if (!activeSignals.has(id)) pulse.classList.add('is-active');
-      pulse.setAttribute('stroke-dasharray', `${pitch * 0.22 / length} ${pitch * 0.78 / length}`);
+      pulse.setAttribute('stroke-dasharray', staticPulse ? 'none' : `${pitch * 0.36 / length} ${pitch * 0.64 / length}`);
       pulse.setAttribute('stroke-dashoffset', String(-offset / length));
       pulse.setAttribute('stroke', color);
+      pulse.setAttribute('opacity', intensity);
     }
     for (const id of activeSignals) {
       if (!next.has(id)) wireElements.get(id)?.pulse.classList.remove('is-active');
@@ -658,6 +679,6 @@ export function createSchematicView(container) {
 
   function dispose() { svg.remove(); }
   return { canvas: svg, boardBounds, setDocument, moveComponent, updateWire,
-    setAnalysis, setSelection, setHover, setWirePreview, getWorldPoint, hitTest,
+    setAnalysis, setSelection, setHover, setWirePreview, setPlacementPreview, getWorldPoint, hitTest,
     render, resetView, dispose };
 }

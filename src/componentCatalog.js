@@ -1,5 +1,6 @@
 import { UNO_PINS } from './arduinoUno.js';
 import { hardwareDefinitions } from './hardwareDefinitions.js';
+import { interactiveParts } from './interactiveParts.js';
 
 // Pin coordinates are local scene units. Rotation is applied by the editor.
 const pair = (left = 'a', right = 'b') => [
@@ -161,7 +162,7 @@ function thermalDefaults(definition) {
   return { thermalResistance: values[0], thermalCapacity: values[1] };
 }
 
-definitions.push(...hardwareDefinitions);
+definitions.push(...hardwareDefinitions, ...interactiveParts);
 
 export const CATALOG = Object.freeze(Object.fromEntries(definitions.map((definition) => [
   definition.type,

@@ -3,6 +3,9 @@ import { COMPONENT_LIST, createComponent } from '../src/componentCatalog.js';
 import { analyzeCircuit } from '../src/circuitModel.js';
 import { electricalCatalogGroup, electricalModels, applyElectricalPreset } from '../src/electricalPartsCatalog.js';
 import { hardwareDefinitions } from '../src/hardwareDefinitions.js';
+import { interactiveParts, interactiveBranches, updateInteractiveState } from '../src/interactiveParts.js';
+import { catalogLabOptions, createExampleCircuit } from '../src/examples.js';
+import { educationChipBranches, educationChipState } from '../src/educationChips.js';
 
 const wire = (id, fromId, fromPin, toId, toPin) => ({ id,
   from: { componentId: fromId, pin: fromPin },
@@ -23,13 +26,46 @@ const powered = (type, params = {}, volts = 5) => {
   return analyzeCircuit(circuit);
 };
 
-assert.equal(COMPONENT_LIST.length, 72 + hardwareDefinitions.length);
+assert.equal(COMPONENT_LIST.length, 72 + hardwareDefinitions.length + interactiveParts.length);
 assert.equal(new Set(COMPONENT_LIST.map(({ type }) => type)).size, COMPONENT_LIST.length);
 for (const definition of COMPONENT_LIST) {
   assert.ok(definition.pins.length >= 1, `${definition.type} has no pins`);
   assert.ok(createComponent(definition.type, 0, 0, definition.type).params,
     `${definition.type} cannot be created`);
 }
+for (const kind of ['distance-motion', 'environment-station', 'interactive-controls', 'signals-lab']) {
+  const { document } = createExampleCircuit(kind);
+  const report = analyzeCircuit(document, .0001);
+  assert.ok(report.converged && document.components.length >= 8, kind);
+}
+assert.equal(new Set(catalogLabOptions.flatMap(({ types }) => types)).size, COMPONENT_LIST.length);
+for (const { key, title } of catalogLabOptions) {
+  assert.ok(analyzeCircuit(createExampleCircuit(key).document, .01).converged, title);
+}
+const micLab = createExampleCircuit('signals-lab').document;
+const mic = micLab.components.find(({ type }) => type === 'microphone');
+mic.params.liveAudio = { samples: new Float32Array([-.5, .5]), rate: 48000 };
+assert.equal(analyzeCircuit(micLab, .001).componentReadouts[mic.id].setpoint, -.02);
+const digital = (levels) => (pin) => levels[pin] ?? 0;
+const firstCount = educationChipState('cd4017', digital({ vcc: 5, clock: 5 }));
+assert.equal(firstCount.count, 1);
+assert.ok(educationChipBranches('cd4017', digital({ vcc: 5, clock: 5 }), firstCount)
+  .some(([pin, target]) => pin === 'q1' && target === 'vcc'));
+assert.equal(educationChipState('cd4017', digital({ vcc: 5, reset: 5 }), firstCount).count, 0);
+const shift = educationChipState('sn74hc595', digital({ vcc: 5, clear: 5, clock: 5, data: 5 }));
+assert.equal(shift.shift, 1);
+assert.equal(educationChipState('sn74hc595', digital({ vcc: 5, clear: 5, latch: 5 }), shift).store, 1);
+assert.equal(educationChipState('ne555', digital({ vcc: 5, reset: 5, trig: 0 })).out, true);
+let sonar = {};
+const distance = { distanceCm: 75 };
+const sonarPins = (high) => (pin) => pin === 'vcc' || pin === 'trig' && high ? 5 : 0;
+sonar = updateInteractiveState('ultrasonic_hcsr04', distance, sonarPins(true), .001, sonar);
+sonar = updateInteractiveState('ultrasonic_hcsr04', distance, sonarPins(false), .00102, sonar);
+assert.ok(Math.abs((sonar.echoUntil - sonar.echoAt) - 75 * 58e-6) < 1e-10);
+assert.equal(interactiveBranches('ultrasonic_hcsr04', distance, sonarPins(false), sonar.echoAt + .001, sonar)[1][3], 5);
+assert.equal(interactiveBranches('ultrasonic_hcsr04', distance, sonarPins(false), sonar.echoUntil + .001, sonar)[1][3], 0);
+assert.equal(interactiveBranches('tmp36', { temperatureC: 25 }, sonarPins(false), 0)[1][3], .75);
+assert.deepEqual(interactiveBranches('keypad4x4', { keyIndex: 6 }, () => 0, 0), [['r2', 'c2', .1]]);
 for (const [type, count] of [['usb_a', 20], ['usb_b', 15], ['usb_c', 20], ['usb_micro', 20],
   ['usb_mini', 10], ['rf_antenna', 20], ['peltier', 20], ['segment_display', 20], ['i2c_screen', 4]]) {
   const models = electricalModels.filter((model) => electricalCatalogGroup(model.type) === type);

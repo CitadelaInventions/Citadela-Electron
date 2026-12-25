@@ -21,7 +21,7 @@ let app;
 try {
   app = await electron.launch({
     executablePath: path.resolve(root, executable),
-    args: [`--user-data-dir=${profile}`],
+    args: [`--user-data-dir=${profile}`, '--use-fake-device-for-media-stream'],
     cwd: root,
     env: { ...process.env, CITADELA_LOCAL_AI_PORT: ai.port },
   });

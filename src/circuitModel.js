@@ -2,6 +2,7 @@ import { CATALOG, createComponent } from './componentCatalog.js';
 import { UNO_ALIASES, UNO_IO_PINS, UNO_PINS } from './arduinoUno.js';
 import { MIN_SOLVER_STEP_SECONDS } from './timePhysics.js';
 import { segmentPins } from './hardwareDefinitions.js';
+import { interactiveBranches, updateInteractiveState } from './interactiveParts.js';
 
 const OPEN_RESISTANCE = 1e10;
 const GMIN = 1e-10;
@@ -227,8 +228,11 @@ function sourceSetpoint(type, params, time, state = null, componentId = null) {
   }
   if (type === 'acsource') {
     const frequency = finite(params.frequency, 1, 0, 1e6);
+    const { samples, rate } = params.liveAudio ?? {};
+    const sample = samples?.length && rate > 0
+      ? samples[Math.floor(time * rate) % samples.length] : Math.sin(2 * Math.PI * frequency * time);
     return finite(params.offset, 0, -1e4, 1e4)
-      + finite(params.amplitude, 5, 0, 1e4) * Math.sin(2 * Math.PI * frequency * time);
+      + finite(params.amplitude, 5, 0, 1e4) * clamp(sample || 0, -1, 1);
   }
   if (type === 'battery') {
     const capacity = finite(params.capacityAh, 2, 0.001, 1e6);
@@ -348,6 +352,15 @@ function stampComponents(system, topo, guess, state, dt, rate, bootstrap = false
     const b = node(component, 'b');
     switch (modelType) {
       case 'ground': break;
+      case 'interactive_part': {
+        const branches = interactiveBranches(component.type, p, (a, b) => voltage(component, a, b),
+          (state.time || 0) + dt, state.interactive?.[component.id]);
+        for (const [from, to, resistance, target = 0] of branches) {
+          conductance(node(component, from), node(component, to), 1 / resistance);
+          if (target) current(node(component, from), node(component, to), -target / resistance);
+        }
+        break;
+      }
       case 'connector':
       case 'rf_antenna': break;
       case 'aux_switched':
@@ -744,6 +757,7 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
     motorSpeeds: { ...(oldState.motorSpeeds || {}) },
     motorAngles: { ...(oldState.motorAngles || {}) },
     servoAngles: { ...(oldState.servoAngles || {}) },
+    interactive: {},
     pinVoltages: {},
   };
   const pinCurrents = {};
@@ -776,6 +790,28 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
     let current = 0;
     switch (modelType) {
       case 'ground': record(component, 0, 0, 0); break;
+      case 'interactive_part': {
+        const differential = (a, b) => v(component, a) - v(component, b);
+        const previous = oldState.interactive?.[component.id];
+        const branches = interactiveBranches(component.type, p, differential, state.time, previous);
+        let power = 0;
+        let current = 0;
+        let voltage = 0;
+        const signal = branches.find(([from]) => ['out', 'echo', 'sig'].includes(from));
+        for (const [from, to, resistance, target = 0] of branches) {
+          const across = differential(from, to);
+          const flow = (across - target) / resistance;
+          pair(component, from, to, flow);
+          power += flow ** 2 * resistance;
+          if (signal ? from === signal[0] : from === branches[0]?.[0]) { voltage = across; current = flow; }
+        }
+        state.interactive[component.id] = updateInteractiveState(component.type, p, differential, state.time, previous);
+        record(component, voltage, current, power, {
+          ...(Number.isFinite(p.distanceCm) && { distanceCm: p.distanceCm, echoHigh: Boolean(signal?.[3]) }),
+          ...(Number.isFinite(p.temperatureC) && { temperatureC: p.temperatureC }),
+        });
+        break;
+      }
       case 'connector':
       case 'rf_antenna': record(component, 0, 0, 0); break;
       case 'aux_switched': {
@@ -1354,7 +1390,7 @@ export function analyzeCircuit(document, dt = 1 / 60, previousState = null, unoO
     'photodiode', 'rgb_led', 'npn', 'pnp', 'nmos', 'pmos', 'thermocouple',
     'solar_cell', 'varistor', 'phototransistor', 'bridge_rectifier',
     'and', 'or', 'not', 'nand', 'nor', 'xor', 'xnor', 'comparator', 'opamp', 'relay',
-    'arduino_uno', 'arduino_nano', 'servo', 'touch_sensor', 'segment_display',
+    'arduino_uno', 'arduino_nano', 'servo', 'touch_sensor', 'segment_display', 'interactive_part',
   ].includes(electricalModelOf(component)));
   let converged = !nonlinear;
   let solved = null;

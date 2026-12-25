@@ -164,9 +164,11 @@ export function createModelClock({
 export function liveStepLimitSeconds(components) {
   let step = LIVE_MAX_STEP_SECONDS;
   for (const { type, params = {}, firmware } of components) {
+    if (type === 'ultrasonic_hcsr04' || type === 'ultrasonic_ping') step = MIN_SOLVER_STEP_SECONDS;
+    if (type === 'ir_receiver' && params.transmit) step = Math.min(step, .0001);
     let frequency;
     let duty = 0.5;
-    if (type === 'acsource' || type === 'clock') {
+    if (['acsource', 'clock', 'microphone', 'function_generator'].includes(type)) {
       frequency = Number(params.frequency ?? 1);
       duty = Number(params.dutyCycle ?? 0.5);
     } else if ((type === 'arduino_uno' && !firmware || type === 'arduino_nano') && params.d3Pwm) {

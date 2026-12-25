@@ -1,7 +1,35 @@
-import { createComponent } from './componentCatalog.js';
+import { COMPONENT_LIST, createComponent, getComponentDefinition } from './componentCatalog.js';
+import { tutorialCircuit } from './tutorialCircuit.js';
 
 const ref = (componentId, pin) => ({ componentId, pin });
 const wire = (id, from, to, waypoints = []) => ({ id, from, to, waypoints });
+
+const groups = Map.groupBy(COMPONENT_LIST, ({ category }) => category);
+export const catalogLabOptions = [];
+for (const [category, definitions] of groups) {
+  for (let start = 0; start < definitions.length; start += 4) {
+    const types = definitions.slice(start, start + 4).map(({ type }) => type);
+    const suffix = definitions.length > 4 ? ` ${start / 4 + 1}` : '';
+    catalogLabOptions.push({ key: `catalog-lab-${catalogLabOptions.length}`, title: `${category}${suffix}`, types });
+  }
+}
+
+function createCatalogLab(lab) {
+  const title = `Catalog lab · ${lab.title}`;
+  const document = { version: 1, title, components: [], wires: [] };
+  for (const [index, type] of lab.types.entries()) {
+    const { doc } = tutorialCircuit(type);
+    const dx = (index % 2 - .5) * 13, dy = (.5 - Math.floor(index / 2)) * 8.6;
+    const match = (id) => `lab-${index}-${id}`;
+    for (const item of doc.components) document.components.push({ ...item, id: match(item.id), x: item.x + dx, y: item.y + dy });
+    for (const item of doc.wires) {
+      const move = ({ componentId, pin }) => ref(match(componentId), pin);
+      document.wires.push(wire(match(item.id), move(item.from), move(item.to),
+        (item.points ?? item.waypoints ?? []).map(({ x, y }) => ({ x: x + dx, y: y + dy }))));
+    }
+  }
+  return { title, focusId: 'lab-0-lesson-part', document };
+}
 
 function createArduinoExample() {
   const source = createComponent('vsource', -6, 0, 'V1');
@@ -73,8 +101,79 @@ function createMotorExample() {
   } };
 }
 
+function interactiveExample(kind) {
+  const examples = {
+    'distance-motion': { title: 'Ultrasonic ranging and motion alert', parts: [
+      ['ultrasonic_hcsr04', 'Distance sensor', -1.5, 3], ['ultrasonic_ping', 'Single-pin range sensor', -1.5, 0],
+      ['pir_motion', 'Motion detector', -1.5, -3, { motion: true }],
+      ['clock', 'Trigger pulses', -5, 2, { frequency: 10, dutyCycle: .002 }],
+      ['clock', 'Single-pin trigger', -5, -.8, { frequency: 10, dutyCycle: .002, outputResistance: 1500 }],
+    ], extra: [[3, 'out', 0, 'trig'], [4, 'out', 1, 'sig']], outputs: [[0, 'echo'], [1, 'sig'], [2, 'out']] },
+    'environment-station': { title: 'Temperature, soil and gas monitor', parts: [
+      ['tmp36', 'Air temperature', -1.5, 3], ['soil_moisture', 'Soil moisture', -1.5, 0.6],
+      ['gas_mq2', 'Gas sensing bridge', -1.5, -1.8, { gasLevel: .35 }], ['hall_switch', 'Magnetic interlock', -1.5, -4],
+      ['resistor', 'Hall pull-up', 1.1, -3.4, { resistance: 4700 }],
+    ], inputs: [[2, 'a'], [2, 'h1'], [4, 'a']], returns: [[2, 'h2']],
+    extra: [[4, 'b', 3, 'out']], outputs: [[0, 'out'], [1, 'out'], [2, 'b'], [3, 'out']] },
+    'interactive-controls': { title: 'Force, bend, tilt and keypad controls', parts: [
+      ['flex_sensor', 'Bend strip', -1.5, 3, { angleDegrees: 55 }], ['force_sensor', 'Force pad', -1.5, .6, { forceN: 2 }],
+      ['tilt_sensor', 'Tilt interlock', -1.5, -1.8], ['keypad4x4', 'Matrix keypad', -1.5, -4, { keyIndex: 1 }],
+      ['dip_dpst', 'Enable switch', -4.4, 3.9, { closed: true }],
+    ], inputs: [[4, 'a'], [4, 'a2'], [2, 'a'], [3, 'r1']], extra: [[4, 'b', 0, 'a'], [4, 'b2', 1, 'a']],
+    outputs: [[0, 'b'], [1, 'b'], [2, 'b'], [3, 'c1']] },
+    'signals-lab': { title: 'Remote signals, microphone and touch', parts: [
+      ['ir_receiver', 'IR remote receiver', -1.5, 2.6, { transmit: true }],
+      ['microphone', 'Microphone input', -1.5, .2, { amplitude: .04, frequency: 5 }],
+      ['touch_sensor', 'Touch control', -1.5, -2.2],
+    ], returns: [[1, 'n']], outputs: [[0, 'out'], [1, 'p'], [2, 'out']] },
+  };
+  const example = examples[kind];
+  if (!example) return null;
+  const { title } = example;
+  const powered = createComponent('vsource', -7.3, -.5, 'supply');
+  powered.params.voltage = 5;
+  const ground = createComponent('ground', 6.7, -5.3, 'ground');
+  const board = example.parts.map(([type, name, x, y, params], index) => {
+    const part = createComponent(type, x, y, `device-${index}`);
+    part.name = name;
+    Object.assign(part.params, params);
+    return part;
+  });
+  const components = [powered, ground, ...board];
+  const wires = [];
+  const connect = (a, pinA, b, pinB, points) => wires.push(wire(`W${wires.length + 1}`, ref(a.id, pinA), ref(b.id, pinB), points));
+  connect(powered, 'n', ground, 'g', [{ x: -7.3, y: -4.65 }, { x: 6.7, y: -4.65 }]);
+  function power(part, pin) { connect(powered, 'p', part, pin, [{ x: -6.35, y: .15 }, { x: -6.35, y: part.y }]); }
+  function returnToGround(part, pin) { connect(part, pin, ground, 'g', [{ x: 6.7, y: part.y }]); }
+  for (const part of board) {
+    const pins = getComponentDefinition(part.type).pins;
+    if (pins.some(({ id }) => id === 'vcc')) power(part, 'vcc');
+    if (pins.some(({ id }) => id === 'gnd')) returnToGround(part, 'gnd');
+  }
+  for (const [index, pin] of example.inputs ?? []) power(board[index], pin);
+  for (const [index, pin] of example.returns ?? []) returnToGround(board[index], pin);
+  for (const [a, pinA, b, pinB] of example.extra ?? []) connect(board[a], pinA, board[b], pinB);
+  for (const [index, pin] of example.outputs) {
+    const part = board[index];
+    const meter = createComponent('voltmeter', 3.4, part.y, `meter-${index}`);
+    meter.name = `${part.name} readout`;
+    const load = createComponent('resistor', 3.4, part.y - .95, `load-${index}`);
+    load.params.resistance = 100000;
+    components.push(meter, load);
+    connect(part, pin, meter, 'a');
+    connect(meter, 'a', load, 'a');
+    returnToGround(meter, 'b');
+    returnToGround(load, 'b');
+  }
+  return { title, focusId: board[0].id, document: { version: 1, title, components, wires } };
+}
+
 /** Small complete circuits that make the device interiors useful on first launch. */
 export function createExampleCircuit(kind) {
+  const lab = catalogLabOptions.find(({ key }) => key === kind);
+  if (lab) return createCatalogLab(lab);
+  const interactive = interactiveExample(kind);
+  if (interactive) return interactive;
   if (kind === 'arduino') return createArduinoExample();
   if (kind === 'motor') return createMotorExample();
   const deviceType = kind === 'capacitor' ? 'capacitor'

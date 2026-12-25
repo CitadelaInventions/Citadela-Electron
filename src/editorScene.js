@@ -777,11 +777,12 @@ function modelFor(component) {
   const dense = definition.hardware && definition.pins.length >= 8;
   const pinSpan = dense ? Math.max(...definition.pins.map((pin) => Math.abs(pin.y))) : 0;
   for (const [index, pin] of definition.pins.entries()) {
+    const padWidth = uno || dense ? .12 : .205;
     const marker = new THREE.Mesh(
-      new THREE.SphereGeometry(uno ? 0.072 : dense ? .073 : 0.135, 16, 12),
-      makeMaterial(COLORS.cyan, {
-        metalness: 0.35, roughness: 0.2,
-        emissive: COLORS.cyan, emissiveIntensity: 0.45,
+      new RoundedBoxGeometry(padWidth, padWidth * .76, .045, 2, .014),
+      makeMaterial(0xb9a584, {
+        metalness: .48, roughness: .44,
+        emissive: 0x81694a, emissiveIntensity: .16,
       }),
     );
     marker.position.set(pin.x, pin.y, PIN_Z);
@@ -974,6 +975,35 @@ export function createEditorScene(container) {
 
   const board = new THREE.Group();
   scene.add(board);
+  const placementLayer = new THREE.Group();
+  scene.add(placementLayer);
+  let placementSource;
+  function setPlacementPreview(part, point) {
+    if (!part || !point) {
+      placementLayer.visible = false;
+      delete canvas.dataset.placementPreview;
+      if (!part && placementSource) { disposeContents(placementLayer); placementSource = null; }
+      return;
+    }
+    if (part !== placementSource) {
+      disposeContents(placementLayer);
+      placementSource = part;
+      const ghost = physicalComponentModel(part, false);
+      ghost.traverse((object) => {
+        if (!object.material) return;
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+          material.transparent = true;
+          material.opacity *= .52;
+          material.depthWrite = false;
+        }
+      });
+      placementLayer.add(ghost);
+    }
+    placementLayer.rotation.z = (part.rotation || 0) * Math.PI / 180;
+    placementLayer.position.set(point.x, point.y, 0);
+    placementLayer.visible = true;
+    canvas.dataset.placementPreview = part.type;
+  }
   let boardExtent = { ...DEFAULT_BOARD_EXTENT };
   const boardBounds = editableBoundsForExtent(boardExtent);
 
@@ -1143,8 +1173,9 @@ export function createEditorScene(container) {
           selection.pin === child.userData.pin;
         const hovered = hover?.kind === 'pin' && hover.componentId === id &&
           hover.pin === child.userData.pin;
-        child.scale.setScalar(active ? 1.5 : hovered ? 1.25 : 1);
-        child.material.color.setHex(active ? 0x086c82 : hovered ? 0x1eabc0 : COLORS.cyan);
+        child.scale.setScalar(active ? 1.24 : hovered ? 1.14 : 1);
+        child.material.color.setHex(active ? 0xf3db9c : hovered ? 0xe7d2aa : 0xb9a584);
+        child.material.emissiveIntensity = active ? .55 : hovered ? .35 : .16;
       }
     });
     wireObjects.forEach((wire, id) => {
@@ -1399,6 +1430,7 @@ export function createEditorScene(container) {
     inspectedGroup = null;
     componentFlow.setFocusComponent(null);
     disposeContents(dynamic);
+    disposeContents(placementLayer);
     componentObjects.clear();
     wireObjects.clear();
     pinPickables.length = 0;
@@ -1781,7 +1813,7 @@ export function createEditorScene(container) {
     setWireCrossSectionMm2,
     setMagneticFieldEnabled: magneticField.setEnabled,
     getMagneticFieldSummary: magneticField.summary,
-    setSelection, setHover, setWirePreview,
+    setSelection, setHover, setWirePreview, setPlacementPreview,
     getWorldPoint, hitTest, dispose,
     boardBounds,
   };

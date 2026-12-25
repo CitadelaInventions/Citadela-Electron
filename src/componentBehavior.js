@@ -90,6 +90,8 @@ const modeLabel = {
 };
 
 export function componentBehavior(type) {
+  const definition = getComponentDefinition(type);
+  if (definition?.electricalModel === 'interactive_part') return { effect: 'logic', explanation: definition.guide };
   const [effect, explanation] = profiles[type] ?? profiles[getComponentDefinition(type)?.electricalModel] ?? profiles.connector;
   return { effect, explanation };
 }
@@ -150,6 +152,10 @@ export function componentBehaviorReadings(part, readout,
   const heat = measured('Power', power, 'W');
   const modeText = modeLabel[mode] ?? mode;
   const p = part.params || {};
+  if (getComponentDefinition(part.type)?.electricalModel === 'interactive_part') {
+    return [v('Signal / terminal voltage'), i(), measured('Distance', readout.distanceCm, 'cm'),
+      measured('Temperature', readout.temperatureC, '°C'), readout.echoHigh ? 'Echo high' : ''].filter(Boolean);
+  }
   if (part.type === 'peltier') return [readout.coldSide, i(), measured('Heat pumped at zero ΔT', readout.heatPumpedAtZeroDelta, 'W')].filter(Boolean);
   if (part.type === 'segment_display') return [`${readout.segmentsLit ?? 0} segments lit`, i('Segment current')].filter(Boolean);
   if (part.type === 'i2c_screen') return [readout.powered ? 'Powered' : 'Unpowered', v('Supply'), i()].filter(Boolean);

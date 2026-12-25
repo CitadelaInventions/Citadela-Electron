@@ -1,4 +1,5 @@
 import { getComponentDefinition } from './componentCatalog.js';
+import { attachMicrophoneInput } from './microphoneInput.js';
 
 const controls = {
   potentiometer: ['position', 'Knob angle', 'range', 0, 1, .01, (value) => `${Math.round(value * 270)}°`],
@@ -18,6 +19,37 @@ const controls = {
   logic_input: ['value', 'Logic high', 'toggle'],
 };
 
+function interactiveField(control, part, preview, commit) {
+  const label = document.createElement('label');
+  const field = document.createElement(control.options ? 'select' : 'input');
+  const value = part.params[control.key];
+  if (control.options) {
+    control.options.forEach((name, index) => field.add(new Option(name, String(index))));
+    field.value = value;
+  } else if (control.toggle) {
+    field.type = 'checkbox';
+    field.checked = value;
+  } else {
+    field.type = 'range';
+    Object.assign(field, { min: control.min, max: control.max, step: control.step, value });
+  }
+  label.append(control.label, field);
+  const readout = document.createElement('output');
+  const readValue = () => control.toggle ? field.checked : Number(field.value);
+  const describe = (value) => control.unit === '%' ? `${Math.round(value * 100)}%`
+    : `${value}${control.unit ? ` ${control.unit}` : ''}`;
+  if (field.type === 'range') {
+    readout.value = describe(value);
+    label.append(readout);
+    field.addEventListener('input', () => {
+      readout.value = describe(readValue());
+      preview(part.id, control.key, readValue());
+    });
+  }
+  field.addEventListener('change', () => commit(part.id, control.key, readValue()));
+  return label;
+}
+
 export function createSimulationControls(container, { preview, commit }) {
   let selected = null;
   let input;
@@ -29,6 +61,21 @@ export function createSimulationControls(container, { preview, commit }) {
   function show(part) {
     const definition = getComponentDefinition(part?.type);
     const control = controls[part?.type] ?? controls[definition?.electricalModel];
+    if (part?.type === 'microphone' || part && definition?.controls?.length) {
+      if (selected === part.id) return;
+      release();
+      selected = part.id;
+      input = null;
+      container.hidden = false;
+      title.textContent = part.name || definition.label;
+      content.replaceChildren();
+      if (part.type === 'microphone') release = attachMicrophoneInput(content, part, preview);
+      else {
+        content.append(...definition.controls.map((control) => interactiveField(control, part, preview, commit)));
+        release = () => { for (const { key } of definition.controls) preview(part.id, key, undefined); };
+      }
+      return;
+    }
     if (!control || !part) {
       release();
       selected = null;
@@ -117,6 +164,9 @@ export function createSimulationControls(container, { preview, commit }) {
 
   window.addEventListener('blur', () => {
     if (input?.type === 'button') release();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && selected && !input) release();
   });
   return { show };
 }

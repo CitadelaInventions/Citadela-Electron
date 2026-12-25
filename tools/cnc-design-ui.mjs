@@ -166,6 +166,9 @@ export async function checkEditablePcbAndTutorials(app, page, profile) {
   assert.match(await graph.getAttribute('d'), /^M/);
   await tutorials.getByRole('slider', { name: 'Gate drive' }).fill('5');
   await page.waitForFunction(() => document.getElementById('tutorialReadings').textContent.includes('Channel enabled'));
+  await tutorials.locator('.schematic-signal-pulse.is-active').first().waitFor();
+  await tutorials.getByLabel('Signal pulses').uncheck();
+  assert.equal(await tutorials.locator('.schematic-signal-pulse.is-active').count(), 0);
   await tutorials.getByText('Pin names').click();
   await tutorials.getByText('Gate (G)', { exact: true }).waitFor();
   await tutorials.getByRole('button', { name: 'Close tutorials' }).click();

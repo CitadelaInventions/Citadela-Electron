@@ -1,4 +1,5 @@
 import { getMosfetModel, mosfetBaseType, mosfetModels, mosfetRatings } from './mosfetCatalog.js';
+import { partReferencePhoto } from './partReferencePhotos.js';
 
 function resultButton(part, ratingsFor, badgeFor, keyFor) {
   const button = document.createElement('button');
@@ -29,7 +30,25 @@ function resultButton(part, ratingsFor, badgeFor, keyFor) {
     cell.append(term, valueElement);
     ratings.append(cell);
   }
-  button.append(heading, sub, ratings);
+  const details = document.createElement('span');
+  details.className = 'catalog-option-details';
+  details.append(heading, sub, ratings);
+  const reference = partReferencePhoto(part);
+  if (reference) {
+    const figure = document.createElement('span');
+    figure.className = 'catalog-reference-photo';
+    const photo = document.createElement('img');
+    photo.src = reference.src;
+    photo.loading = 'lazy';
+    photo.alt = reference.label;
+    const caption = document.createElement('small');
+    caption.textContent = 'Photo reference';
+    caption.title = `${reference.label} · ${reference.credit} · Wikimedia Commons`;
+    photo.title = caption.title;
+    figure.append(photo, caption);
+    button.append(figure);
+  }
+  button.append(details);
   return button;
 }
 

@@ -49,15 +49,20 @@ export async function checkOpticalMillUi(page) {
       source.height = 360;
       const draw = source.getContext('2d');
       let cut = true;
+      let board = false;
       const paint = () => {
-        draw.fillStyle = '#b6b6b6';
+        draw.fillStyle = board ? '#292929' : '#b6b6b6';
         draw.fillRect(0, 0, 640, 360);
-        if (cut) {
+        if (board) {
+          draw.fillStyle = '#d7a24a';
+          draw.fillRect(100, 150, 240, 120);
+        } else if (cut) {
           draw.fillStyle = '#383838';
           draw.fillRect(0, 173, 640, 14);
         }
       };
       window.opticalMockUncut = () => { cut = false; paint(); };
+      window.opticalMockBoard = () => { board = true; paint(); };
       navigator.mediaDevices.getUserMedia = async () => {
         paint();
         const timer = setInterval(paint, 100);
@@ -82,6 +87,7 @@ export async function checkOpticalMillUi(page) {
     const program = 'G21 G90 G54\nG0 Z5\nG0 X10 Y10\nG1 Z-.08 F35\nG1 X14 Y10 F90\nG0 Z5\nM5\nM2';
     await page.locator('#opticalFile').setInputFiles({ name: 'isolation.nc', mimeType: 'text/plain', buffer: Buffer.from(program) });
     await page.waitForFunction(() => document.getElementById('opticalSource')?.textContent.includes('isolation.nc'));
+    await optical.getByText('Manual reference marks', { exact: true }).click();
     for (const [field, value] of Object.entries({ AX: '10', AY: '10', BX: '20', BY: '10' })) {
       await page.locator(`#optical${field}`).fill(value);
     }
@@ -120,6 +126,22 @@ export async function checkOpticalMillUi(page) {
     for (const block of ['M3S8000', 'G1Z-0.08F35', 'G1X11.333Y10F100', 'M2']) {
       assert.ok(lines.some((line) => line.replace(/^N\d+/, '') === block), `Missing ${block} in the streamed repair.`);
     }
+    await tab.click();
+    await page.evaluate(() => window.opticalMockBoard());
+    await optical.getByRole('button', { name: 'Start camera' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalVideo')?.videoWidth === 640);
+    await optical.getByText('Stock dimensions for plain G-code', { exact: true }).click();
+    for (const [field, value] of Object.entries({ StockW: '4', StockH: '2', StockX: '10', StockY: '9' })) {
+      await page.locator(`#optical${field}`).fill(value);
+    }
+    await optical.getByRole('button', { name: 'Detect board edges' }).click();
+    await page.waitForSelector('#opticalPlan .optical-detected-edge', { timeout: 10000 })
+      .catch(async () => { throw new Error(await page.locator('#opticalStatus').textContent()); });
+    await page.locator('#opticalEdgeX').fill('.15');
+    await optical.getByRole('button', { name: 'Use reviewed outline' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalStatus')?.textContent.startsWith('Reviewed board outline applied'));
+    await optical.getByRole('button', { name: 'Preview aligned milling' }).click();
+    await page.waitForFunction(() => document.getElementById('cncFileName')?.textContent === 'Citadela-Aligned-Isolation.nc');
   } finally {
     page.off('dialog', accept);
     await page.evaluate(() => {
