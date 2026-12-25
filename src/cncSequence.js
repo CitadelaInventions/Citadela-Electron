@@ -46,7 +46,7 @@ export function planCncSequence(stock, items, getPcbTool) {
   if (ordered.length > MAX_STAGES) throw new Error('This CNC job has too many operations.');
   let outline;
   const stages = ordered.map(({ name, settings, items, bitName }) => {
-    const job = planCncDesign(settings, items);
+    const job = planCncDesign({ ...settings, workSystem: 'G54' }, items);
     outline = job.outline;
     return { name, bit: textLabel(`${bitName} · ${Number(settings.diameter.toFixed(3))} mm`),
       startZ: job.startZ, text: job.text, notice: job.notice };

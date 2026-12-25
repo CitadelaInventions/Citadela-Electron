@@ -341,6 +341,7 @@
                 <label>Tip diameter (mm) <input name="tip" type="number" min="0" max="20" step="any" required /></label>
                 <p class="cnc-full cnc-cut-width">Cut width at full depth <output id="pcbEffectiveDiameter"></output></p>
                 <h3>Isolation pass</h3>
+                <label class="cnc-full">Job work offset <select name="workSystem"><option value="active">Active controller offset</option><option>G54</option><option>G55</option><option>G56</option><option>G57</option><option>G58</option><option>G59</option></select></label>
                 <label>Cut depth (mm) <input name="depth" type="number" min=".001" max="3" step="any" required /></label>
                 <label>Step-down (mm) <input name="stepDown" type="number" min=".001" max="3" step="any" required /></label>
                 <label>Stepover (%) <input name="stepover" type="number" min="10" max="70" step="any" required /></label>
@@ -415,6 +416,7 @@
                 <button type="button" class="pcb-tool" id="cncDesignExport">Export G-code</button>
               </div>
               <label class="cnc-browser-toggle"><input id="cncDesignMulti" type="checkbox" /> Multi-operation job</label>
+              <label class="cnc-browser-toggle" id="cncDesignOffsetField">Job work offset <select id="cncDesignOffset"><option value="active">Active controller offset</option><option>G54</option><option>G55</option><option>G56</option><option>G57</option><option>G58</option><option>G59</option></select></label>
               <p id="cncDesignStatus" class="cnc-status" role="status"></p>
             </section>
             <section id="cncPanel" class="detail-section cnc-panel" aria-label="CNC playback">
@@ -430,6 +432,7 @@
                 <p id="cncRunFile" class="cnc-status">Load a program in Simulation.</p>
                 <div class="cnc-buttons">
                   <button id="cncRunStart" type="button" class="pcb-tool pcb-route-tool" disabled>Start</button>
+                  <button id="cncCheckJob" type="button" class="pcb-tool" hidden>Check job</button>
                   <button id="cncRunPause" type="button" class="pcb-tool" disabled>Pause</button>
                   <button id="cncRunResume" type="button" class="pcb-tool" disabled>Resume</button>
                   <button id="cncRunStop" type="button" class="pcb-tool cnc-stop" disabled>Stop</button>
@@ -437,7 +440,9 @@
                 <div class="cnc-progress"><label for="cncRunProgress">Live cutting progress</label><output id="cncRunPercent">—</output></div>
                 <progress id="cncRunProgress" max="100" value="0"></progress>
                 <p id="cncRunStatus" class="cnc-status" role="status">Connect a controller in Machine.</p>
+                <button id="cncSelectJobOffset" type="button" class="pcb-tool" hidden></button>
                 <p id="cncRunError" class="cnc-error" role="alert"></p>
+                <p id="cncJobCheckStatus" class="cnc-status" role="status"></p>
               </section>
               <div id="cncSimulationPanel" role="tabpanel" aria-labelledby="cncSimulationTab">
               <h2>CNC preview</h2>
@@ -482,12 +487,14 @@
                 </div>
                 <p id="cncMachineState" class="cnc-status" role="status">Disconnected</p>
                 <p id="cncMachineCoordinates" class="cnc-machine-coordinates">Machine XYZ —</p>
+                <p id="cncSoftLimitState" class="cnc-status">Firmware soft limits · —</p>
                 <div class="cnc-buttons">
                   <button id="cncHome" class="pcb-tool" type="button" disabled>Home machine</button>
                   <button id="cncHold" class="pcb-tool" type="button" disabled>Feed hold</button>
                   <button id="cncResume" class="pcb-tool" type="button" disabled>Resume feed</button>
                 </div>
                 <div class="cnc-setup cnc-zero-row">
+                  <label>Active work offset <select id="cncActiveWorkSystem" disabled><option value="">—</option><option>G54</option><option>G55</option><option>G56</option><option>G57</option><option>G58</option><option>G59</option></select></label>
                   <label>Zero work axes <select id="cncZeroAxes"><option value="xyz">XYZ</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
                   <button id="cncZeroWork" class="pcb-tool" type="button" disabled>Set G54 zero</button>
                 </div>

@@ -931,6 +931,8 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .cnc-machine-coordinates { margin: 4px 0 11px; color: #30595f; font: 11px Consolas, monospace; }
 .cnc-machine-heading { margin: 13px 0 0; color: var(--brand-dark); font-size: 13px; }
 .cnc-zero-row, .cnc-jog-values { margin-block: 9px; align-items: end; }
+.cnc-zero-row > :first-child { grid-column: 1 / -1; }
+#cncDesignOffsetField[hidden], #cncJobCheckStatus:empty { display: none; }
 .pcb-isolation-toggle { display: flex; align-items: center; gap: 7px; color: #315d64; font-size: 11px; font-weight: 700; }
 .pcb-isolation-toggle input { accent-color: var(--brand); }
 .cnc-jog-controller {

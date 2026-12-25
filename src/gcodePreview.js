@@ -40,6 +40,7 @@ export function parseGcode(text, { start = { x: 0, y: 0, z: 0 }, rapidFeed = 800
   let absoluteCenter = false;
   let motion = 0;
   let feed = 0;
+  let workSystem = null;
   const offset = { x: 0, y: 0, z: 0 };
   const moves = [];
   let seconds = 0;
@@ -89,7 +90,11 @@ export function parseGcode(text, { start = { x: 0, y: 0, z: 0 }, rapidFeed = 800
           case 90.1: absoluteCenter = true; break;
           case 91.1: absoluteCenter = false; break;
           case 80: motion = null; break;
-          case 17: case 40: case 49: case 54: case 61: case 64: case 94: break;
+          case 54: case 55: case 56: case 57: case 58: case 59:
+            if (workSystem && workSystem !== `G${code}`) throw new Error('use one work coordinate system per file');
+            workSystem = `G${code}`;
+            break;
+          case 17: case 40: case 49: case 61: case 64: case 94: break;
           default: throw new Error(`G${code} is outside the supported XYZ job preview`);
         }
       }
@@ -135,10 +140,14 @@ export function parseGcode(text, { start = { x: 0, y: 0, z: 0 }, rapidFeed = 800
           const steps = Math.max(2, Math.ceil(Math.abs(arc.sweep) / (Math.PI / 36)),
             Math.ceil(Math.abs(arc.sweep) * radius / 0.65));
           if (steps > MAX_MOVES - moves.length) throw new Error('arc is too large to preview');
-          for (let step = 1; step <= steps; step += 1) {
-            const fraction = step / steps;
+          const wraps = (angle) => ((angle % TAU) + TAU) % TAU;
+          const cardinals = [0, Math.PI / 2, Math.PI, Math.PI * 1.5]
+            .map((angle) => wraps(Math.sign(arc.sweep) * (angle - arc.start)) / Math.abs(arc.sweep))
+            .filter((fraction) => fraction > 0 && fraction < 1 && Math.abs(fraction * steps - Math.round(fraction * steps)) > 1e-8);
+          const split = [...Array.from({ length: steps }, (_, index) => (index + 1) / steps), ...cardinals].sort((a, b) => a - b);
+          for (const fraction of split) {
             const angle = arc.start + arc.sweep * fraction;
-            addMove(step === steps ? to : { x: arc.x + radius * Math.cos(angle),
+            addMove(fraction === 1 ? to : { x: arc.x + radius * Math.cos(angle),
               y: arc.y + radius * Math.sin(angle), z: from.z + (to.z - from.z) * fraction }, false, index + 1);
           }
         }
@@ -149,7 +158,7 @@ export function parseGcode(text, { start = { x: 0, y: 0, z: 0 }, rapidFeed = 800
     }
   }
   if (!moves.length) throw new Error('The file has no XYZ moves to preview.');
-  return { start, moves, seconds, cutCount };
+  return { start, moves, seconds, cutCount, workSystem };
 }
 
 export function gcodePositionAt(program, elapsed) {

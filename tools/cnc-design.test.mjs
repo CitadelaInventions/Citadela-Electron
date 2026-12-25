@@ -8,6 +8,7 @@ const profile = { name: 'Board cutout', type: 'rectangle', x: 30, y: 30, width: 
   rotation: 0, depth: 3, operation: 'outside', tabs: true, tabCount: 2, tabWidth: 3, tabHeight: .6 };
 const drill = { ...profile, name: 'Mounting hole', type: 'point', operation: 'drill', tabs: false, x: 14, y: 17 };
 const job = planCncDesign(DEFAULT_STOCK, [profile, drill]);
+assert.match(planCncDesign({ ...DEFAULT_STOCK, workSystem: 'G55' }, [profile]).text, /G21 G90 G17 G94 G55/);
 assert.match(job.text, /Mounting hole\nG0 X14 Y17\nG1 Z-0.5 F80/);
 assert.ok(job.text.indexOf('Mounting hole') < job.text.indexOf('Board cutout'));
 const multi = planCncSequence(DEFAULT_STOCK, [

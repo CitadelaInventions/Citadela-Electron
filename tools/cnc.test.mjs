@@ -40,6 +40,8 @@ const document = createDefaultCircuit();
 document.pcb = routePcbPads(document, normalizePcbRouting(document),
   { componentId: 'V1', pinId: 'p' }, { componentId: 'R1', pinId: 'a' });
 const job = planPcbMilling(document, settings);
+assert.equal(parseGcode(planPcbMilling(document, { ...settings, workSystem: 'G55' }).text).workSystem, 'G55');
+assert.throws(() => parseGcode('G54\nG0X2\nG55\nG0X4'), /one work coordinate system/);
 assert.match(job.text, /G21 G90 G17 G94 G54/);
 assert.match(job.text, /G0 Z3\.15\nM3 S/);
 assert.match(job.text, /G1 Z1\.09 F40/);

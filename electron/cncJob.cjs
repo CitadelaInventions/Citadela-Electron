@@ -1,11 +1,13 @@
 'use strict';
 
-const HEADER = 'G21G90G17G94G54G0';
 const FOOTER = 'M5M9';
+const validWorkSystem = (value) => /^G5[4-9]$/.test(value ?? '');
+const travelAlarm = (message) => /^ALARM:2(?:\D|$)/i.test(message) ? `${message} · Firmware soft limit. The target exceeds machine travel.` : message;
 
-function prepareJob(text) {
+function prepareJob(text, workSystem = 'G54') {
   if (typeof text !== 'string' || text.length > 10_000_000) throw new Error('Choose a G-code file up to 10 MB.');
-  const blocks = [{ line: 0, text: HEADER }];
+  if (!validWorkSystem(workSystem)) throw new Error('Select a work coordinate system from G54 to G59.');
+  const blocks = [{ line: 0, text: `G21G90G17G94${workSystem}G0` }];
   let ended = false;
   for (const [index, raw] of text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/).entries()) {
     const line = index + 1;
@@ -19,7 +21,10 @@ function prepareJob(text) {
     const motion = words.filter((word) => word[0] !== 'N');
     for (const word of motion) {
       const code = Number(word.slice(1));
-      if (word[0] === 'G' && ![0, 1, 2, 3, 4, 17, 20, 21, 40, 49, 54, 61, 80, 90, 91, 91.1, 94].includes(code) ||
+      if (word[0] === 'G' && validWorkSystem(`G${code}`) && `G${code}` !== workSystem) {
+        throw new Error(`Line ${line} uses G${code}, but ${workSystem} is active. Select G${code} before running this file.`);
+      }
+      if (word[0] === 'G' && ![0, 1, 2, 3, 4, 17, 20, 21, 40, 49, 54, 55, 56, 57, 58, 59, 61, 80, 90, 91, 91.1, 94].includes(code) ||
           word[0] === 'M' && ![0, 1, 2, 3, 4, 5, 7, 8, 9, 30].includes(code) ||
           !'GMXYZIJRFSPT'.includes(word[0]) || !Number.isFinite(code)) {
         throw new Error(`Line ${line}: ${word} is unavailable for live XYZ streaming.`);
@@ -193,10 +198,11 @@ function createJobSender({ write, now, changed }) {
   function rejection(message) {
     if (!active()) return;
     const line = run.pending[0]?.line;
-    stop(line ? `Line ${line}: ${message}` : message);
+    const detail = travelAlarm(message);
+    stop(line ? `Line ${line}: ${detail}` : detail);
   }
 
   return { active, view, start, acknowledge, report, pause, resume, stop, finishStopped, lost, tick, rejection };
 }
 
-module.exports = { createJobSender, prepareJob };
+module.exports = { createJobSender, prepareJob, validWorkSystem };

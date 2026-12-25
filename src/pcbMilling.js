@@ -10,7 +10,7 @@ const LIMIT = 80_000;
 export const DEFAULT_MILLING_SETTINGS = Object.freeze({
   name: 'PCB engraving bit', shape: 'v', diameter: 3.175, angle: 30, tip: 0.1,
   depth: 0.08, stepDown: 0.08, stepover: 45, clearance: 2, surface: 0,
-  feed: 120, plunge: 40, spindle: 10000, mirrorBack: true,
+  feed: 120, plunge: 40, spindle: 10000, mirrorBack: true, workSystem: 'G54',
 });
 
 export function effectiveCutDiameter({ shape, diameter, angle, tip, depth }) {
@@ -21,6 +21,7 @@ export function effectiveCutDiameter({ shape, diameter, angle, tip, depth }) {
 
 function validate(input) {
   const settings = { ...DEFAULT_MILLING_SETTINGS, ...input };
+  if (!/^G5[4-9]$/.test(settings.workSystem)) throw new Error('Select a job work offset from G54 to G59.');
   if (!['flat', 'v', 'ball'].includes(settings.shape)) throw new Error('Choose a supported bit shape.');
   const fields = [
     ['diameter', 'Bit diameter', 0.01, 20], ['depth', 'Cut depth', 0.001, 3],
@@ -95,8 +96,8 @@ export function planPcbMilling(document, input) {
     '; Citadela Electron PCB isolation',
     `; ${back ? 'Back' : 'Front'} copper${back && settings.mirrorBack ? ', mirrored in X' : ''}`,
     `; Tool: ${settings.name || settings.shape} | effective diameter ${fmt(diameter)} mm`,
-    `; PCB surface (G54 Z): ${fmt(settings.surface)} mm. XY origin: lower left of the machining side.`,
-    'G21 G90 G17 G94 G54 G40 G49 G80',
+    `; PCB surface (${settings.workSystem} Z): ${fmt(settings.surface)} mm. XY origin: lower left of the machining side.`,
+    `G21 G90 G17 G94 ${settings.workSystem} G40 G49 G80`,
     `G0 Z${fmt(safeZ)}`,
     `M3 S${Math.round(settings.spindle)}`,
   ];

@@ -43,6 +43,8 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let stageIndex = 0;
   let sequence;
   let aiProgramKey;
+  const activeWorkSystem = () => /^G5[4-9]$/.test(liveState?.workSystem ?? '') ? liveState.workSystem : null;
+  const jobWorkSystem = () => source?.stages || source?.optical ? 'G54' : program?.workSystem;
   const command = (action, data) => window.cncMachine?.command(action, data);
   const surface = createCncSurfaceProbe({ command, show: (drawing) => getScene().setMeasuredSurface(drawing), fit: () => getScene().fit() });
   const macros = createCncMacros(command);
@@ -50,7 +52,12 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     showPath: (path) => { if (path || scene) getScene().setAiPath(path); } });
   const machine = createCncMachinePanel({
     onLiveState: (state) => {
+      const previousOffset = activeWorkSystem();
       liveState = state;
+      if (previousOffset !== activeWorkSystem()) {
+        element('cncJobCheckStatus').textContent = '';
+        refreshBoard();
+      }
       sender?.state(state);
       if (scene) scene.setMachineState(state);
       updateLiveJob();
@@ -86,7 +93,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     }
     return scene;
   }
-  const settings = { ...DEFAULT_MILLING_SETTINGS };
+  const settings = { ...DEFAULT_MILLING_SETTINGS, workSystem: 'active' };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch { /* use defaults */ }
   for (const key of Object.keys(DEFAULT_MILLING_SETTINGS)) {
     const input = form.elements.namedItem(key);
@@ -94,12 +101,14 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     else input.value = settings[key];
   }
 
-  function readSettings() {
-    return Object.fromEntries(Object.keys(DEFAULT_MILLING_SETTINGS).map((key) => {
+  function readSettings(resolveWorkSystem = true) {
+    const values = Object.fromEntries(Object.keys(DEFAULT_MILLING_SETTINGS).map((key) => {
       const input = form.elements.namedItem(key);
       return [key, input.type === 'number' ? input.valueAsNumber
         : input.type === 'checkbox' ? input.checked : input.value];
     }));
+    if (resolveWorkSystem && values.workSystem === 'active') values.workSystem = activeWorkSystem() ?? 'G54';
+    return values;
   }
 
   function signature() {
@@ -125,8 +134,17 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     macros.paint(state, locked);
     ai.paint(state, locked);
     const connectionReady = state?.connected && !state.busy && !state.positionUnverified &&
-      state.state === 'Idle' && state.workSystem === 'G54' && state.work;
-    element('cncRunStart').disabled = locked || !source || !connectionReady || Boolean(source.stages && !state.machine);
+      state.state === 'Idle' && activeWorkSystem() && state.work;
+    const targetWorkSystem = jobWorkSystem();
+    const mismatch = Boolean(targetWorkSystem && activeWorkSystem() && targetWorkSystem !== activeWorkSystem());
+    const selectOffset = element('cncSelectJobOffset');
+    selectOffset.hidden = !mismatch || locked;
+    selectOffset.disabled = !connectionReady;
+    selectOffset.textContent = targetWorkSystem ? `Select ${targetWorkSystem} for this file` : '';
+    element('cncRunStart').disabled = locked || !source || !connectionReady || mismatch || Boolean(source.stages && !state.machine);
+    const check = element('cncCheckJob');
+    check.hidden = !source || Boolean(source.optical || source.stages);
+    check.disabled = element('cncRunStart').disabled;
     element('cncRunPause').disabled = !controlJob?.active || controlJob.phase !== 'streaming';
     const resume = element('cncRunResume');
     resume.disabled = !controlJob?.canResume;
@@ -147,10 +165,11 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       : source?.file ?? 'Load a program in Simulation.';
     let status = 'Connect a controller in Machine.';
     if (state?.connected) {
-      status = connectionReady ? 'Ready in G54.' : state.positionUnverified
+      status = mismatch ? `File requires ${targetWorkSystem}. Controller is using ${activeWorkSystem()}.`
+        : connectionReady ? `Ready in ${activeWorkSystem()}${state.softLimits ? ' · firmware soft limits on' : ''}.` : state.positionUnverified
         ? 'Home the machine to verify its position before restarting.'
         : state.state === 'Waiting for status' ? 'Use Refresh status in Machine for a fresh position.'
-          : 'Wait for Idle and active G54 work coordinates.';
+          : 'Wait for Idle and a live work position.';
     }
     if (controlJob) {
       const description = { streaming: 'Running', pausing: 'Requesting feed hold', paused: 'Paused',
@@ -269,6 +288,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     program = parsed;
     elapsed = 0;
     element('cncFileName').textContent = job.file;
+    element('cncJobCheckStatus').textContent = '';
     const duration = Math.max(1, Math.ceil(parsed.seconds));
     element('cncJobSummary').textContent = `${job.stages ? `Operation ${index + 1} of ${job.stages.length} · ` : ''}${parsed.moves.length.toLocaleString()} moves · ${Math.floor(duration / 60)}m ${duration % 60}s estimated`;
     element('cncError').textContent = '';
@@ -297,7 +317,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       });
       load(job);
       generated = Object.assign(job, { key: signature() });
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(activeSettings)); } catch { /* preview still works */ }
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(readSettings(false))); } catch { /* preview still works */ }
       refreshBoard();
       output.textContent = `${job.contourCount} contours · ${job.diameter.toFixed(3)} mm cut width${warned}`;
       element('cncJobNotice').textContent = job.skipped ? `${job.skipped} isolation regions are too narrow for this bit.` : '';
@@ -404,7 +424,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       }
       else if (stage.optical) await command('start-optical-job', { key: jobKey, text: stage.text, start: state.work,
         frame: stage.optical.frame, clearance: stage.startZ, spindle: stage.optical.spindle });
-      else await command('start-job', { key: jobKey, text: stage.text, start: state.work, setup });
+      else await command('start-job', { key: jobKey, text: stage.text, start: state.work, workSystem: state.workSystem, setup });
     } catch (error) {
       liveProgram = null;
       throw error;
@@ -466,7 +486,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     const state = liveState;
     const first = source.stages?.[0];
     const label = first ? `${source.stages.length} operations starting with ${first.name} using ${first.bit}` : source.file;
-    if (!window.confirm(`Run ${label} on ${state.path} in G54? Verify work zero, cutter clearance and spindle setup. The machine may move immediately.`)) return;
+    if (!window.confirm(`Run ${label} on ${state.path} in ${state.workSystem}? Verify work zero, cutter clearance and spindle setup. The machine may move immediately.`)) return;
     let setup;
     if (first) {
       const { connectionId: id, work, machine } = state;
@@ -476,6 +496,27 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     }
     try { await runStage(first ?? source, setup); }
     catch (error) { endSequence(error.message.replace(/^Error invoking remote method .*?: Error: /, '')); }
+  });
+  element('cncSelectJobOffset').addEventListener('click', async () => {
+    const workSystem = jobWorkSystem();
+    if (!workSystem) return;
+    try { await command('work-system', { workSystem }); element('cncRunError').textContent = ''; }
+    catch (error) { element('cncRunError').textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
+  });
+  element('cncCheckJob').addEventListener('click', async () => {
+    if (!source || element('cncCheckJob').disabled) return;
+    const output = element('cncRunError');
+    output.textContent = '';
+    const status = element('cncJobCheckStatus');
+    status.textContent = '';
+    try {
+      const state = liveState;
+      const result = await command('check-job', { key: jobKey, text: source.text, start: state.work, workSystem: state.workSystem });
+      status.textContent = `Checked ${result.blocks} blocks in ${result.workSystem}. ` +
+        (result.checkedTravel ? 'Within the verified travel bounds.' : result.softLimits
+          ? 'Firmware soft limits are on. Home in Citadela to check the full toolpath before sending.'
+          : result.softLimits === false ? 'Firmware soft limits are off.' : 'Firmware soft limit status is unavailable.');
+    } catch (error) { output.textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
   });
   for (const [id, action] of [['cncRunPause', 'pause-job'], ['cncRunResume', 'resume-job'], ['cncRunStop', 'stop-job']]) {
     element(id).addEventListener('click', async () => {
@@ -493,6 +534,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   return {
     refreshBoard,
     readMillingSettings: readSettings,
+    activeWorkSystem,
     isDesignerJob: () => Boolean(source?.designer),
     inspectionSource() {
       return source && program ? { file: source.file, program, surface: previewSurface, outline: source.outline } : null;

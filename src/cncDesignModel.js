@@ -118,13 +118,15 @@ function tracePath(output, path, layer, cut, item, settings) {
 }
 
 export function planCncDesign(settings, items) {
+  const workSystem = settings.workSystem ?? 'G54';
+  if (!/^G5[4-9]$/.test(workSystem)) throw new Error('Select a job work offset from G54 to G59.');
   items = items.filter((item) => item.enabled !== false && !item.referenceOnly);
   if (!items.length) throw new Error('Include at least one object in the toolpath.');
   const outline = [{ x: 0, y: 0 }, { x: settings.width, y: 0 },
     { x: settings.width, y: settings.height }, { x: 0, y: settings.height }];
-  const output = ['; Citadela CNC Designer', '; G54 X0 Y0 at lower left, Z0 on stock surface',
+  const output = ['; Citadela CNC Designer', `; ${workSystem} X0 Y0 at lower left, Z0 on stock surface`,
     `; Stock ${settings.width} x ${settings.height} x ${settings.thickness} mm, bit ${settings.diameter} mm`,
-    'G21 G90 G17 G94 G54 G40 G49 G80', `G0 Z${settings.clearance}`];
+    `G21 G90 G17 G94 ${workSystem} G40 G49 G80`, `G0 Z${settings.clearance}`];
   if (settings.spindle) output.push(`M3 S${settings.spindle}`);
   const ordered = [...items].sort((a, b) => Number(a.operation === 'outside') - Number(b.operation === 'outside'));
   let overcut = 0;

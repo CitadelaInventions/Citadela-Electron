@@ -105,7 +105,7 @@ function installImageConverter(place, saveSvg) {
   lookup('cncDesignImage').addEventListener('click', () => dialog.showModal());
 }
 
-export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, save, saveSvg, openBoard }) {
+export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem, openPreview, save, saveSvg, openBoard }) {
   const svg = lookup('cncDesignPlan');
   const perspective = lookup('cncDesignPerspective');
   const stockForm = lookup('cncDesignStock');
@@ -416,15 +416,21 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
   });
   function syncMulti() {
     lookup('cncDesignExport').textContent = multiInput.checked ? 'Export CNC job' : 'Export G-code';
+    lookup('cncDesignOffsetField').hidden = multiInput.checked;
     inspector();
   }
   multiInput.addEventListener('change', () => { syncMulti(); persist(); });
+  function selectedWorkSystem() {
+    const selection = lookup('cncDesignOffset').value;
+    return selection === 'active' ? getWorkSystem?.() ?? 'G54' : selection;
+  }
   for (const [id, output] of [['cncDesignPreview', openPreview], ['cncDesignExport', save]]) {
     lookup(id).addEventListener('click', async () => {
       if (!stockForm.reportValidity() || (selected && !itemForm.reportValidity())) return;
       try {
         const prepared = items.map((item) => ({ ...item, renderArt: geometry(item) }));
-        const job = multiInput.checked ? planCncSequence(stock, prepared, getPcbMillingSettings) : planCncDesign(stock, prepared);
+        const job = multiInput.checked ? planCncSequence(stock, prepared, getPcbMillingSettings)
+          : planCncDesign({ ...stock, workSystem: selectedWorkSystem() }, prepared);
         status.textContent = job.notice;
         await output(job);
       } catch (error) {
@@ -443,7 +449,7 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, openPreview, 
       if (!(diameter >= .01) || !Number.isFinite(diameter)) throw new Error('Enter a valid bit in PCB → CNC Manufacturing.');
       const settings = { ...stock, thickness: isolation[0].pcbThickness ?? stock.thickness,
         diameter, stepDown: tool.stepDown, clearance: tool.clearance,
-        feed: tool.feed, plunge: tool.plunge, spindle: tool.spindle };
+        feed: tool.feed, plunge: tool.plunge, spindle: tool.spindle, workSystem: tool.workSystem };
       const job = planCncDesign(settings, isolation);
       const bit = `PCB isolation · ${diameter.toFixed(3)} mm cutting width at ${depth} mm depth`;
       status.textContent = bit;

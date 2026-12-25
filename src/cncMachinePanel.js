@@ -32,6 +32,8 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
   const jogHere = node('cncJogHere');
   const machinePanel = node('cncMachinePanel');
   const keyboardJog = node('cncKeyboardJog');
+  const activeWorkSystem = node('cncActiveWorkSystem');
+  const isWorkSystem = (value) => /^G5[4-9]$/.test(value ?? '');
   const jogButtons = [...machinePanel.querySelectorAll('[data-jog]')];
   const jogFields = { xy: { step: node('cncJogXyStep'), feed: node('cncJogXyFeed') },
     z: { step: node('cncJogZStep'), feed: node('cncJogZFeed') } };
@@ -85,7 +87,7 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
   function currentJogBlock() {
     if (!live.connected) return 'Connect a CNC controller to jog.';
     if (live.state !== 'Idle' || live.busy) return 'Wait for Idle before jogging.';
-    if (live.workSystem !== 'G54' || !live.work) return 'Workspace jogging requires a live G54 work position.';
+    if (!isWorkSystem(live.workSystem) || !live.work) return 'Workspace jogging requires a live work position.';
     const minimumZ = jogClearance();
     if (!Number.isFinite(minimumZ)) return 'Enter a valid surface Z and clearance.';
     if (live.work.z + .0005 < minimumZ) return `Raise Z to at least ${minimumZ.toFixed(3)} mm before jogging in XY.`;
@@ -165,7 +167,10 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
     node('cncHold').disabled = !live.connected || job || Boolean(live.operation);
     node('cncResume').disabled = !live.connected || job || live.state !== 'Hold';
     node('cncCancelJog').disabled = !live.connected || job || Boolean(live.operation);
-    node('cncZeroWork').disabled = !idle || live.workSystem !== 'G54' || !live.work;
+    activeWorkSystem.disabled = !idle || !isWorkSystem(live.workSystem);
+    if (activeWorkSystem.value !== live.workSystem) activeWorkSystem.value = isWorkSystem(live.workSystem) ? live.workSystem : '';
+    node('cncZeroWork').disabled = !idle || !isWorkSystem(live.workSystem) || !live.work;
+    node('cncZeroWork').textContent = live.workSystem ? `Set ${live.workSystem} zero` : 'Set work zero';
     node('cncReadSettings').disabled = !idleOrAlarm;
     node('cncWriteSetting').disabled = !idle || !settings.value;
     node('cncConsoleSend').disabled = !idleOrAlarm && !(live.connected && !live.busy && live.state === 'Check');
@@ -175,6 +180,10 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
       ? `${live.path} · ${live.state}${live.workSystem ? ` · ${live.workSystem}` : ''}${live.identity ? ` · ${live.identity}` : ''}`
       : 'Disconnected';
     node('cncMachineCoordinates').textContent = `Machine · ${formatAxes(live.machine)}`;
+    const sizes = live.travel && ['x', 'y', 'z'].map((axis) => live.travel[axis]);
+    node('cncSoftLimitState').textContent = `Firmware soft limits ($20) · ${live.softLimits == null ? '—' : live.softLimits ? 'On' : 'Off'}` +
+      (sizes?.every(Number.isFinite) ? ` · XYZ travel ${sizes.join(' × ')} mm` : '') +
+      (live.softLimits && !live.workArea ? ' · Home in Citadela to show work bounds.' : '');
     const activePosition = live.work ?? live.machine;
     for (const axis of ['x', 'y', 'z']) node(`cncDro-${axis}`).textContent = activePosition?.[axis].toFixed(3) ?? '—';
     const frame = live.work ? (live.workSystem || 'Work') : live.machine ? 'Machine' : 'Live machine';
@@ -276,7 +285,13 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
   });
   node('cncZeroWork').addEventListener('click', () => {
     const axes = node('cncZeroAxes').value;
-    if (window.confirm(`Set G54 work zero for ${axes.toUpperCase()} at the current position?`)) void act('zero', { axes });
+    if (window.confirm(`Set ${live.workSystem} work zero for ${axes.toUpperCase()} at the current position?`)) void act('zero', { axes });
+  });
+  activeWorkSystem.addEventListener('change', async () => {
+    const workSystem = activeWorkSystem.value;
+    activeWorkSystem.disabled = true;
+    if (workSystem) await act('work-system', { workSystem });
+    paint();
   });
   for (const button of jogButtons) {
     button.addEventListener('click', () => step(button.dataset.jog));
@@ -308,7 +323,7 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
     const block = currentJogBlock();
     if (block) { showError(block); return; }
     if (!jogFields.xy.feed.reportValidity()) return;
-    if (point && window.confirm(`Jog to G54 X ${point.x.toFixed(3)}, Y ${point.y.toFixed(3)} mm? Z stays at ${live.work.z.toFixed(3)} mm.`)) {
+    if (point && window.confirm(`Jog to ${live.workSystem} X ${point.x.toFixed(3)}, Y ${point.y.toFixed(3)} mm? Z stays at ${live.work.z.toFixed(3)} mm.`)) {
       void act('jog', { mode: 'work', x: point.x, y: point.y,
         minimumZ: jogClearance(), feed: jogFields.xy.feed.valueAsNumber });
     }

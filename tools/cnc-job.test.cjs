@@ -8,6 +8,9 @@ assert.throws(() => prepareJob('G92X0\nG0X8'), /outside|unavailable/);
 assert.throws(() => prepareJob('M30\nG0X8'), /program end/);
 assert.throws(() => prepareJob('G0 X4?'), /unexpected/);
 assert.throws(() => prepareJob('G1 X' + '1'.repeat(90)), /line buffer/);
+assert.equal(prepareJob('G55\nG0X4\nM30', 'G55')[0].text, 'G21G90G17G94G55G0');
+assert.equal(prepareJob('G0X4\nM30', 'G55')[0].text, 'G21G90G17G94G55G0');
+assert.throws(() => prepareJob('G54\nG0X4\nM30', 'G55'), /Line 1 uses G54, but G55 is active/);
 
 let time = 0;
 const writes = [];

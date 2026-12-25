@@ -136,6 +136,47 @@ async function exerciseWifi() {
   await machine.command('disconnect');
 }
 
+async function exerciseSoftLimits() {
+  const port = new MockPort();
+  port.write = (data, cb) => {
+    port.writes.push(String(data));
+    cb();
+    const responses = {
+      '$I\n': '[VER:1.1h]\r\n[OPT:VPHSW,15,256]\r\nok',
+      '$$\n': '$13=0\r\n$20=1\r\n$23=1\r\n$27=1\r\n$130=290\r\n$131=173\r\n$132=43\r\nok',
+      '$G\n': '[GC:G0 G55 G17 G21 G90 G94 M5 M9 T0 F0 S0]\r\nok',
+      '$H\n': 'ok',
+      '$#\n': '[TLO:0.000]\r\nok',
+      '?': '<Idle|WPos:-144,85.5,20.5|WCO:145,-86.5,-21.5|FS:0,0>',
+    };
+    if (responses[data]) queueMicrotask(() => port.report(responses[data]));
+  };
+  const machine = createCncController({ listPorts: async () => [{ path: 'COM3' }], makePort: () => port, emit: () => {} });
+  try {
+    await machine.command('connect', { path: 'COM3', baud: 115200, firmware: 'grbl' });
+    await machine.command('status');
+    await new Promise((resolve) => setImmediate(resolve));
+    const initial = await machine.command('snapshot');
+    assert.equal(initial.softLimits, true);
+    assert.equal(initial.workSystem, 'G55');
+    assert.deepEqual(initial.travel, { x: 290, y: 173, z: 43 });
+    await machine.command('home');
+    await new Promise((resolve) => setImmediate(resolve));
+    const homed = await machine.command('snapshot');
+    assert.deepEqual(homed.workArea, {
+      x: { min: -145, max: 145 }, y: { min: -86.5, max: 86.5 }, z: { min: -21.5, max: 21.5 },
+    });
+    const request = { key: 'G55', workSystem: 'G55', start: homed.work, text: 'G21 G55 G49\nG0 X-140\nM30' };
+    assert.deepEqual(await machine.command('check-job', request), {
+      workSystem: 'G55', softLimits: true, checkedTravel: true, blocks: 3,
+    });
+    await assert.rejects(machine.command('start-job', { ...request, text: 'G0 X145.1\nM30' }), /Line 1 · G55 X 145.1.*travel range -145 to 145/);
+    await assert.rejects(machine.command('start-job', { ...request, text: 'G54\nG0 X-140\nM30' }), /G55 is active/);
+    await assert.rejects(machine.command('jog', { mode: 'step', axis: 'y', distance: 2, feed: 80 }), /outside the verified travel range/);
+    assert.ok(port.writes.every((line) => !/^G/.test(line) && !line.startsWith('$J=')));
+  } finally { await machine.command('disconnect'); }
+}
+
 async function exerciseProbing() {
   const port = new MockPort();
   const events = [];
@@ -240,7 +281,7 @@ async function exerciseProbing() {
   } finally { await machine.disconnect(); }
 }
 
-exerciseConnection().then(exerciseWifi).then(exerciseProbing).then(() => console.log('CNC controller, probing and spindle protocols passed with a mock serial port.')).catch((error) => {
+exerciseConnection().then(exerciseWifi).then(exerciseSoftLimits).then(exerciseProbing).then(() => console.log('CNC controller, G55 soft limit preflight, probing and spindle protocols passed with a mock serial port.')).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

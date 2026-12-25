@@ -87,6 +87,7 @@ export async function checkCncSender(page, app, profile) {
   let y = 0;
   let line = 0;
   let machineZ = 3;
+  let workSystem = 'G54';
   let offsetZ = 0;
   let rpm = 0;
   let override = 100;
@@ -109,8 +110,10 @@ export async function checkCncSender(page, app, profile) {
           pending = '';
           received.push(block);
           if (block === '$I') socket.write('[VER:1.1h]\r\n');
-          if (block === '$$') socket.write('$13=0\r\n$23=0\r\n$27=1\r\n$30=10000\r\n$31=1000\r\n$32=0\r\n$130=200\r\n$131=120\r\n$132=80\r\n');
-          if (block === '$G') socket.write('[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\r\n');
+          if (block === '$$') socket.write('$13=0\r\n$20=1\r\n$23=0\r\n$27=1\r\n$30=10000\r\n$31=1000\r\n$32=0\r\n$130=200\r\n$131=120\r\n$132=80\r\n');
+          if (block === '$G') socket.write(`[GC:G0 ${workSystem} G17 G21 G90 G94 M5 M9 T0 F0 S0]\r\n`);
+          if (block === '$#') socket.write('[TLO:0.000]\r\n');
+          if (/^G5[4-9]$/.test(block)) workSystem = block;
           if (block === '$H') { x = y = 80; machineZ = 25; }
           if (block === 'M5') rpm = 0;
           if (/^M3 S/.test(block)) rpm = Number(block.split('S')[1]);
@@ -211,6 +214,9 @@ export async function checkCncSender(page, app, profile) {
     assert.equal(await keyboard.getAttribute('aria-pressed'), 'false');
     await page.keyboard.press('ArrowDown');
     await keyboard.click();
+    await machinePanel.getByLabel('Active work offset').selectOption('G55');
+    await page.waitForFunction(() => document.getElementById('cncDroFrame').textContent === 'G55 · mm');
+    assert.match(await page.locator('#cncSoftLimitState').textContent(), /On.*200 × 120 × 80/);
     await page.getByRole('tab', { name: 'Simulation' }).click();
     assert.equal(await page.locator('#cncKeyboardJog').getAttribute('aria-pressed'), 'false');
     assert.deepEqual(received.filter((command) => command.startsWith('$J=')), [
@@ -221,12 +227,16 @@ export async function checkCncSender(page, app, profile) {
       buffer: Buffer.from('G0 X4\nG1 X8 F100\nM30'),
     });
     const actions = page.getByRole('region', { name: 'Run G-code on machine' });
+    await actions.getByRole('button', { name: 'Check job' }).click();
+    await page.waitForFunction(() => document.getElementById('cncJobCheckStatus').textContent.includes('G55'));
+    assert.ok(!received.some((block) => block.startsWith('G21G90G17G94')), 'Preflight must not stream a header.');
     await actions.getByRole('button', { name: 'Start', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('cncRunPercent').textContent.startsWith('50%') ||
       document.getElementById('cncRunError').textContent);
     assert.equal(await page.locator('#cncRunError').textContent(), '');
     assert.equal(await page.locator('#cncDro-x').textContent(), '6.000');
     assert.ok(received.includes('N2G1X8F100'));
+    assert.ok(received.includes('G21G90G17G94G55G0'));
     await actions.getByRole('button', { name: 'Pause', exact: true }).click();
     await actions.getByRole('button', { name: 'Resume', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('cncRunStatus').textContent.startsWith('Running'));
@@ -234,6 +244,7 @@ export async function checkCncSender(page, app, profile) {
     phase = 'Idle';
     line = 0;
     x = 8;
+    workSystem = 'G54';
     await page.waitForFunction(() => document.getElementById('cncRunPercent').textContent.startsWith('100%'));
 
     const stock = { ...DEFAULT_STOCK, clearance: 2 };

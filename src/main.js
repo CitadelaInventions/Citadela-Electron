@@ -2476,6 +2476,7 @@ function start() {
       cncDesigner = createCncDesigner({
         getPcb: () => doc.pcb, openPreview: (job) => cnc.previewDesign(job), save: saveGcode,
         openBoard: openEditablePcb,
+        getWorkSystem: cnc.activeWorkSystem,
         getPcbMillingSettings: () => {
           if (!$('pcbMillingSettings').checkValidity()) throw new Error('Review the bit and pass settings in PCB → CNC Manufacturing.');
           return cnc.readMillingSettings();
