@@ -8,6 +8,7 @@ import { firstWorkspaceWindow } from './workspace-window.mjs';
 import { checkCncDesigner, checkEditablePcbAndTutorials, checkExternalPcbImport } from './cnc-design-ui.mjs';
 import { checkAiArduino, checkCncSender, checkPcbTransfer, checkSchemeAiActivity, checkCncLayout, createCncAiFixture } from './cnc-sender-ui.mjs';
 import { checkHardwareUi } from './hardware-ui.mjs';
+import { checkOpticalMillUi } from './optical-mill-ui.mjs';
 
 const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
 if (!executable) throw new Error('Pass the packaged Electron executable path');
@@ -402,6 +403,7 @@ try {
   await checkCncLayout(page);
   if (process.platform === 'win32') await checkAiArduino(page);
   await checkHardwareUi(page);
+  if (process.platform === 'win32') await checkOpticalMillUi(page);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ version, packaged: true, pcb: true, cncMachine: true, mosfetPicker: true, bjtPicker: true,
     electricalPartsPicker: true,

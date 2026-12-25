@@ -190,6 +190,53 @@ body.popout-preview .electron-microscope-panel { display: none !important; }
 .simulation-control-content input[type="range"] { flex: 1; min-width: 90px; }
 .simulation-control-content output { min-width: 34px; font-variant-numeric: tabular-nums; text-align: right; }
 .simulation-control-content button[aria-pressed="true"] { background: var(--brand-dark); color: white; }
+.workspace:has(.stage[data-view="optical"]) { grid-template-columns: minmax(0, 1fr); }
+.workspace:has(.stage[data-view="optical"]) :is(.palette-panel, .detail-panel, .editor-toolbar, #inspectElectrons, #popoutPreview) { display: none; }
+.stage[data-view="optical"] :is(#viewport, #schematicViewport, .preview-only, .schematic-only, .viewport-vignette, #hintText, .workspace-scale) { display: none !important; }
+.optical-viewport { position: absolute; inset: 0; overflow: auto; padding: 14px; background: #e8f4f2; }
+.optical-viewport[hidden] { display: none; }
+.optical-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(315px, 30vw, 405px); gap: 14px; max-width: 1620px; margin: auto; }
+.optical-workspaces, .optical-controls { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.optical-card { min-width: 0; padding: 12px; background: white; border: 1px solid var(--line); border-radius: 9px; }
+.optical-card header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; }
+.optical-card h2, .optical-card summary { margin: 0; color: var(--brand-dark); font-size: 15px; font-weight: 720; }
+.optical-card summary { cursor: pointer; }
+.optical-card .cnc-status { margin: 7px 0; overflow-wrap: anywhere; }
+.optical-card progress { width: 100%; accent-color: var(--brand); }
+.optical-viewfinder { position: relative; overflow: hidden; min-height: 120px; background: #142628; color: #d3ebe6; border-radius: 6px; margin-top: 8px; max-width: 760px; margin-inline: auto; }
+.optical-viewfinder:not(.has-camera) { display: grid; place-items: center; }
+.optical-viewfinder p { padding: 12px; text-align: center; }
+.optical-viewfinder video { display: none; width: 100%; height: auto; }
+.optical-viewfinder.has-camera video { display: block; }
+.optical-viewfinder canvas { display: none; position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.optical-viewfinder.has-camera canvas { display: block; }
+#opticalPlan { width: 100%; height: clamp(185px, 30vh, 360px); margin-top: 7px; border-radius: 6px; background: #ecf8f6; cursor: crosshair; }
+.optical-outline, .optical-toolpath, .optical-fiducial, .optical-target, .optical-camera-position { vector-effect: non-scaling-stroke; }
+.optical-outline { fill: #bde0d7; fill-opacity: .55; stroke: #77a9a0; stroke-width: 1.1; }
+.optical-toolpath { fill: none; stroke: #098275; stroke-width: 1.4; }
+.optical-fiducial { fill: #fff; stroke: #245c65; stroke-width: 1.4; }
+.optical-reference-label { fill: #245c65; font-weight: 750; }
+.optical-target { fill: none; stroke: #426c95; stroke-width: 2; }
+.optical-tool-position { fill: #3a78a6; }
+.optical-camera-position { fill: none; stroke: #3a78a6; stroke-width: 1.4; }
+.optical-flag { fill: #c37324; }
+.optical-selected { fill: #be4728; }
+.optical-position { font: 11px Consolas, monospace; color: #315965; margin-top: 7px; }
+.optical-settings, .optical-mark { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.optical-mark { grid-template-columns: 22px 1fr 1fr; align-items: end; }
+.optical-mark output { font: 11px Consolas, monospace; }
+.optical-card label:not(.optical-upload) { display: grid; gap: 4px; min-width: 0; color: #315965; font-size: 11px; }
+.optical-card :is(input[type="number"], select) { width: 100%; min-width: 0; padding: 5px 6px; border: 1px solid var(--line); border-radius: 4px; background: #f7fbfa; }
+.optical-actions, .optical-jog { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.optical-upload { display: inline-flex; cursor: pointer; align-items: center; }
+.optical-upload input { width: 1px; opacity: 0; }
+.optical-card .pcb-tool { min-height: 27px; padding: 4px 8px; }
+#opticalJogCursor { margin-top: 6px; }
+.optical-results { display: grid; max-height: 190px; overflow: auto; gap: 5px; margin-top: 7px; }
+.optical-results > div { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 4px; border-bottom: 1px solid var(--line); }
+.optical-results > div label { display: flex !important; align-items: center; }
+#opticalEvidence img { max-width: 100%; border-radius: 6px; }
+@media (max-width: 930px) { .optical-layout { grid-template-columns: minmax(0, 1fr); } }
 .workspace-scale { position: absolute; right: 16px; bottom: 14px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: rgba(250,255,254,.93); color: var(--muted); font-size: 11px; pointer-events: none; }
 .stage[data-view="pcb"] .workspace-scale { display: none; }
 .stage[data-view="schematic"] .stage-corner strong { color: var(--text); }

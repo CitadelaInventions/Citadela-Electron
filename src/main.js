@@ -35,6 +35,7 @@ import { normalizePcbRouting, updatePcbTrace, removePcbTrace,
 import { exportKiCadProject } from './cadExport.js';
 import { exportPcbSvg } from './pcbIsolation.js';
 import { createCncWorkspace } from './cncWorkspace.js';
+import { createOpticalMill } from './opticalMill.js';
 import { createCncDesigner } from './cncDesigner.js';
 import { createPcbCncDesign } from './pcbCncDesign.js';
 import { effectiveCutDiameter } from './pcbMilling.js';
@@ -243,7 +244,7 @@ let doc = createDefaultCircuit();
 doc.title = 'Starter circuit';
 let visualSettings = readVisualSettings();
 let thermalState = createThermalState(visualSettings.ambientC);
-let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, analysis, engineState = null;
+let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, engineState = null;
 let activeTab = 'preview';
 let pcbSelectedId = null;
 let pcb3DNeedsUpdate = false;
@@ -494,14 +495,14 @@ function updateSelectedTraceIsolation() {
 }
 
 function switchView(next) {
-  if (previewOnly || !['preview', 'schematic', 'pcb', 'designer', 'cnc'].includes(next)) return;
-  if (['pcb', 'designer', 'cnc'].includes(next)) cancelPendingAction();
+  if (previewOnly || !['preview', 'schematic', 'pcb', 'designer', 'cnc', 'optical'].includes(next)) return;
+  if (['pcb', 'designer', 'cnc', 'optical'].includes(next)) cancelPendingAction();
   activeTab = next;
   $('inspectElectrons').setAttribute('aria-expanded', String(next === 'preview' &&
     !$('electronMicroscopePanel').hidden));
   document.querySelector('.stage').dataset.view = next;
   for (const [id, name] of [['previewTab', 'preview'], ['schematicTab', 'schematic'],
-    ['pcbTab', 'pcb'], ['cncDesignerTab', 'designer'], ['cncTab', 'cnc']]) {
+    ['pcbTab', 'pcb'], ['cncDesignerTab', 'designer'], ['cncTab', 'cnc'], ['opticalTab', 'optical']]) {
     const active = next === name;
     $(id).classList.toggle('is-active', active);
     $(id).setAttribute('aria-selected', String(active));
@@ -511,12 +512,13 @@ function switchView(next) {
   if (next !== 'pcb' && next !== 'cnc') pcbView?.showSidebar('properties');
   cnc?.setVisible(next === 'cnc');
   cncDesigner?.setVisible(next === 'designer');
+  optical?.setVisible(next === 'optical');
   document.querySelector('.toolbar-hint').textContent = next === 'pcb'
-    ? 'Drag footprints · draw or resize the board' : next === 'cnc'
+    ? 'Drag footprints · draw or resize the board' : next === 'optical' ? 'Camera and aligned G54 workspace' : next === 'cnc'
       ? 'Drag to orbit · scroll to zoom' : next === 'designer' ? 'Stock origin at lower left' : 'Drag to move · click pins to wire';
   $('resetView').setAttribute('aria-label', next === 'pcb' ? 'Fit PCB board'
     : next === 'schematic' ? 'Reset schematic view' : next === 'cnc' ? 'Fit toolpath'
-    : next === 'designer' ? 'Fit design stock' : 'Reset 3D camera');
+    : next === 'designer' ? 'Fit design stock' : next === 'optical' ? 'Fit inspection workspace' : 'Reset 3D camera');
   $('resetView').title = $('resetView').getAttribute('aria-label');
   if (next === 'preview') scene.resize();
   if (next === 'pcb') {
@@ -529,7 +531,8 @@ function switchView(next) {
   inspector();
   updateButtons();
   status(next === 'preview' ? '3D physics preview' : next === 'schematic'
-    ? 'Schematic editor' : next === 'cnc' ? 'CNC simulation' : next === 'designer' ? 'CNC Designer' : 'PCB placement');
+    ? 'Schematic editor' : next === 'cnc' ? 'CNC simulation' : next === 'designer' ? 'CNC Designer'
+      : next === 'optical' ? 'Optical mill inspection' : 'PCB placement');
 }
 
 function rendererStatus() {
@@ -2436,6 +2439,13 @@ function start() {
       });
       cnc = createCncWorkspace({ getDocument: () => doc,
         openPreview: () => switchView('cnc'), save: saveGcode });
+      optical = createOpticalMill({
+        command: (action, data) => window.cncMachine?.command(action, data),
+        subscribe: window.cncMachine?.onEvent,
+        getProgram: () => cnc.inspectionSource(),
+        previewProgram: (program) => cnc.previewOptical(program),
+        openMachine: () => { switchView('cnc'); $('cncMachineTab').click(); },
+      });
       cncDesigner = createCncDesigner({
         getPcb: () => doc.pcb, openPreview: (job) => cnc.previewDesign(job), save: saveGcode,
         openBoard: openEditablePcb,
@@ -2744,7 +2754,8 @@ $('redoButton').addEventListener('click', redo);
 $('rotateButton').addEventListener('click', rotateSelected);
 $('resetView').addEventListener('click', () => activeTab === 'pcb'
   ? pcbViewMode === '3d' ? pcb3DView?.resetView() : pcbView?.resetView()
-  : activeTab === 'cnc' ? cnc?.fit() : activeTab === 'designer' ? cncDesigner?.fit() : activeEditor()?.resetView());
+  : activeTab === 'cnc' ? cnc?.fit() : activeTab === 'designer' ? cncDesigner?.fit()
+    : activeTab === 'optical' ? optical?.fit() : activeEditor()?.resetView());
 $('showDisplaySettings').addEventListener('click', () => {
   document.querySelector('.visual-settings').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
@@ -2754,6 +2765,7 @@ $('schematicTab').addEventListener('click', () => switchView('schematic'));
 $('pcbTab').addEventListener('click', () => switchView('pcb'));
 $('cncDesignerTab').addEventListener('click', () => switchView('designer'));
 $('cncTab').addEventListener('click', () => switchView('cnc'));
+$('opticalTab').addEventListener('click', () => switchView('optical'));
 $('cncBackToSetup').addEventListener('click', () => {
   if (cnc?.isDesignerJob()) { switchView('designer'); return; }
   switchView('pcb');
@@ -3179,7 +3191,7 @@ $('toggleSimulation').addEventListener('click', () => {
 window.addEventListener('keydown', (event) => {
   if ($('workspaceOptions').open || $('cncImageDialog').open) return;
   if (activeTab === 'designer') { cncDesigner?.keyboard(event); return; }
-  if (activeTab === 'cnc') return;
+  if (activeTab === 'cnc' || activeTab === 'optical') return;
   if ($('mosfetPicker').open || $('bjtPicker').open || $('electricalPartsPicker').open || $('unoEditor').open) return;
   const typing = event.target instanceof HTMLInputElement ||
     event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement;

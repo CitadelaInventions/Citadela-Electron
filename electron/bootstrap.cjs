@@ -1,5 +1,6 @@
 const { app, BrowserWindow, screen } = require('electron');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { startWindow } = require('./launchWindow.cjs');
 
 app.setName('Citadela Electron');
@@ -27,6 +28,15 @@ function openWorkspace() {
     },
   });
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const editorUrl = pathToFileURL(workspace).href;
+  const trustedEditor = (contents, details) => contents === window.webContents && details.isMainFrame &&
+    (details.requestingUrl || contents.getURL()).split(/[?#]/)[0] === editorUrl;
+  window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === 'media' && ['video', 'unknown', undefined].includes(details.mediaType) && trustedEditor(contents, details));
+  window.webContents.session.setPermissionRequestHandler((contents, permission, reply, details) => {
+    reply(permission === 'media' && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video' &&
+      trustedEditor(contents, details));
+  });
   startWindow(window, display, workspace, () => {
     require('./main.cjs').bindMainWindow(window, openWorkspace);
   });

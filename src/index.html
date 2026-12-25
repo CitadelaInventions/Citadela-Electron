@@ -67,6 +67,7 @@
               <button id="pcbTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="pcbViewport"><span class="view-tab-icon" aria-hidden="true">▣</span> PCB</button>
               <button id="cncDesignerTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncDesignerViewport">CNC Designer</button>
               <button id="cncTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncViewport"><span class="view-tab-icon" aria-hidden="true">⌖</span> CNC</button>
+              <button id="opticalTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="opticalViewport" aria-label="Optical Mill Inspection">Optical inspection</button>
             </div>
             <button id="inspectElectrons" class="view-inspect" type="button" aria-controls="electronMicroscopePanel" aria-expanded="false" title="Inspect the selected wire, or automatically choose a live wire"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5M8 11h5m-2.5-2.5v5"/></svg> Inspect electrons</button>
             <button id="popoutPreview" class="view-popout" type="button" title="Open a separate 3D preview window"><span aria-hidden="true">↗</span> Pop out</button>
@@ -134,6 +135,93 @@
               <p id="cncDesignHint">Choose a shape, text, or image to place it on the stock.</p>
             </div>
             <div id="cncViewport" class="cnc-viewport cnc-only" role="region" aria-label="G-code simulation"></div>
+            <section id="opticalViewport" class="optical-viewport" role="tabpanel" aria-labelledby="opticalTab" hidden>
+              <div class="optical-layout">
+                <div class="optical-workspaces">
+                  <section class="optical-card" aria-label="Live inspection camera">
+                    <header><h2>Camera</h2><button id="opticalCenter" class="pcb-tool" type="button">Center crosshair</button></header>
+                    <div id="opticalViewfinder" class="optical-viewfinder">
+                      <video id="opticalVideo" playsinline muted></video>
+                      <p id="opticalCameraEmpty">Start the camera to see the board.</p>
+                      <canvas id="opticalOverlay" aria-label="Set camera crosshair" tabindex="0"></canvas>
+                    </div>
+                    <p class="cnc-status">Click the live image to place the crosshair. Enter the offset from the spindle to that point.</p>
+                  </section>
+                  <section class="optical-card" aria-label="Board alignment workspace">
+                    <header><h2>Board workspace</h2><div class="pcb-view-switch" role="group" aria-label="Optical workspace view">
+                      <button id="opticalPlanNormal" type="button" aria-pressed="true" class="is-active">Program</button>
+                      <button id="opticalPlanAligned" type="button" aria-pressed="false">Aligned G54</button>
+                    </div></header>
+                    <svg id="opticalPlan" xmlns="http://www.w3.org/2000/svg" aria-label="Board and cutting paths"></svg>
+                    <p id="opticalPlanHint" class="cnc-status" role="status">Use the program loaded in CNC or open an isolation file.</p>
+                  </section>
+                  <section id="opticalEvidence" class="optical-card" aria-label="Inspection evidence" hidden>
+                    <header><h2>Inspection evidence</h2><button id="opticalClearEvidence" class="pcb-tool" type="button">Close</button></header>
+                    <img id="opticalEvidenceImage" alt="Camera frame for a flagged isolation sample">
+                    <p id="opticalEvidenceNote" class="cnc-status"></p>
+                  </section>
+                </div>
+                <aside class="optical-controls" aria-label="Optical inspection controls">
+                  <section class="optical-card">
+                    <header><h2>Camera &amp; program</h2><button id="opticalMachine" class="pcb-tool" type="button">CNC machine</button></header>
+                    <label class="optical-full">Camera device<select id="opticalDevice"><option value="">Default camera</option></select></label>
+                    <div class="optical-actions"><button id="opticalCameraToggle" class="pcb-tool" type="button">Start camera</button><button id="opticalUseLoaded" class="pcb-tool" type="button">Use loaded CNC program</button><label class="pcb-tool optical-upload">Open G-code<input id="opticalFile" type="file" accept=".nc,.gcode,.tap,.ngc,.txt"></label></div>
+                    <div id="opticalSource" class="cnc-status">No isolation program loaded.</div>
+                    <div id="opticalPosition" class="optical-position" aria-live="polite">CNC disconnected</div>
+                  </section>
+                  <details class="optical-card" open>
+                    <summary>Board alignment</summary>
+                    <p class="cnc-status">Pick two marks on the program, then center the camera on each physical mark and capture it. Use marks at least 5 mm apart.</p>
+                    <div class="optical-mark">
+                      <b>A</b><label>Plan X<input id="opticalAX" type="number" step="any"></label><label>Plan Y<input id="opticalAY" type="number" step="any"></label>
+                      <button id="opticalPickA" class="pcb-tool" type="button">Pick A</button><button id="opticalCaptureA" class="pcb-tool" type="button">Capture A</button><output id="opticalReadA">—</output>
+                    </div>
+                    <div class="optical-mark">
+                      <b>B</b><label>Plan X<input id="opticalBX" type="number" step="any"></label><label>Plan Y<input id="opticalBY" type="number" step="any"></label>
+                      <button id="opticalPickB" class="pcb-tool" type="button">Pick B</button><button id="opticalCaptureB" class="pcb-tool" type="button">Capture B</button><output id="opticalReadB">—</output>
+                    </div>
+                    <div class="optical-actions"><button id="opticalAlign" class="pcb-tool pcb-route-tool" type="button">Align board</button><button id="opticalUseG54" class="pcb-tool" type="button">Use current G54</button></div>
+                    <p id="opticalAlignmentState" class="cnc-status">No alignment applied.</p>
+                    <div class="optical-jog" role="group" aria-label="Jog inspection camera"><button data-optical-jog="0,1" class="pcb-tool" type="button" aria-label="Jog Y positive">↑</button><button data-optical-jog="-1,0" class="pcb-tool" type="button" aria-label="Jog X negative">←</button><button data-optical-jog="0,-1" class="pcb-tool" type="button" aria-label="Jog Y negative">↓</button><button data-optical-jog="1,0" class="pcb-tool" type="button" aria-label="Jog X positive">→</button></div>
+                    <button id="opticalJogCursor" class="pcb-tool" type="button">Jog camera to cursor</button>
+                  </details>
+                  <details class="optical-card">
+                    <summary>Calibration &amp; cut settings</summary>
+                    <form id="opticalSettings" class="optical-settings">
+                      <label>Camera offset X (mm)<input name="offsetX" type="number" value="0" step="any" min="-500" max="500" required></label>
+                      <label>Camera offset Y (mm)<input name="offsetY" type="number" value="0" step="any" min="-500" max="500" required></label>
+                      <label>Camera scan Z (mm)<input name="scanZ" type="number" value="5" step="any" required></label>
+                      <label>Pixels per mm<input name="pixelsPerMm" type="number" value="60" step="any" min="1" max="5000" required></label>
+                      <label>Camera angle (°)<input name="angle" type="number" value="0" step="any" min="-360" max="360" required></label>
+                      <label>Mirror camera X<input name="mirror" type="checkbox"></label>
+                      <label>Groove width (mm)<input name="width" type="number" value="0.25" step="any" min=".03" max="20" required></label>
+                      <label>Groove appearance<select name="polarity"><option value="dark">Darker than copper</option><option value="light">Lighter than copper</option></select></label>
+                      <label>Minimum contrast<input name="threshold" type="number" value="18" min="3" max="255" required></label>
+                      <label>Required coverage (%)<input name="coverage" type="number" value="82" min="50" max="100" required></label>
+                      <label>Sample spacing (mm)<input name="spacing" type="number" value="1.5" step="any" min=".1" max="100" required></label>
+                      <label>Jog step (mm)<input name="jogStep" type="number" value="1" step="any" min=".01" max="25" required></label>
+                      <label>Camera feed (mm/min)<input name="cameraFeed" type="number" value="160" step="any" min="1" max="1500" required></label>
+                      <label>Settle time (ms)<input name="settle" type="number" value="180" min="80" max="2000" required></label>
+                      <label>File material Z (mm)<input name="fileSurface" type="number" value="0" step="any" required></label>
+                      <label>Board top G54 Z (mm)<input name="surface" type="number" value="0" step="any" required></label>
+                      <label>Mill clearance Z (mm)<input name="safe" type="number" value="5" step="any" required></label>
+                      <label>Spindle (RPM)<input name="spindle" type="number" min="1" max="100000" placeholder="Set for cutter"></label>
+                      <label>Cut feed (mm/min)<input name="feed" type="number" value="100" step="any" min="1" max="5000" required></label>
+                      <label>Plunge feed (mm/min)<input name="plunge" type="number" value="35" step="any" min="1" max="500" required></label>
+                    </form>
+                  </details>
+                  <section class="optical-card">
+                    <header><h2>Inspection</h2><button id="opticalTest" class="pcb-tool" type="button">Test known cut</button></header>
+                    <p class="cnc-status">Test the crosshair over a known-good groove parallel to the first path.</p>
+                    <progress id="opticalProgress" max="1" value="0" aria-label="Inspection progress"></progress>
+                    <p id="opticalStatus" class="cnc-status" role="status">Home the CNC, set the scan Z, and stop the spindle before moving the camera.</p>
+                    <div class="optical-actions"><button id="opticalStart" class="pcb-tool pcb-route-tool" type="button">Start inspection</button><button id="opticalStop" class="pcb-tool" type="button" disabled>Stop motion</button></div>
+                    <div id="opticalResults" class="optical-results" aria-label="Review flagged locations"></div>
+                    <div class="optical-actions"><button id="opticalRepair" class="pcb-tool" type="button" disabled>Preview selected repairs</button><button id="opticalMill" class="pcb-tool" type="button" disabled>Preview aligned milling</button></div>
+                  </section>
+                </aside>
+              </div>
+            </section>
             <div class="cnc-position cnc-only" role="group" aria-label="CNC digital readout">
               <div class="cnc-dro-title" id="cncDroFrame">Live machine</div>
               <div class="cnc-dro-axes">

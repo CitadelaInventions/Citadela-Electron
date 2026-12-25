@@ -56,6 +56,31 @@ async function runCncMotion(action, request, live, io) {
     verifyFrame(moved);
     return moved;
   }
+  if (action === 'optical-step') {
+    const scanZ = number(request.z, -100_000, 100_000, 'Camera work Z');
+    const feed = number(request.feed, 1, 1500, 'Camera travel feed');
+    const target = Object.fromEntries(axes.slice(0, 2).map((axis) => [
+      axis, number(request.target?.[axis], -100_000, 100_000, axis.toUpperCase()),
+    ]));
+    const current = await io.wait();
+    verifyFrame(current);
+    const expected = request.frame;
+    if (!current.homed || current.homeId !== expected?.homeId || current.connectionId !== expected?.connectionId ||
+        axes.some((axis) => !Number.isFinite(expected.offset?.[axis]) || !near(offsets[axis], expected.offset[axis]))) {
+      throw new Error('Refresh the optical alignment after homing or changing the G54 setup.');
+    }
+    if (current.spindle !== 0 || current.probeTriggered || Math.abs(current.work.z - scanZ) > .02) {
+      throw new Error('Optical motion requires the spindle stopped, the probe released, and the camera at the confirmed scan Z.');
+    }
+    verifyTarget(current, { ...target, z: scanZ }, true);
+    if (axes.slice(0, 2).every((axis) => near(target[axis], current.work[axis]))) return current.work;
+    const duration = Math.hypot(target.x - current.work.x, target.y - current.work.y) / feed * 90_000 + 8000;
+    await io.send(`$J=G21 G90 G54 X${target.x} Y${target.y} F${feed}`, 7000);
+    const arrived = await io.wait((state) => near(state.work.x, target.x) && near(state.work.y, target.y), duration);
+    verifyFrame(arrived);
+    if (arrived.spindle !== 0 || Math.abs(arrived.work.z - scanZ) > .02) throw new Error('The spindle or camera height changed during the scan.');
+    return arrived.work;
+  }
   if (action === 'ai-motion') {
     let current = await io.wait();
     if (!sameWorkspace(request.workspace, verifiedWorkspace({ ...current, busy: false }))) {

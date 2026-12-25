@@ -402,6 +402,8 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
         await command('ai-next', { token: sequence.reviewToken, key: jobKey, setup });
         ai.setActiveJob(jobKey);
       }
+      else if (stage.optical) await command('start-optical-job', { key: jobKey, text: stage.text, start: state.work,
+        frame: stage.optical.frame, clearance: stage.startZ, spindle: stage.optical.spindle });
       else await command('start-job', { key: jobKey, text: stage.text, start: state.work, setup });
     } catch (error) {
       liveProgram = null;
@@ -492,6 +494,16 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     refreshBoard,
     readMillingSettings: readSettings,
     isDesignerJob: () => Boolean(source?.designer),
+    inspectionSource() {
+      return source && program ? { file: source.file, program, surface: previewSurface, outline: source.outline } : null;
+    },
+    previewOptical(job) {
+      startInputs.forEach((field, index) => { field.value = [job.start.x, job.start.y, job.startZ, job.surface][index]; });
+      load(job);
+      element('cncJobNotice').textContent = job.notice;
+      openPreview();
+      element('cncSimulationTab').click();
+    },
     previewDesign(job) {
       if (job.stages) { loadSequence(job); openPreview(); element('cncSimulationTab').click(); return; }
       startInputs.forEach((field, index) => { field.value = [0, 0, job.startZ, job.surface][index]; });

@@ -517,12 +517,32 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     }
     if (c.fault || live.state === 'Waiting for status') throw new Error('Wait for a live controller status.');
     if (live.busy) throw new Error('Wait for the current CNC command to finish.');
-    if (action === 'start-job' || action === 'start-macro' || action === 'start-reviewed-program') {
+    if (action === 'start-job' || action === 'start-macro' || action === 'start-reviewed-program' || action === 'start-optical-job') {
       if (live.state !== 'Idle' || live.workSystem !== 'G54' || !live.work || positionUnverified) {
         throw new Error('Start requires Idle, a verified position and active G54 work coordinates.');
       }
       if (typeof request.key !== 'string' || request.key.length > 80) throw new Error('Load a G-code program first.');
-      const reviewed = action === 'start-reviewed-program';
+      const optical = action === 'start-optical-job';
+      const reviewed = action === 'start-reviewed-program' || optical;
+      if (optical) {
+        const { frame, spindle } = request;
+        const minimum = Math.max(1, Number(c.settings.get('31') ?? 0));
+        const maximum = Number(c.settings.get('30'));
+        const spindleCodes = typeof request.text === 'string' ? [...request.text.matchAll(/^M3 S(\d+)$/gm)] : [];
+        if (!frame || frame.homeId !== live.homeId || frame.connectionId !== live.connectionId ||
+            AXES.some((axis) => !Number.isFinite(frame.offset?.[axis]) ||
+              Math.abs(live.machine[axis] - live.work[axis] - frame.offset[axis]) > .005)) {
+          throw new Error('The homing or G54 frame changed. Align and preview the optical program again.');
+        }
+        if (Number(c.settings.get('32')) === 1 || !Number.isFinite(maximum) ||
+            !Number.isInteger(spindle) || spindle < minimum || spindle > maximum ||
+            spindleCodes.length !== 1 || Number(spindleCodes[0][1]) !== spindle) {
+          throw new Error('Use milling mode and a spindle speed within the controller’s reported range.');
+        }
+        request = { ...request, workspace: verifiedWorkspace(live), setup: {
+          id: frame.connectionId, ...frame.offset, clearance: request.clearance,
+        } };
+      }
       if (reviewed && !sameWorkspace(verifiedWorkspace(live), request.workspace)) throw new Error('The reviewed CNC setup changed.');
       if (action === 'start-macro' && !live.homed) throw new Error('Home the connected machine before running a macro.');
       if (action === 'start-macro' && (typeof request.text !== 'string' || request.text.length > 8000)) {
@@ -620,7 +640,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       return send(c, '$$');
     }
     if (live.state !== 'Idle') throw new Error('Wait for the controller to report Idle.');
-    if (['tool-probe', 'surface-scan', 'position-preset'].includes(action)) {
+    if (['tool-probe', 'surface-scan', 'position-preset', 'optical-step'].includes(action)) {
       if (c.overriding) throw new Error('Wait for the spindle override to finish.');
       return controlledMotion(c, action, request, live);
     }

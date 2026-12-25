@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import path from 'node:path';
+import os from 'node:os';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
+
+export async function checkOpticalMillUi(page) {
+  const lines = [];
+  let connection;
+  const position = { x: 75, y: 75, z: 5 };
+  const server = net.createServer((socket) => {
+    connection = socket;
+    let pending = '';
+    socket.setEncoding('latin1');
+    socket.on('data', (payload) => {
+      for (const byte of payload) {
+        if (byte === '?') socket.write(`<Idle|WPos:${position.x},${position.y},${position.z}|WCO:0,0,0|FS:0,0>\r\n`);
+        else if (byte === '\n') {
+          const line = pending.trim();
+          pending = '';
+          if (!line) continue;
+          lines.push(line);
+          if (line === '$I') socket.write('[VER:1.1h.20190825:]\r\n');
+          if (line === '$G') socket.write('[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\r\n');
+          if (line === '$$') socket.write('$13=0\r\n$23=0\r\n$27=1\r\n$30=10000\r\n$31=0\r\n$32=0\r\n$130=120\r\n$131=120\r\n$132=30\r\n');
+          if (line === '$H') Object.assign(position, { x: 75, y: 75, z: 5 });
+          const jog = /^\$J=G21 G90 G54 X([\d.-]+) Y([\d.-]+) F([\d.-]+)$/.exec(line);
+          if (jog) Object.assign(position, { x: Number(jog[1]), y: Number(jog[2]) });
+          socket.write('ok\r\n');
+        } else if (byte !== '\r') pending += byte;
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const accept = (dialog) => void dialog.accept();
+  page.on('dialog', accept);
+  try {
+    await page.evaluate(async (port) => {
+      window.opticalMockUnsubscribe = window.cncMachine.onEvent((event) => {
+        if (event.type === 'state') window.opticalMockState = event;
+      });
+      await window.cncMachine.command('sender-options', { polling: true, interval: 100, single: false });
+      await window.cncMachine.command('connect', { driver: 'tcp', host: '127.0.0.1', networkPort: port, firmware: 'grbl' });
+      const source = document.createElement('canvas');
+      source.width = 640;
+      source.height = 360;
+      const draw = source.getContext('2d');
+      let cut = true;
+      const paint = () => {
+        draw.fillStyle = '#b6b6b6';
+        draw.fillRect(0, 0, 640, 360);
+        if (cut) {
+          draw.fillStyle = '#383838';
+          draw.fillRect(0, 173, 640, 14);
+        }
+      };
+      window.opticalMockUncut = () => { cut = false; paint(); };
+      navigator.mediaDevices.getUserMedia = async () => {
+        paint();
+        const timer = setInterval(paint, 100);
+        const stream = source.captureStream(10);
+        const track = stream.getVideoTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => { clearInterval(timer); stop(); };
+        return stream;
+      };
+    }, server.address().port);
+    await page.waitForFunction(() => {
+      const live = window.opticalMockState;
+      return live?.state === 'Idle' && !live.busy && live.workSystem === 'G54' && live.settings.length >= 9;
+    });
+    await page.evaluate(() => window.cncMachine.command('home'));
+    await page.waitForFunction(() => window.opticalMockState?.homed && !window.opticalMockState.busy);
+    const tab = page.getByRole('tab', { name: 'Optical Mill Inspection' });
+    await tab.click();
+    const optical = page.locator('#opticalViewport');
+    await optical.getByRole('button', { name: 'Start camera' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalVideo')?.videoWidth === 640);
+    const program = 'G21 G90 G54\nG0 Z5\nG0 X10 Y10\nG1 Z-.08 F35\nG1 X14 Y10 F90\nG0 Z5\nM5\nM2';
+    await page.locator('#opticalFile').setInputFiles({ name: 'isolation.nc', mimeType: 'text/plain', buffer: Buffer.from(program) });
+    await page.waitForFunction(() => document.getElementById('opticalSource')?.textContent.includes('isolation.nc'));
+    for (const [field, value] of Object.entries({ AX: '10', AY: '10', BX: '20', BY: '10' })) {
+      await page.locator(`#optical${field}`).fill(value);
+    }
+    const settings = page.locator('#opticalSettings');
+    await settings.locator('..').locator('summary').click();
+    await settings.locator('[name="jogStep"]').fill('10');
+    await page.locator('#opticalOverlay').press('ArrowRight');
+    await optical.getByRole('button', { name: 'Capture A' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalReadA')?.textContent.includes('X 75.017'));
+    await optical.getByRole('button', { name: 'Jog Y negative' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalStatus')?.textContent === 'Camera jog complete.', null, { timeout: 10000 })
+      .catch(async () => { throw new Error(await page.locator('#opticalStatus').textContent()); });
+    await optical.getByRole('button', { name: 'Capture B' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalReadB')?.textContent.includes('65'));
+    await optical.getByRole('button', { name: 'Align board', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('opticalAlignmentState')?.textContent.includes('Rotated -90.00°'));
+    assert.equal(await optical.getByRole('button', { name: 'Aligned G54' }).getAttribute('aria-pressed'), 'true');
+    await optical.getByRole('button', { name: 'Use current G54' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalAlignmentState')?.textContent.includes('Using current G54'));
+    await optical.getByRole('button', { name: 'Test known cut' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalStatus')?.textContent.includes('Expected groove visible'));
+    await page.evaluate(() => window.opticalMockUncut());
+    await optical.getByRole('button', { name: 'Start inspection' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalStatus')?.textContent.includes('Inspected 3 points'));
+    assert.equal(lines.filter((line) => /^\$J=G21 G90 G54 X/.test(line)).length, 4);
+    assert.ok(lines.every((line) => !/^(?:N\d+)?M[34]S/.test(line)), 'Inspection must leave the spindle stopped.');
+    assert.equal(await page.locator('#opticalResults input').count(), 3);
+    await page.locator('#opticalResults input').first().check();
+    await settings.locator('[name="spindle"]').fill('8000');
+    await optical.getByRole('button', { name: 'Preview selected repairs' }).click();
+    await page.waitForFunction(() => document.getElementById('cncFileName')?.textContent === 'Citadela-Optical-Repair.nc');
+    assert.ok(lines.every((line) => !/^(?:N\d+)?M[34]S/.test(line)), 'Opening the repair preview must not start milling.');
+    await page.locator('#cncRunStart').click();
+    await page.waitForFunction(() => document.getElementById('cncRunStatus')?.textContent.startsWith('Complete'), null, { timeout: 10000 })
+      .catch(async () => { throw new Error(await page.locator('#cncRunError').textContent() || await page.locator('#cncRunStatus').textContent()); });
+    for (const block of ['M3S8000', 'G1Z-0.08F35', 'G1X11.333Y10F100', 'M2']) {
+      assert.ok(lines.some((line) => line.replace(/^N\d+/, '') === block), `Missing ${block} in the streamed repair.`);
+    }
+  } finally {
+    page.off('dialog', accept);
+    await page.evaluate(() => {
+      window.opticalMockUnsubscribe?.();
+      return window.cncMachine.command('disconnect');
+    }).catch(() => {});
+    connection?.destroy();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const root = path.resolve(import.meta.dirname, '..');
+  const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-optical-ui-'));
+  let app;
+  try {
+    app = await electron.launch({ executablePath: path.join(root, 'node_modules/electron/dist/electron.exe'),
+      cwd: root, args: ['.', `--user-data-dir=${profile}`, '--use-fake-device-for-media-stream'] });
+    const page = await firstWorkspaceWindow(app);
+    await page.getByRole('tab', { name: 'Optical Mill Inspection' }).click();
+    await page.getByRole('button', { name: 'Start camera' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalVideo')?.videoWidth > 0, null, { timeout: 10000 });
+    await page.getByRole('button', { name: 'Stop camera' }).click();
+    await checkOpticalMillUi(page);
+    console.log('Optical camera, G54 alignment and inspection, flagged samples and confirmed repair streaming passed.');
+  } finally {
+    try { await app?.close(); }
+    finally { await rm(profile, { recursive: true, force: true, maxRetries: 5 }); }
+  }
+}

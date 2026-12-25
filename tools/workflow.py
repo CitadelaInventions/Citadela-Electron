@@ -47,6 +47,7 @@ def run_tests(npm, node, suite):
         run_step("CNC toolpath and G-code tests", [node, "tools/cnc.test.mjs"])
         run_step("CNC controller protocol tests", [node, "tools/cnc-controller.test.cjs"])
         run_step("CNC live sender protocol tests", [node, "tools/cnc-job.test.cjs"])
+        run_step("Optical mill alignment and image checks", [node, "tools/optical-mill.test.mjs"])
         run_step("CNC designer and artwork tests", [node, "tools/cnc-design.test.mjs"])
         run_step("Gerber and native PCB import tests", [node, "tools/pcb-cam-import.test.mjs"])
         run_step("Editable native PCB and CNC transfer tests", [node, "tools/pcb-native-edit.test.mjs"])
@@ -63,6 +64,9 @@ def run_tests(npm, node, suite):
     elif suite == "hardware-ui":
         run_step("Hardware interface build", [npm, "run", "build"])
         run_step("Hardware catalog, controls and models", [node, "tools/hardware-ui.mjs"])
+    elif suite == "optical-ui":
+        run_step("Optical inspection interface build", [npm, "run", "build"])
+        run_step("Optical camera and CNC inspection workflow", [node, "tools/optical-mill-ui.mjs"])
     elif suite == "arduino":
         run_step("Arduino toolchain preparation", [npm, "run", "prepare:arduino"])
         run_step("Arduino firmware and circuit integration tests", [node, "tools/uno-firmware.test.mjs"])
@@ -132,7 +136,7 @@ def main():
     commands.add_parser("watch", help="Run the release workflow after source files change")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "packaged", "ai", "arduino"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino"))
     args = parser.parse_args()
 
     if sys.platform != "win32":
