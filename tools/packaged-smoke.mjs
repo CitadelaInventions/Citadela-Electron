@@ -15,7 +15,7 @@ const executable = process.env.ELECTRON_EXECUTABLE || process.argv[2];
 if (!executable) throw new Error('Pass the packaged Electron executable path');
 const root = path.resolve(import.meta.dirname, '..');
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-packaged-smoke-'));
+const profile = await mkdtemp(path.join(os.tmpdir(), 'ct-smoke-'));
 const ai = await createCncAiFixture();
 let app;
 

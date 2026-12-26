@@ -2,6 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { createHash } = require('node:crypto');
 const { SerialPort } = require('serialport');
 
 const run = promisify(execFile);
@@ -20,11 +21,23 @@ function validBoard(fqbn) {
 
 function clean(value, limit = 160) { return String(value ?? '').slice(0, limit); }
 
+function compilerDirectory(root) {
+  const profile = path.dirname(root);
+  const local = process.platform === 'win32' && process.env.LOCALAPPDATA;
+  // Espressif uses deeply nested SDK paths and Windows batch steps that fail on paths with spaces.
+  if (local && (/\s/.test(profile) || profile.length > 52)) {
+    const key = createHash('sha256').update(profile.toLowerCase()).digest('hex').slice(0, 8);
+    return path.join(local, 'CitadelaIDE', key);
+  }
+  return path.join(profile, 'ide');
+}
+
 function createIde({ runtime, root, getCncState, simulateEsp }) {
   const cli = path.join(runtime, 'arduino-cli.exe');
-  const data = path.join(root, 'data');
+  const compiler = compilerDirectory(root);
+  const data = path.join(compiler, 'data');
   const user = path.join(root, 'sketchbook');
-  const cache = path.join(root, 'cache');
+  const cache = path.join(compiler, 'cache');
   let initializing, busy = false, monitor;
   const env = { ...process.env, ARDUINO_DIRECTORIES_DATA: data,
     ARDUINO_DIRECTORIES_USER: user, ARDUINO_DIRECTORIES_DOWNLOADS: path.join(root, 'downloads'),
@@ -34,8 +47,12 @@ function createIde({ runtime, root, getCncState, simulateEsp }) {
   async function seed() {
     if (!await exists(cli)) throw new Error('Arduino CLI is missing. Run the Windows build workflow to restore the compiler.');
     await fs.mkdir(root, { recursive: true });
-    const marker = path.join(root, 'bundled-avr-1.8.6');
+    const marker = path.join(data, '.bundled-avr-1.8.6');
     if (await exists(marker)) return;
+    const legacy = path.join(root, 'data');
+    if (await fs.stat(legacy).then((entry) => entry.isDirectory(), () => false)) {
+      await fs.cp(legacy, data, { recursive: true, force: false });
+    }
     await Promise.all([
       fs.cp(path.join(runtime, 'data'), data, { recursive: true, force: false }),
       fs.cp(path.join(runtime, 'sketchbook'), user, { recursive: true, force: false }),
@@ -47,11 +64,11 @@ function createIde({ runtime, root, getCncState, simulateEsp }) {
   async function command(args, { json = false, timeout = 120000 } = {}) {
     try {
       const { stdout, stderr } = await run(cli, [...args, ...(json ? ['--json'] : [])], {
-        cwd: root, env, windowsHide: true, timeout, maxBuffer: 32 * 1024 ** 2,
+        cwd: compiler, env, windowsHide: true, timeout, maxBuffer: 32 * 1024 ** 2,
       });
       return json ? JSON.parse(stdout) : [stdout, stderr].filter(Boolean).join('\n').trim().slice(-12000);
     } catch (error) {
-      throw new Error(clean([error.stdout, error.stderr].filter(Boolean).join('\n').trim() || error.message, 12000));
+      throw new Error(clean([error.stderr, error.stdout].filter(Boolean).join('\n').trim() || error.message, 12000));
     }
   }
 
@@ -77,12 +94,13 @@ function createIde({ runtime, root, getCncState, simulateEsp }) {
     if (typeof request.source !== 'string' || !request.source.trim() || request.source.length > 100000) {
       throw new Error('Enter a sketch under 100,000 characters.');
     }
-    const work = await fs.mkdtemp(path.join(root, 'sketch-'));
+    const work = await fs.mkdtemp(path.join(compiler, 'sketch-'));
     const sketch = path.join(work, 'CitadelaSketch'), output = path.join(work, 'build');
     try {
       await fs.mkdir(sketch);
       await fs.writeFile(path.join(sketch, 'CitadelaSketch.ino'), request.source);
-      let log = await command(['compile', '--fqbn', request.fqbn, '--output-dir', output, sketch], { timeout: 300000 });
+      const timeout = request.fqbn.startsWith('esp32:esp32:') ? 600000 : 300000;
+      let log = await command(['compile', '--fqbn', request.fqbn, '--output-dir', output, sketch], { timeout });
       if (upload) {
         const port = await openPort(request.port);
         if (monitor?.path.toUpperCase() === port.toUpperCase()) await closeMonitor();

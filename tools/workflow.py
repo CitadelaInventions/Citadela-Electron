@@ -95,7 +95,7 @@ def file_stamp(path):
 
 def build_release(npm, node):
     ensure_dependencies(npm)
-    run_step("Espressif WASM emulator preparation", [sys.executable, "tools/prepare-esp-emulator.py"])
+    run_tests(npm, node, "esp")
     run_tests(npm, node, "quick")
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     name = package["build"]["productName"]

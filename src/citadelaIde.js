@@ -305,7 +305,7 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
   $('ideRunSketch').addEventListener('click', () => void task('Preparing the simulation…', async () => {
     const part = currentBoard(), settings = request();
     if (!part || !selected()?.type) throw new Error('Place the selected board in the circuit first.');
-      const avr = ['arduino_uno', 'arduino_nano'].includes(part.type);
+    const avr = ['arduino_uno', 'arduino_nano'].includes(part.type);
     if (compiledEspChip(part.type) && engine.value === 'compiled') {
       report('Compiling ESP firmware and starting the emulator…');
       const result = await espFirmware.run(part, settings);

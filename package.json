@@ -1,8 +1,9 @@
 {
   "name": "citadela-electron",
-  "version": "0.53.0",
+  "version": "0.53.1",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
+    "The Windows IDE uses a shorter compiler data path so ESP32 builds can resolve deeply nested SDK headers.",
     "Citadela IDE runs compiled ESP32 firmware with a virtual Wi-Fi access point, Bluetooth LE, GPIO, PWM and sensor inputs.",
     "The IDE adds a Citadela palette, configurable IDE Colors, a resizable serial console and an animated Qwen glow.",
     "The Windows workspace fills the available screen with custom circular window controls."
