@@ -309,3 +309,14 @@ The app supports up to 500 parts and 1,000 wires in a saved document. WebGL 2 is
 - [OpenStax, electric current and electron drift](https://openstax.org/books/college-physics/pages/20-1-current)
 - [NIST, speed of light in vacuum](https://physics.nist.gov/cuu/Constants/Value/c.html)
 - [Vishay, resistor color code](https://www.vishay.com/docs/49411/resistor_color_code_calculator.pdf)
+## Project workspaces
+
+Use the **More** menu to open Mechanical, 3D Modeling, Aerodynamics, and Project. **Project → Save CI2E** stores the editable circuit and board, simulation settings, both IDE languages, gears, modeling and wind tunnel settings, CNC design and loaded G-code. Imported PCB source files and files added through **Add files** appear in the project browser.
+
+Mechanical uses equal-module involute spur gears with mouse-driven rotation. The stress overlay estimates Hertz contact, tooth bending and friction loss. 3D Modeling supports union, subtraction, intersection, separation, and export as STL, OBJ, PLY, and GLB. Aerodynamics projects the model into the selected airflow direction and uses humidity, temperature, pressure and a user-entered drag coefficient to estimate drag. [NASA Glenn drag equation](https://www.nasa.gov/aeronautics/aeronautics-stem/bga/drag-equation/).
+
+Select **Python** in Citadela IDE to edit and upload `main.py` on a supported ESP32 or Arduino Nano ESP32. Install the selected board tools before choosing **Install MicroPython**, and use the official firmware image for that exact board. The Arduino Uno R3 and other classic AVR boards use the Arduino C++ editor. [MicroPython firmware downloads](https://micropython.org/download/).
+
+Run **Citadela Contra** on the host computer. Choose a setup password on first launch, set the listen address, and start the server. Loopback HTTP works on the host. For other computers, select a trusted TLS certificate and key and use the host’s HTTPS address. In **Project**, create an account or sign in, share a project, and give collaborators its code. Use **Pull revision** and **Push revision** to exchange updates. A push based on an older revision is rejected, so a newer revision cannot be overwritten by accident. Each account can own up to 5 GB of projects, with a 64 MiB limit per archive.
+
+Run `python tools/workflow.py test studio` for the workspace and Contra checks or `python tools/workflow.py contra` to build the standalone Windows server.

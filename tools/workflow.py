@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,7 +17,7 @@ from publish_github import publish_if_enabled
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = ROOT / "release"
 PACKAGED_APP = RELEASE / "win-unpacked" / "Citadela Electron.exe"
-WATCH_DIRECTORIES = ("src", "electron", "assets")
+WATCH_DIRECTORIES = ("src", "electron", "assets", "contra")
 WATCH_FILES = ("package.json", "package-lock.json", "vite.config.js", ".nvmrc")
 
 
@@ -62,6 +63,11 @@ def run_tests(npm, node, suite):
         run_step("Citadela IDE and ESP GPIO simulation", [node, "tools/citadela-ide.test.mjs"])
         run_step("Citadela IDE interface build", [npm, "run", "build"])
         run_step("Citadela IDE interface and Arduino CLI integration", [node, "tools/citadela-ide-ui.mjs"])
+    elif suite == "studio":
+        run_step("Project archive, mechanical, aerodynamic and Python logic", [node, "tools/studio.test.mjs"])
+        run_step("Contra collaboration, access and account quota", [sys.executable, "tools/contra_test.py"])
+        run_step("Studio interface build", [npm, "run", "build"])
+        run_step("Citadela studio UI checks", [node, "tools/studio-ui.mjs"])
     elif suite == "esp":
         run_step("Espressif emulator and test firmware preparation", [sys.executable, "tools/prepare-esp-emulator.py", "--fixtures"])
         run_step("Compiled ESP32 firmware runtime", [node, "tools/esp-firmware.test.cjs"])
@@ -96,6 +102,8 @@ def file_stamp(path):
 def build_release(npm, node):
     ensure_dependencies(npm)
     run_tests(npm, node, "esp")
+    run_step("Project archive, mechanical, aerodynamic and Python logic", [node, "tools/studio.test.mjs"])
+    run_step("Contra collaboration, access and account quota", [sys.executable, "tools/contra_test.py"])
     run_tests(npm, node, "quick")
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     name = package["build"]["productName"]
@@ -110,6 +118,8 @@ def build_release(npm, node):
             raise RuntimeError(f"Packaging did not produce a fresh {path.name}.")
     verify_windows_x64(PACKAGED_APP)
     run_tests(npm, node, "packaged")
+    run_step("Packaged Citadela studio UI checks", [node, "tools/studio-ui.mjs", str(PACKAGED_APP)])
+    run_step("Citadela Contra Windows build and smoke test", [sys.executable, "tools/build_contra.py"])
     for path in artifacts:
         print(f"Built {path.relative_to(ROOT)} ({path.stat().st_size / 1024**2:.1f} MiB)", flush=True)
     print(f"Copied to {publish_portable(portable)}", flush=True)
@@ -142,17 +152,23 @@ def watch(npm, node):
 
 
 def main():
+    os.environ["CITADELA_TEST_PYTHON"] = sys.executable
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action")
     commands.add_parser("release", help="Test, package, and smoke-test the Windows x64 release")
     commands.add_parser("watch", help="Run the release workflow after source files change")
+    commands.add_parser("contra", help="Build and smoke-test the standalone Citadela Contra server")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio"))
     args = parser.parse_args()
 
     if sys.platform != "win32":
         raise RuntimeError("Run this workflow on Windows.")
+    if args.action == "contra":
+        run_step("Citadela Contra Windows build and smoke test", [sys.executable, "tools/build_contra.py"])
+        print(f"Contra built in {RELEASE} and copied to the desktop.", flush=True)
+        return
     npm = shutil.which("npm.cmd")
     node = shutil.which("node.exe")
     if not npm or not node:

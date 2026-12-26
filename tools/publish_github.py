@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REPOSITORY = "CitadelaInventions/Citadela-Electron"
 REPOSITORY_CONFIG = "citadela.publishRepository"
 SOURCE_PATHS = (
-    ".gitignore", ".nvmrc", "LOCAL_AI.md", "README.md", "README.bg.md", "assets", "electron",
+    ".gitignore", ".nvmrc", "LOCAL_AI.md", "README.md", "README.bg.md", "assets", "contra", "electron",
     "licenses", "package.json", "package-lock.json", "src", "tools", "vite.config.js",
 )
 
@@ -64,7 +64,8 @@ def windows_assets():
     version = package["version"]
     product = package["build"]["productName"]
     assets = [ROOT / "release" / f"{product} {version}.exe",
-              ROOT / "release" / f"{product} Setup {version}.exe"]
+              ROOT / "release" / f"{product} Setup {version}.exe",
+              ROOT / "release" / f"Citadela Contra {version}.exe"]
     verify_windows_x64(ROOT / "release" / "win-unpacked" / f"{product}.exe")
     for path in assets:
         if not path.is_file():
@@ -181,7 +182,7 @@ def publish_release(gh, repository, tag, commit, version, assets, release):
                 command([str(gh), "release", "upload", tag, str(download), "--repo", repository])
     release = release_view(gh, repository, tag)
     if pending_assets(release, assets):
-        raise RuntimeError("GitHub did not report both Windows assets after upload.")
+        raise RuntimeError("GitHub did not report all Windows assets after upload.")
     if release["isDraft"]:
         command([str(gh), "release", "edit", tag, "--repo", repository, "--draft=false"])
     release = release_view(gh, repository, tag)

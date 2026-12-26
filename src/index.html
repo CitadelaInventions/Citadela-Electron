@@ -78,7 +78,13 @@
               <button id="cncDesignerTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncDesignerViewport">CNC Designer</button>
               <button id="cncTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncViewport"><span class="view-tab-icon" aria-hidden="true">⌖</span> CNC</button>
               <button id="opticalTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="opticalViewport" aria-label="Optical Mill Inspection">Optical inspection</button>
+              <button id="mechanicalTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="mechanicalViewport">Mechanical</button>
+              <button id="modelTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="modelViewport">3D Modeling</button>
+              <button id="aeroTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="aeroViewport">Aerodynamics</button>
+              <button id="projectTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="projectViewport">Project</button>
             </div>
+            <button id="moreViews" class="view-tab more-views" aria-haspopup="menu" aria-expanded="false" type="button">More ▾</button>
+            <div class="more-views-menu" id="moreViewsMenu" role="menu" hidden></div>
             <button id="inspectElectrons" class="view-inspect" type="button" aria-controls="electronMicroscopePanel" aria-expanded="false" title="Inspect the selected wire, or automatically choose a live wire"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5M8 11h5m-2.5-2.5v5"/></svg> Inspect electrons</button>
             <button id="popoutPreview" class="view-popout" type="button" title="Open a separate 3D preview window"><span aria-hidden="true">↗</span> Pop out</button>
           </nav>
@@ -132,6 +138,10 @@
             </div>
           </div>
           <div class="stage" data-view="preview">
+            <section id="mechanicalViewport" class="studio-panel" role="tabpanel" aria-labelledby="mechanicalTab" hidden></section>
+            <section id="modelViewport" class="studio-panel" role="tabpanel" aria-labelledby="modelTab" hidden></section>
+            <section id="aeroViewport" class="studio-panel" role="tabpanel" aria-labelledby="aeroTab" hidden></section>
+            <section id="projectViewport" class="studio-panel" role="tabpanel" aria-labelledby="projectTab" hidden></section>
             <div id="viewport" class="viewport" role="region" aria-label="Interactive 3D circuit editor"></div>
             <section id="simulationControl" class="simulation-control preview-only" aria-label="Interact with selected component" hidden>
               <strong></strong><div class="simulation-control-content"></div>
@@ -146,17 +156,19 @@
                   <button type="button" role="tab" id="ideSimulationTab" aria-selected="false" aria-controls="ideSimulationPanel">Simulation</button>
                 </div>
                 <label>Board<select id="ideBoard" aria-label="Board"></select></label>
+                <label>Language<select id="ideLanguage" aria-label="Sketch language"><option value="cpp">Arduino C++</option><option value="python">Python</option></select></label>
                 <label>Port<select id="idePort" aria-label="Port"><option value="">Select a board port</option></select></label>
                 <button class="pcb-tool" id="ideRefreshPorts" type="button">Refresh ports</button>
                 <button class="pcb-tool" id="ideCompile" type="button">Verify</button>
                 <button class="pcb-tool pcb-route-tool" id="ideUpload" type="button">Upload to board</button>
+                <button class="pcb-tool" id="ideFlashPython" type="button" hidden>Install MicroPython</button>
               </header>
               <div id="ideSketchPanel" class="ide-sketch-panel" role="tabpanel" aria-labelledby="ideSketchTab">
                 <article class="ide-editor-card">
                   <div class="ide-document-bar"><strong id="ideFileName">Sketch.ino</strong>
                     <button class="pcb-tool" type="button" id="ideOpen">Open sketch</button>
                     <button class="pcb-tool" type="button" id="ideSave">Save sketch</button>
-                    <input type="file" id="ideOpenFile" accept=".ino,.cpp" hidden>
+                    <input type="file" id="ideOpenFile" accept=".ino,.cpp,.py" hidden>
                   </div>
                   <div id="ideSource" class="ide-source"></div>
                   <div id="ideOutputSplitter" class="ide-output-splitter" role="separator" aria-label="Resize output and serial monitor"

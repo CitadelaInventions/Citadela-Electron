@@ -1,0 +1,186 @@
+const radians = Math.PI / 180;
+const materials = { Steel: [210000, 0.30], Aluminium: [69000, 0.33], Nylon: [2500, 0.38] };
+const number = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+const radius = (gear) => gear.teeth * gear.module / 2;
+const involute = (angle) => Math.tan(angle) - angle;
+
+function toothPath(gear) {
+  const pitch = radius(gear), pressure = 20 * radians, base = pitch * Math.cos(pressure);
+  const root = Math.max(gear.module, pitch - 1.25 * gear.module), outer = pitch + gear.module;
+  const flank = Array.from({ length: 7 }, (_, index) => {
+    const r = Math.max(base, root) + (outer - Math.max(base, root)) * index / 6;
+    return [r, Math.PI / (2 * gear.teeth) + involute(pressure) - involute(Math.acos(base / r))];
+  });
+  const half = Math.PI / gear.teeth;
+  const profile = [[root, -half], [root, -flank[0][1]], ...flank.map(([r, a]) => [r, -a]),
+    ...flank.toReversed(), [root, flank[0][1]], [root, half]];
+  return Array.from({ length: gear.teeth }, (_, tooth) => profile.map(([r, a]) => {
+    const theta = a + 2 * half * tooth;
+    return `${(r * Math.cos(theta)).toFixed(3)},${(r * Math.sin(theta)).toFixed(3)}`;
+  })).flat().join(' ');
+}
+
+export function gearContacts(gears, torque, rpm, friction) {
+  const result = [];
+  for (const [index, a] of gears.entries()) for (const b of gears.slice(index + 1)) {
+    const distance = Math.hypot(b.x - a.x, b.y - a.y);
+    if (Math.abs(a.module - b.module) > 0.001 || Math.abs(distance - radius(a) - radius(b)) > a.module * 0.25) continue;
+    const pressure = 20 * radians;
+    const [ea, va] = materials[a.material], [eb, vb] = materials[b.material];
+    const reducedE = 1 / ((1 - va ** 2) / ea + (1 - vb ** 2) / eb);
+    const curvature = Math.sin(pressure) / (1 / radius(a) + 1 / radius(b));
+    const load = torque * 1000 / radius(a), normal = load / Math.cos(pressure);
+    const face = Math.min(a.width, b.width);
+    const contact = Math.sqrt(normal * reducedE / (Math.PI * face * curvature));
+    const bending = load / (face * a.module * (0.484 - 2.87 / Math.min(a.teeth, b.teeth)));
+    const sliding = Math.abs(rpm) * Math.PI / 30 * a.module / 1000;
+    result.push({ a, b, contact, bending, sliding, heat: friction * normal * sliding });
+  }
+  return result;
+}
+
+const svg = (tag, attributes = {}) => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+};
+
+function normalizedGear(raw, index) {
+  return { id: String(raw?.id ?? index).slice(0, 60), x: number(raw?.x, -1000, 1000, 60),
+    y: number(raw?.y, -1000, 1000, 60), angle: number(raw?.angle, -1e6, 1e6, 0),
+    teeth: Math.round(number(raw?.teeth, 12, 100, 24)), module: number(raw?.module, 0.25, 12, 2),
+    width: number(raw?.width, 1, 150, 12), material: Object.hasOwn(materials, raw?.material) ? raw.material : 'Steel' };
+}
+
+export function createMechanicalStudio(panel) {
+  const board = svg('svg', { viewBox: '0 0 220 140', class: 'studio-canvas', 'aria-label': 'Interactive gear layout in millimetres' });
+  panel.append(board);
+  const sidebar = document.createElement('aside');
+  sidebar.className = 'studio-tools';
+  sidebar.innerHTML = `<h2>Gear train</h2><div class="studio-actions">
+    <button class="pcb-tool" data-action="add">Add gear</button><button class="pcb-tool" data-action="mesh">Mesh with selected</button>
+    <button class="pcb-tool" data-action="remove">Delete gear</button></div>
+    <div class="studio-fields"><label>Selected gear <select name="gear"></select></label>
+    <label>Teeth <input name="teeth" type="number" min="12" max="100"></label>
+    <label>Module (mm) <input name="module" type="number" min=".25" max="12" step=".25"></label>
+    <label>Face width (mm) <input name="width" type="number" min="1" max="150"></label>
+    <label>Material <select name="material"><option>Steel</option><option>Aluminium</option><option>Nylon</option></select></label>
+    <label>Mouse action <select name="mode"><option value="rotate">Rotate</option><option value="move">Move</option></select></label>
+    <label>Input torque (N·m) <input name="torque" type="number" min="0" max="1000" step=".1" value="2"></label>
+    <label>Input speed (RPM) <input name="rpm" type="number" min="0" max="12000" value="300"></label>
+    <label>Friction coefficient <input name="friction" type="number" min="0" max="1" step=".01" value=".08"></label>
+    <label>Stress overlay <input name="overlay" type="checkbox" checked></label></div>
+    <output class="studio-readout" aria-live="polite"></output>
+    <p>Hertz contact pressure, Lewis-style tooth bending and an approximate sliding loss. The overlay marks nominal pitch contact.</p>`;
+  panel.append(sidebar);
+  const field = (name) => sidebar.querySelector(`[name="${name}"]`);
+  const output = sidebar.querySelector('output');
+  const defaultGears = [normalizedGear({ id: 'a', x: 91, y: 70 }, 0),
+    normalizedGear({ id: 'b', x: 131, y: 70, teeth: 16, angle: Math.PI / 16 }, 1)];
+  let gears = defaultGears, selected = gears[0].id, drag;
+  const storage = 'citadela-mechanical-v1';
+  const read = (name) => field(name).valueAsNumber;
+  const chosen = () => gears.find((gear) => gear.id === selected);
+  const options = () => ({ torque: number(read('torque'), 0, 1000, 2), rpm: number(read('rpm'), 0, 12000, 300),
+    friction: number(read('friction'), 0, 1, .08), overlay: field('overlay').checked });
+  const snapshot = () => ({ gears, ...options() });
+  const save = () => { try { localStorage.setItem(storage, JSON.stringify(snapshot())); } catch { /* project archive remains available */ } };
+  function draw() {
+    const settings = options(), contacts = gearContacts(gears, settings.torque, settings.rpm, settings.friction);
+    board.replaceChildren();
+    const defs = svg('defs'), grid = svg('pattern', { id: 'gear-grid', width: 10, height: 10, patternUnits: 'userSpaceOnUse' });
+    grid.append(svg('path', { d: 'M 10 0 L 0 0 0 10', fill: 'none', stroke: '#c5ded9', 'stroke-width': '.35' }));
+    defs.append(grid);
+    board.append(defs, svg('rect', { width: '100%', height: '100%', fill: 'url(#gear-grid)' }));
+    for (const gear of gears) {
+      const g = svg('g', { transform: `translate(${gear.x} ${gear.y}) rotate(${gear.angle / radians})`, 'data-gear': gear.id });
+      g.append(svg('polygon', { points: toothPath(gear), fill: gear.id === selected ? '#318e84' : '#71afa7',
+        stroke: '#1e5554', 'stroke-width': '.55' }),
+      svg('circle', { r: radius(gear), fill: 'none', stroke: '#d3f0e9', 'stroke-width': '.4', 'stroke-dasharray': '1 1' }),
+      svg('circle', { r: gear.module * 1.8, fill: '#e8f4f1', stroke: '#1e5554', 'stroke-width': '.6' }),
+      svg('path', { d: `M0 ${-gear.module * 2.6} V ${-radius(gear) * .79}`, stroke: '#e4fbf7', 'stroke-width': '1' }));
+      board.append(g);
+    }
+    if (settings.overlay) for (const { a, b, contact } of contacts) {
+      const fraction = radius(a) / (radius(a) + radius(b));
+      board.append(svg('circle', { cx: a.x + (b.x - a.x) * fraction, cy: a.y + (b.y - a.y) * fraction,
+        r: Math.max(1.7, a.module * 1.45), fill: contact > 650 ? '#df4538' : '#ed9736', opacity: .8, 'pointer-events': 'none' }));
+    }
+    const contact = contacts.reduce((peak, item) => !peak || item.contact > peak.contact ? item : peak, null);
+    output.textContent = contact
+      ? `${contacts.length} meshed pair${contacts.length === 1 ? '' : 's'}\nPeak contact ${contact.contact.toFixed(1)} MPa · bending ${contact.bending.toFixed(1)} MPa\nSliding ${contact.sliding.toFixed(3)} m/s · friction loss ${contact.heat.toFixed(2)} W`
+      : 'Move equal-module gears to their pitch-circle contact to mesh them.';
+    return contacts;
+  }
+  function inspect() {
+    field('gear').replaceChildren(...gears.map(({ id, teeth }, index) => new Option(`Gear ${index + 1} · ${teeth} teeth`, id)));
+    const gear = chosen();
+    if (gear) field('gear').value = gear.id;
+    for (const name of ['teeth', 'module', 'width', 'material']) {
+      field(name).disabled = !gear;
+      if (gear) field(name).value = gear[name];
+    }
+  }
+  function load(data) {
+    gears = Array.isArray(data?.gears) ? data.gears.slice(0, 30).map(normalizedGear)
+      .filter((gear, index, list) => list.findIndex(({ id }) => id === gear.id) === index) : structuredClone(defaultGears);
+    selected = gears[0]?.id;
+    for (const [name, fallback] of [['torque', 2], ['rpm', 300], ['friction', .08]]) field(name).value = Number.isFinite(data?.[name]) ? data[name] : fallback;
+    field('overlay').checked = data?.overlay !== false;
+    inspect(); draw(); save();
+  }
+  function rotate(gear, delta) {
+    const peers = gearContacts(gears, 0, 0, 0), seen = new Set([gear.id]), queue = [[gear, delta]];
+    for (const [source, amount] of queue) {
+      source.angle = (source.angle + amount) % (2 * Math.PI);
+      for (const pair of peers) {
+        const peer = pair.a === source ? pair.b : pair.b === source ? pair.a : null;
+        if (peer && !seen.has(peer.id)) { seen.add(peer.id); queue.push([peer, -amount * source.teeth / peer.teeth]); }
+      }
+    }
+  }
+  const position = (event) => new DOMPoint(event.clientX, event.clientY).matrixTransform(board.getScreenCTM().inverse());
+  board.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    const gear = gears.find(({ id }) => id === event.target.closest('[data-gear]')?.dataset.gear);
+    if (!gear) return;
+    selected = gear.id;
+    drag = { gear, point: position(event) };
+    board.setPointerCapture(event.pointerId);
+    inspect(); draw();
+  });
+  board.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const { gear, point } = drag, next = position(event);
+    if (field('mode').value === 'move') { gear.x += next.x - point.x; gear.y += next.y - point.y; }
+    else rotate(gear, Math.atan2(next.y - gear.y, next.x - gear.x) - Math.atan2(point.y - gear.y, point.x - gear.x));
+    drag.point = next;
+    draw();
+  });
+  board.addEventListener('lostpointercapture', () => { if (drag) save(); drag = undefined; });
+  sidebar.addEventListener('change', (event) => {
+    const name = event.target.name, gear = chosen();
+    if (name === 'gear') selected = field('gear').value;
+    if (gear && ['teeth', 'module', 'width', 'material'].includes(name)) {
+      Object.assign(gear, normalizedGear({ ...gear, [name]: name === 'material' ? field(name).value : read(name) }, 0));
+    }
+    inspect(); draw(); save();
+  });
+  sidebar.addEventListener('click', (event) => {
+    const action = event.target.dataset.action, base = chosen();
+    if (action === 'remove' && base) { gears = gears.filter((gear) => gear !== base); selected = gears[0]?.id; }
+    if (['add', 'mesh'].includes(action) && gears.length < 30) {
+      const gear = normalizedGear({ id: crypto.randomUUID(), x: 55 + (gears.length % 4) * 28, y: 44,
+        teeth: 16, module: base?.module }, 0);
+      if (action === 'mesh' && base) {
+        gear.x = base.x + radius(base) + radius(gear);
+        gear.y = base.y;
+        gear.angle = Math.PI / gear.teeth - base.angle * base.teeth / gear.teeth;
+      }
+      gears.push(gear); selected = gear.id;
+    }
+    if (action) { inspect(); draw(); save(); }
+  });
+  try { load(JSON.parse(localStorage.getItem(storage))); } catch { load(); }
+  return { snapshot, load };
+}

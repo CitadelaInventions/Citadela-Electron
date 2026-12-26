@@ -133,7 +133,8 @@ export function createEspFirmwareBench({ getDocument, getReadouts, report }) {
     if (!readout) return;
     const inputs = active.wiring.wired.map((pin) => [pin, Math.max(0,
       Math.min(3300, Math.round((readout.pinVoltages?.[`io${pin}`] ?? 0) * 1000)))]);
-    const state = { pins: inputs, sensors: values(active.wiring.sensors), power: Boolean(readout.powered) };
+    const board = getDocument().components.find(({ id }) => id === active.id);
+    const state = { pins: inputs, sensors: values(active.wiring.sensors), power: Boolean(board?.params.usbPower || readout.powered) };
     const signature = JSON.stringify(state);
     if (signature !== last) { last = signature; radioControl('inputs', state); }
   }

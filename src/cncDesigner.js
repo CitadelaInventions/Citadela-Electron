@@ -489,6 +489,17 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem
   finishPlacement();
   return {
     importPcb,
+    snapshot: () => structuredClone({ stock, items, pcbBrowser, groups, multi: multiInput.checked }),
+    loadProject(data) {
+      stock = { ...DEFAULT_STOCK };
+      for (const key of Object.keys(stock)) if (Number.isFinite(data?.stock?.[key])) stock[key] = data.stock[key];
+      items = Array.isArray(data?.items) ? data.items.slice(0, 1000).filter((item) => item && Object.hasOwn(SHAPES, item.type)) : [];
+      pcbBrowser = Array.isArray(data?.pcbBrowser) ? data.pcbBrowser.slice(0, 2000) : [];
+      groups.splice(0, groups.length, ...(Array.isArray(data?.groups) ? data.groups.slice(0, 100) : []));
+      multiInput.checked = data?.multi === true;
+      selected = null; focus.clear(); solo = false;
+      browser.reset(); fields(stockForm, stock); syncMulti(); finishPlacement(); refresh(); persist();
+    },
     setVisible(visible) {
       pane.hidden = !visible;
       if (visible && is3d) scene.resize();

@@ -4,6 +4,7 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { createHash } = require('node:crypto');
 const { SerialPort } = require('serialport');
+const microPython = require('./microPython.cjs');
 
 const run = promisify(execFile);
 const indexes = [
@@ -154,6 +155,11 @@ function createIde({ runtime, root, getCncState, simulateEsp }) {
       await initializing;
       if (action === 'compile' || action === 'upload') return await compile(input, action === 'upload');
       if (action === 'esp-run') return await compile(input, false, true);
+      if (action === 'python-flash' || action === 'python-upload') {
+        const port = await openPort(input.port);
+        if (monitor?.path.toUpperCase() === port.toUpperCase()) await closeMonitor();
+        return action === 'python-flash' ? await microPython.flash(data, port, input) : await microPython.upload(port, input);
+      }
       if (action === 'libraries') return await libraries();
       if (action === 'library-index') { await command(['lib', 'update-index'], { timeout: 180000 }); return true; }
       if (action === 'library-search') {

@@ -1034,6 +1034,7 @@ const emulatorAssets = app.isPackaged ? path.join(process.resourcesPath, 'esp-em
 const espFirmware = createEspFirmware({ runtime: emulatorAssets, workerFile: app.isPackaged
   ? path.join(emulatorAssets, 'worker.cjs') : path.join(__dirname, 'espFirmwareWorker.cjs') });
 const inWorkspace = (event) => window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame;
+require('./projects.cjs').bindProjects(() => window, inWorkspace);
 const ide = createIde({
   runtime: app.isPackaged ? path.join(process.resourcesPath, 'arduino') : path.join(__dirname, '..', 'build', 'arduino'),
   root: path.join(app.getPath('userData'), 'arduino-ide'),
@@ -1050,9 +1051,23 @@ ipcMain.handle('ide:command', (event, action, input) => {
   if (!inWorkspace(event)) throw new Error('Open Citadela IDE in the main window.');
   if (action === 'esp-run') espEmulationConfig(input);
   if (action === 'esp-stop') return espFirmware.stop(input?.token);
+  if (action === 'python-flash') throw new Error('Use the native MicroPython firmware selector.');
   return ide.request(action, input, (text) => {
     if (!window?.isDestroyed()) window?.webContents.send('ide:serial', text.slice(0, 4000));
   });
+});
+ipcMain.handle('ide:python-flash', async (event, input) => {
+  if (!inWorkspace(event)) throw new Error('Open Citadela IDE in the main window.');
+  require('./microPython.cjs').target(input?.fqbn);
+  const image = await dialog.showOpenDialog(window, { title: 'Select the official MicroPython firmware for this exact board',
+    properties: ['openFile'], filters: [{ name: 'MicroPython firmware', extensions: ['bin'] }] });
+  if (image.canceled || !image.filePaths[0]) return null;
+  const answer = await dialog.showMessageBox(window, { type: 'warning', title: 'Flash MicroPython',
+    message: `Write MicroPython firmware to ${String(input.port).slice(0, 10)}?`,
+    detail: 'The current board firmware will be replaced. Erase flash first for a clean installation.',
+    buttons: ['Cancel', 'Flash firmware', 'Erase and flash'], defaultId: 0, cancelId: 0 });
+  if (!answer.response) return null;
+  return ide.request('python-flash', { fqbn: input.fqbn, port: input.port, image: image.filePaths[0], erase: answer.response === 2 });
 });
 ipcMain.on('ide:esp-control', (event, input) => { if (inWorkspace(event)) espFirmware.command(input); });
 let ideAiBusy = false;

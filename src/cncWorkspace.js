@@ -553,6 +553,30 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   showLive();
   return {
     refreshBoard,
+    snapshot: () => source?.text ? { file: source.file, text: source.text, start: startInputs.map((input) => input.valueAsNumber) } : null,
+    prepareProject(data) {
+      if (liveState?.job?.active || starting || sequence) throw new Error('End the live CNC job before opening a project.');
+      if (!data) return null;
+      const start = Array.isArray(data.start) && data.start.length === 4 && data.start.every((value) => Number.isFinite(value) && Math.abs(value) <= 500)
+        ? data.start : [0, 0, 0, 0];
+      if (typeof data.text !== 'string' || data.text.length > 8_000_000) throw new Error('Invalid project G-code.');
+      parseGcode(data.text, { start: { x: start[0], y: start[1], z: start[2] } });
+      return { file: typeof data.file === 'string' ? data.file.slice(0, 120) : 'program.nc', text: data.text, start };
+    },
+    loadProject(data) {
+      if (data) {
+        startInputs.forEach((field, index) => { field.value = data.start[index]; });
+        load(data);
+        return;
+      }
+      stop(); source = null; program = null; liveProgram = null; jobKey = null; progressFor = null;
+      scene?.setProgram(null, { surface: 0 });
+      element('cncFileName').textContent = 'No G-code loaded';
+      element('cncJobSummary').textContent = '';
+      element('cncStageField').hidden = true;
+      seek.disabled = play.disabled = element('cncRestart').disabled = true;
+      paint();
+    },
     readMillingSettings: readSettings,
     activeWorkSystem,
     isDesignerJob: () => Boolean(source?.designer),

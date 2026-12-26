@@ -67,9 +67,23 @@ export async function checkCitadelaIde(page, { compile = true, app, ai } = {}) {
   await ide.getByLabel('Board', { exact: true }).selectOption('esp32:esp32:esp32c3');
   await ide.getByRole('tab', { name: 'Simulation' }).click();
   assert.equal(await page.locator('.stage').getAttribute('data-ide-view'), 'simulation');
-  assert.ok(await page.locator('#viewport canvas').isVisible());
+  const workspace = page.locator('#viewport canvas');
+  assert.ok(await workspace.isVisible());
+  await page.locator('#resetView').click();
   await ide.getByRole('button', { name: 'Add board to circuit' }).click();
-  await page.locator('#viewport canvas').click({ position: { x: 340, y: 240 } });
+  const bounds = await workspace.boundingBox();
+  const candidates = [[.55, .50], [.7, .55], [.65, .72], [.45, .70], [.80, .62]];
+  let placed = false;
+  for (const [x, y] of candidates) {
+    const point = [bounds.x + bounds.width * x, bounds.y + bounds.height * y];
+    if (!await workspace.evaluate((canvas, [px, py]) => document.elementFromPoint(px, py) === canvas, point)) continue;
+    await page.mouse.move(...point);
+    if (!await workspace.evaluate((canvas) => canvas.parentElement.classList.contains('is-placing'))) continue;
+    await page.mouse.click(...point);
+    placed = true;
+    break;
+  }
+  assert.ok(placed, 'Board placement needs an open point on the visible simulation grid.');
   await page.waitForFunction(() => document.getElementById('ideBenchBoard').value.startsWith('esp32_c3'));
   await ide.getByLabel('ESP simulation engine').selectOption('gpio');
   await ide.getByLabel('GPIO', { exact: true }).selectOption('io4');

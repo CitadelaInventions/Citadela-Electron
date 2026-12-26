@@ -263,7 +263,16 @@ try {
   assert.equal(await electrical.locator('.mosfet-option').count(), 100);
   await electricalSearch.fill('SS14');
   await electrical.locator('[data-model="SS14"]').click();
-  await canvas.click({ position: { x: 295, y: 235 } });
+  const free = await canvas.evaluate((surface) => {
+    const bounds = surface.getBoundingClientRect();
+    for (const x of [.55, .7, .8, .45]) for (const y of [.4, .55, .65]) {
+      const hit = document.elementFromPoint(bounds.left + bounds.width * x, bounds.top + bounds.height * y);
+      if (surface.contains(hit) && !hit.closest('[data-hit-kind]')) return { x: bounds.width * x, y: bounds.height * y };
+    }
+    return null;
+  });
+  assert.ok(free, 'The schematic must have space for a new catalog component.');
+  await canvas.click({ position: free });
   assert.equal(await page.locator('#inspector a').getAttribute('href'),
     'https://www.lcsc.com/product-detail/C2480.html');
   assert.match(await page.locator('#inspector').textContent(), /SS14.*Forward voltage.*0.55 V/s);

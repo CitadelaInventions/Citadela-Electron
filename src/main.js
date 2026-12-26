@@ -20,6 +20,9 @@ import { createUnoFleet } from './unoRuntime.js';
 import { createCitadelaIde } from './citadelaIde.js';
 import { createEspSketchRuntime, parseEspSketch } from './espSketch.js';
 import { createEspFirmwareBench } from './espFirmwareBench.js';
+import { createMechanicalStudio } from './mechanicalStudio.js';
+import { createProjectStudio, createViewOverflow, downloadFile } from './projectStudio.js';
+import { strFromU8 } from 'fflate';
 import { installUpdatePanel } from './updatePanel.js';
 import { analyzeCircuit, createDefaultCircuit } from './circuitModel.js';
 import { createSimulationControls } from './simulationControls.js';
@@ -259,6 +262,8 @@ let visualSettings = readVisualSettings();
 let thermalState = createThermalState(visualSettings.ambientC);
 let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, engineState = null;
 let activeTab = 'preview';
+const additionalViews = { mechanical: 'Mechanical simulation', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files' };
+let mechanicalStudio, modelStudio, loadingModel, projectStudio;
 let pcbSelectedId = null;
 let pcb3DNeedsUpdate = false;
 let pcbSelectedTraceId = null;
@@ -511,15 +516,16 @@ function updateSelectedTraceIsolation() {
 
 const ideSimulationVisible = () => activeTab === 'ide' && document.querySelector('.stage').dataset.ideView === 'simulation';
 function switchView(next) {
-  if (previewOnly || !['preview', 'schematic', 'pcb', 'ide', 'designer', 'cnc', 'optical'].includes(next)) return;
-  if (['pcb', 'ide', 'designer', 'cnc', 'optical'].includes(next)) cancelPendingAction();
+  if (previewOnly || !['preview', 'schematic', 'pcb', 'ide', 'designer', 'cnc', 'optical', ...Object.keys(additionalViews)].includes(next)) return;
+  if (!['preview', 'schematic'].includes(next)) cancelPendingAction();
   activeTab = next;
   forEachView((view) => view.setPlacementPreview?.(null));
   $('inspectElectrons').setAttribute('aria-expanded', String(next === 'preview' &&
     !$('electronMicroscopePanel').hidden));
   document.querySelector('.stage').dataset.view = next;
   for (const [id, name] of [['previewTab', 'preview'], ['schematicTab', 'schematic'],
-    ['pcbTab', 'pcb'], ['ideTab', 'ide'], ['cncDesignerTab', 'designer'], ['cncTab', 'cnc'], ['opticalTab', 'optical']]) {
+    ['pcbTab', 'pcb'], ['ideTab', 'ide'], ['cncDesignerTab', 'designer'], ['cncTab', 'cnc'], ['opticalTab', 'optical'],
+    ...Object.keys(additionalViews).map((name) => [`${name}Tab`, name])]) {
     const active = next === name;
     $(id).classList.toggle('is-active', active);
     $(id).setAttribute('aria-selected', String(active));
@@ -531,6 +537,8 @@ function switchView(next) {
   cncDesigner?.setVisible(next === 'designer');
   optical?.setVisible(next === 'optical');
   ide?.setVisible(next === 'ide');
+  for (const name of Object.keys(additionalViews)) $(`${name}Viewport`).hidden = next !== name;
+  if (Object.hasOwn(additionalViews, next)) showStudio(next);
   document.querySelector('.toolbar-hint').textContent = next === 'pcb'
     ? 'Drag footprints · draw or resize the board' : next === 'optical' ? 'Camera and aligned G54 workspace' : next === 'cnc'
       ? 'Drag to orbit · scroll to zoom' : next === 'designer' ? 'Stock origin at lower left' : 'Drag to move · click pins to wire';
@@ -550,7 +558,70 @@ function switchView(next) {
   updateButtons();
   status(next === 'preview' ? '3D physics preview' : next === 'schematic'
     ? 'Schematic editor' : next === 'cnc' ? 'CNC simulation' : next === 'designer' ? 'CNC Designer'
-      : next === 'optical' ? 'Optical mill inspection' : next === 'ide' ? 'Citadela IDE' : 'PCB placement');
+      : next === 'optical' ? 'Optical mill inspection' : next === 'ide' ? 'Citadela IDE' : additionalViews[next] ?? 'PCB placement');
+}
+
+const modelStorageKey = 'citadela-solid-studio-v1';
+function storedStudio(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+
+function getProjectStudio() {
+  if (projectStudio) return projectStudio;
+  const json = (value) => JSON.stringify(value ?? null, null, 2);
+  const keys = { circuit: 'circuits/schematic.json', board: 'pcb/board.json', simulation: 'simulation/3d-view.json',
+    ide: 'ide/settings.json', cpp: 'ide/Sketch.ino', py: 'ide/main.py', gears: 'mechanical/gear-train.json',
+    model: 'modeling/solids.json', aero: 'aerodynamics/wind-tunnel.json', design: 'cnc/design.json',
+    job: 'cnc/program.json', gcode: 'cnc/program.nc' };
+  projectStudio = createProjectStudio($('projectViewport'), {
+    title: () => doc.title || 'Citadela Project',
+    capture() {
+      const { pcb, ...circuit } = doc;
+      const { source, pythonSource, ...ideData } = ide?.snapshot() ?? {};
+      const { bodies, air } = modelStudio?.snapshot() ?? storedStudio(modelStorageKey) ?? {};
+      const job = cnc?.snapshot();
+      return { [keys.circuit]: json(circuit), [keys.board]: json(pcb), [keys.simulation]: json(visualSettings),
+        [keys.ide]: json(ideData), [keys.cpp]: source ?? '', [keys.py]: pythonSource ?? '',
+        [keys.gears]: json(mechanicalStudio?.snapshot() ?? storedStudio('citadela-mechanical-v1')),
+        [keys.model]: json(bodies), [keys.aero]: json(air), [keys.design]: json(cncDesigner?.snapshot()),
+        ...(job && { [keys.job]: json({ file: job.file, start: job.start }), [keys.gcode]: job.text }) };
+    },
+    restore({ title, files }) {
+      const parse = (key) => files[key] ? JSON.parse(strFromU8(files[key])) : null;
+      if (!files[keys.circuit]) throw new Error('Project is missing its schematic.');
+      const circuit = validate({ ...parse(keys.circuit), pcb: parse(keys.board) ?? undefined });
+      circuit.title ||= title;
+      const job = cnc?.prepareProject(files[keys.gcode] ? { ...parse(keys.job), text: strFromU8(files[keys.gcode]) } : null);
+      const visuals = normalizeVisualSettings(parse(keys.simulation)), cncDesign = parse(keys.design), gears = parse(keys.gears);
+      const solids = { bodies: parse(keys.model), air: parse(keys.aero) };
+      const sketch = { ...parse(keys.ide), ...(files[keys.cpp] && { source: strFromU8(files[keys.cpp]) }),
+        ...(files[keys.py] && { pythonSource: strFromU8(files[keys.py]) }) };
+      for (const part of doc.components) espFirmwareBench?.stop(part.id);
+      unoFleet.clear(); undoStack.length = 0; redoStack.length = 0;
+      cancelPendingAction(); restore(circuit); applyVisualSettings(visuals);
+      cncDesigner?.loadProject(cncDesign); cnc?.loadProject(job); ide?.loadSketches(sketch);
+      mechanicalStudio ??= createMechanicalStudio($('mechanicalViewport'));
+      mechanicalStudio.load(gears);
+      if (modelStudio) modelStudio.load(solids);
+      else try { localStorage.setItem(modelStorageKey, json(solids)); } catch { /* use the open workspace */ }
+      return Object.values(keys);
+    },
+  });
+  return projectStudio;
+}
+
+function showStudio(view) {
+  if (view === 'project') getProjectStudio().show();
+  if (view === 'mechanical') mechanicalStudio ??= createMechanicalStudio($('mechanicalViewport'));
+  if (view === 'model' || view === 'aero') {
+    if (modelStudio) modelStudio.show();
+    else {
+      loadingModel ??= import('./modelStudio.js').then(({ createModelStudio }) => {
+        modelStudio = createModelStudio($('modelViewport'), $('aeroViewport'), downloadFile);
+        modelStudio.show();
+      }).catch((error) => { loadingModel = null; status(error.message, true); });
+    }
+  }
 }
 
 function rendererStatus() {
@@ -2391,6 +2462,7 @@ function frame(now) {
     }
     $('simulationTime').textContent = formatModelTime(modelClock.simulatedSeconds);
   }
+  if (ideSimulationVisible()) { ide?.sync(); espFirmwareBench?.sync(); }
   if (activeTab === 'preview' || previewOnly || ideSimulationVisible()) scene.render(modelClock.simulatedSeconds);
   else if (activeTab === 'schematic') schematic?.render(scene.getSignalWires());
   else if (activeTab === 'pcb' && pcbViewMode === '3d') pcb3DView?.render();
@@ -2897,6 +2969,12 @@ $('previewTab').addEventListener('click', () => switchView('preview'));
 $('schematicTab').addEventListener('click', () => switchView('schematic'));
 $('pcbTab').addEventListener('click', () => switchView('pcb'));
 $('ideTab').addEventListener('click', () => switchView('ide'));
+createViewOverflow(document.querySelector('.view-tabs'));
+for (const name of Object.keys(additionalViews)) $(`${name}Tab`).addEventListener('click', () => switchView(name));
+$('cncBoardImportFiles').addEventListener('change', (event) => {
+  const files = [...event.target.files];
+  if (files.length) void getProjectStudio().addSourceFiles('pcb/source', files).catch((error) => status(error.message, true));
+}, { capture: true });
 $('cncDesignerTab').addEventListener('click', () => switchView('designer'));
 $('cncTab').addEventListener('click', () => switchView('cnc'));
 $('opticalTab').addEventListener('click', () => switchView('optical'));
@@ -3328,7 +3406,7 @@ window.addEventListener('keydown', (event) => {
       event.target.closest?.('input, textarea, select, [contenteditable], [role="textbox"]')) return;
   if ($('workspaceOptions').open || $('cncImageDialog').open) return;
   if (activeTab === 'designer') { cncDesigner?.keyboard(event); return; }
-  if (activeTab === 'cnc' || activeTab === 'optical') return;
+  if (activeTab === 'cnc' || activeTab === 'optical' || Object.hasOwn(additionalViews, activeTab)) return;
   if ($('mosfetPicker').open || $('bjtPicker').open || $('electricalPartsPicker').open || $('unoEditor').open) return;
   const typing = event.target instanceof HTMLInputElement ||
     event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement;

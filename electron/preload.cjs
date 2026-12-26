@@ -30,9 +30,15 @@ contextBridge.exposeInMainWorld('appUpdates', {
 contextBridge.exposeInMainWorld('citadelaIde', {
   command: (name, data) => ipcRenderer.invoke('ide:command', name, data),
   draft: (data) => ipcRenderer.invoke('ide:ai', data),
+  flashPython: (data) => ipcRenderer.invoke('ide:python-flash', data),
   onSerial(callback) { ipcRenderer.on('ide:serial', (_event, text) => callback(text)); },
   espControl(input) { ipcRenderer.send('ide:esp-control', input); },
   onEsp(callback) { ipcRenderer.on('ide:esp-event', (_event, message) => callback(message)); },
+});
+contextBridge.exposeInMainWorld('citadelaProjects', {
+  open: () => ipcRenderer.invoke('project:open'),
+  save: (name, bytes) => ipcRenderer.invoke('project:save', name, bytes),
+  request: (action, input) => ipcRenderer.invoke('project:request', action, input),
 });
 contextBridge.exposeInMainWorld('cncMachine', {
   command: (action, request) => ipcRenderer.invoke('cnc:command', action, request),

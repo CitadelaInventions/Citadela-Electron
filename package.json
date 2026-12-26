@@ -1,12 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.53.1",
+  "version": "0.54.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "The Windows IDE uses a shorter compiler data path so ESP32 builds can resolve deeply nested SDK headers.",
-    "Citadela IDE runs compiled ESP32 firmware with a virtual Wi-Fi access point, Bluetooth LE, GPIO, PWM and sensor inputs.",
-    "The IDE adds a Citadela palette, configurable IDE Colors, a resizable serial console and an animated Qwen glow.",
-    "The Windows workspace fills the available screen with custom circular window controls."
+    "CI2E archives package circuit, simulation, IDE, mechanical, 3D, wind tunnel and CNC files in one project.",
+    "Citadela Contra hosts revisioned projects shared by code, with accounts and a 5 GB storage allowance per account.",
+    "Mechanical gear trains, solid Boolean modeling and a humidity-aware wind tunnel are available from the workspace tabs.",
+    "The IDE edits Python alongside Arduino C++ and can install MicroPython and upload main.py on supported boards."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -34,6 +34,7 @@
   },
   "dependencies": {
     "@codemirror/lang-cpp": "6.0.3",
+    "@codemirror/lang-python": "^6.2.1",
     "@tracespace/identify-layers": "5.0.0-alpha.0",
     "@tracespace/parser": "5.0.0-alpha.0",
     "@tracespace/plotter": "5.0.0-alpha.0",
@@ -42,7 +43,8 @@
     "codemirror": "6.0.2",
     "fflate": "^0.8.4",
     "serialport": "13.0.0",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "three-bvh-csg": "^0.0.19"
   },
   "devDependencies": {
     "electron": "^39.8.10",

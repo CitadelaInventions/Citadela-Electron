@@ -1,5 +1,7 @@
 import { basicSetup, EditorView } from 'codemirror';
 import { cpp } from '@codemirror/lang-cpp';
+import { python } from '@codemirror/lang-python';
+import { Compartment } from '@codemirror/state';
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { ideBoards } from './microcontrollerBoards.js';
@@ -7,6 +9,7 @@ import { getComponentDefinition } from './componentCatalog.js';
 import { compiledEspChip } from './espFirmwareBench.js';
 
 const storage = 'citadela-ide-sketch';
+const pythonStarter = 'from time import sleep\n\nwhile True:\n    print("Hello from Citadela")\n    sleep(1)\n';
 const starter = '// Pick a board and verify the sketch.\n\nvoid setup() {\n  Serial.begin(115200);\n}\n\nvoid loop() {\n  Serial.println("Hello from Citadela");\n  delay(1000);\n}\n';
 const editorColors = EditorView.theme({
   '&': { color: 'var(--ide-text)', backgroundColor: 'var(--ide-editor)' },
@@ -70,6 +73,7 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
   const mode = $('ideGpioMode'), output = $('ideOutput'), serial = $('ideSimSerial');
   const engine = $('ideEspEngine');
   const partition = $('idePartition');
+  const language = $('ideLanguage'), grammar = new Compartment();
   const libs = $('ideLibraries'), target = $('ideSource');
   const states = new Map(ideBoards.map(([name, fqbn, type]) => [fqbn, { name, type, fqbn }]));
   let visible = false, pane = 'sketch', installed = [], busy = false, monitoring = false, initialized = false, draft;
@@ -79,22 +83,41 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
   if (states.has(saved.board)) board.value = saved.board;
   if (['no_ota', 'huge_app'].includes(saved.partition)) partition.value = saved.partition;
   let fileName = typeof saved.fileName === 'string' ? saved.fileName : 'Sketch.ino';
-  $('ideFileName').textContent = fileName;
+  let pythonFile = typeof saved.pythonFile === 'string' ? saved.pythonFile : 'main.py';
+  let cppText = typeof saved.source === 'string' ? saved.source.slice(0, 100000) : starter;
+  let pythonText = typeof saved.pythonSource === 'string' ? saved.pythonSource.slice(0, 100000) : pythonStarter;
+  let editing = saved.language === 'python' ? 'python' : 'cpp';
+  language.value = editing;
+  const currentName = () => editing === 'python' ? pythonFile : fileName;
+  $('ideFileName').textContent = currentName();
   const selected = () => states.get(board.value);
   const currentBoard = () => getDocument().components.find(({ id }) => id === bench.value);
   const report = (message) => { $('ideStatus').textContent = message; };
   const source = () => editor.state.doc.toString();
   function remember() {
-    try { localStorage.setItem(storage, JSON.stringify({ board: board.value, partition: partition.value, fileName, source: source() })); } catch { /* optional */ }
+    if (editing === 'python') pythonText = source();
+    else cppText = source();
+    try { localStorage.setItem(storage, JSON.stringify(sketchSnapshot())); } catch { /* optional */ }
   }
+  const sketchSnapshot = () => ({ board: board.value, partition: partition.value, fileName, source: cppText,
+    pythonFile, pythonSource: pythonText, language: editing });
   const editor = new EditorView({
-    doc: typeof saved.source === 'string' ? saved.source.slice(0, 100000) : starter,
-    parent: target, extensions: [basicSetup, cpp(), syntax, editorColors,
+    doc: editing === 'python' ? pythonText : cppText,
+    parent: target, extensions: [basicSetup, grammar.of(editing === 'python' ? python() : cpp()), syntax, editorColors,
       EditorView.contentAttributes.of({ 'aria-label': 'Citadela sketch' }),
       EditorView.updateListener.of((change) => { if (change.docChanged) remember(); })],
   });
   const measureOutput = installOutputSplitter($('ideOutputPane'), $('ideOutputSplitter'));
   const replace = (text) => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+  function chooseLanguage(next) {
+    editing = next === 'python' ? 'python' : 'cpp';
+    const text = editing === 'python' ? pythonText : cppText;
+    language.value = editing;
+    $('ideFileName').textContent = currentName();
+    editor.dispatch({ effects: grammar.reconfigure(editing === 'python' ? python() : cpp()),
+      changes: { from: 0, to: editor.state.doc.length, insert: text } });
+    remember(); paint();
+  }
   const appendOutput = (text) => {
     output.textContent = (output.textContent + text).slice(-18000);
     output.scrollTop = output.scrollHeight;
@@ -103,11 +126,20 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
   function paint() {
     for (const id of boundButtons) $(id).disabled = busy || (id !== 'ideRunSketch' && !api);
     $('ideUpload').disabled ||= !port.value;
+    const usingPython = editing === 'python';
+    const pythonTarget = usingPython && (board.value.startsWith('esp32:esp32:') || board.value === 'arduino:esp32:nano_nora');
+    $('ideCompile').hidden = usingPython;
+    $('ideFlashPython').hidden = !usingPython;
+    $('ideFlashPython').disabled = busy || !port.value || !api || !pythonTarget;
+    $('ideUpload').disabled ||= usingPython && !pythonTarget;
+    $('ideUpload').textContent = usingPython ? 'Upload main.py' : 'Upload to board';
+    document.querySelector('.ide-ai-panel').hidden = usingPython;
+    libs.closest('details').hidden = usingPython;
     $('ideMonitor').disabled = !api || !port.value;
     $('ideMonitor').textContent = monitoring ? 'Close serial monitor' : 'Open serial monitor';
     $('ideSendSerial').hidden = !monitoring;
     $('idePlaceBoard').disabled = !selected()?.type;
-    $('ideRunSketch').disabled ||= !selected()?.type || !bench.value;
+    $('ideRunSketch').disabled ||= usingPython || !selected()?.type || !bench.value;
     $('ideStopSketch').disabled = !getRuntime(bench.value);
     $('ideFlashLayout').hidden = !selected()?.type?.startsWith('esp32_');
   }
@@ -240,6 +272,7 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
   $('ideSimulationTab').addEventListener('click', () => choosePane('simulation'));
   board.addEventListener('change', () => { remember(); refreshBench(); });
   partition.addEventListener('change', remember);
+  language.addEventListener('change', () => { chooseLanguage(language.value); refreshPins(); });
   bench.addEventListener('change', () => { refreshPins(); paint(); });
   engine.addEventListener('change', () => refreshPins());
   port.addEventListener('change', paint);
@@ -249,9 +282,19 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     appendOutput(`${result.output}\n`); report('Sketch compiled successfully.');
   }));
   $('ideUpload').addEventListener('click', () => void task('Compiling and uploading…', async () => {
+    if (editing === 'python') {
+      if (!window.confirm(`Replace main.py on ${port.value} and restart the board?`)) return report('Python upload canceled.');
+      const result = await command('python-upload', request());
+      monitoring = false; appendOutput(`${result}\n`); report(result); return;
+    }
     const result = await command('upload', request());
     monitoring = false;
     appendOutput(`${result.output}\n`); report('Upload complete.');
+  }));
+  $('ideFlashPython').addEventListener('click', () => void task('Installing MicroPython firmware…', async () => {
+    const result = await api.flashPython(request());
+    if (result === null) return report('Firmware installation canceled.');
+    monitoring = false; appendOutput(`${result}\n`); report('MicroPython firmware installed.');
   }));
   $('ideInstallCore').addEventListener('click', () => void task('Installing board tools…', async () => {
     const result = await command('core-install', request());
@@ -280,12 +323,16 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     const file = event.target.files[0]; event.target.value = '';
     if (!file) return;
     if (file.size > 200000) { report('Choose a sketch under 200 KB.'); return; }
-    fileName = file.name; $('ideFileName').textContent = fileName; replace(await file.text()); remember();
+    if (/\.py$/i.test(file.name)) {
+      pythonFile = file.name; pythonText = await file.text(); chooseLanguage('python');
+    } else {
+      fileName = file.name; cppText = await file.text(); chooseLanguage('cpp');
+    }
   });
   $('ideSave').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([source()], { type: 'text/plain' }));
-    const link = document.createElement('a'); link.href = url; link.download = fileName; link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000); report(`Saved ${fileName}.`);
+    const link = document.createElement('a'); link.href = url; link.download = currentName(); link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); report(`Saved ${currentName()}.`);
   });
   $('ideMonitor').addEventListener('click', () => void task('Updating the serial monitor…', async () => {
     if (monitoring) { await command('monitor-close'); monitoring = false; }
@@ -359,6 +406,15 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
         });
       }
     },
-    refreshBench, sync,
+    refreshBench, sync, snapshot: sketchSnapshot,
+    loadSketches(data) {
+      board.value = states.has(data?.board) ? data.board : ideBoards[0][1];
+      partition.value = data?.partition === 'no_ota' || data?.partition === 'huge_app' ? data.partition : '';
+      fileName = typeof data?.fileName === 'string' ? data.fileName.slice(0, 100) : 'Sketch.ino';
+      pythonFile = typeof data?.pythonFile === 'string' ? data.pythonFile.slice(0, 100) : 'main.py';
+      cppText = typeof data?.source === 'string' ? data.source.slice(0, 100000) : starter;
+      pythonText = typeof data?.pythonSource === 'string' ? data.pythonSource.slice(0, 100000) : pythonStarter;
+      chooseLanguage(data?.language); refreshBench();
+    },
   };
 }
