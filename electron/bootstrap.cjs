@@ -28,6 +28,16 @@ function openWorkspace() {
     },
   });
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const lifecycle = new AbortController();
+  let maintenance = null;
+  const showMaintenance = (message) => {
+    maintenance = message;
+    if (!window.isDestroyed()) window.webContents.send('startup:maintenance', message);
+  };
+  window.once('closed', () => lifecycle.abort());
+  window.webContents.once('did-finish-load', () => {
+    if (maintenance) showMaintenance(maintenance);
+  });
   const editorUrl = pathToFileURL(workspace).href;
   const trustedEditor = (contents, details) => contents === window.webContents && details.isMainFrame &&
     (details.requestingUrl || contents.getURL()).split(/[?#]/)[0] === editorUrl;
@@ -37,18 +47,32 @@ function openWorkspace() {
     reply(permission === 'media' && details.mediaTypes?.length === 1 && ['video', 'audio'].includes(details.mediaTypes[0]) &&
       trustedEditor(contents, details));
   });
-  startWindow(window, display, workspace, () => {
+  startWindow(window, display, workspace, async (report) => {
+    if (app.isPackaged && process.platform === 'win32' && process.arch === 'x64') {
+      const { maintainWindows } = require('./windowsMaintenance.cjs');
+      const restarting = await maintainWindows({ app, signal: lifecycle.signal, report, showMaintenance });
+      if (restarting) { app.quit(); return false; }
+    }
+    if (window.isDestroyed()) return false;
     require('./main.cjs').bindMainWindow(window, openWorkspace);
+    return true;
   });
   return window;
 }
 
-app.whenReady().then(() => {
+if (!app.requestSingleInstanceLock()) app.quit();
+else app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock.setIcon(path.join(assets, 'icon.png'));
   openWorkspace();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openWorkspace();
   });
+});
+
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
 });
 
 app.on('window-all-closed', () => {

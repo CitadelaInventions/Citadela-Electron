@@ -33,6 +33,13 @@ try {
   });
 
   assert.equal(await app.evaluate(({ app: electronApp }) => electronApp.getVersion()), version);
+  if (process.platform === 'win32') {
+    const problems = await app.evaluate(({ app: electronApp }) => {
+      const integrity = process.mainModule.require(`${electronApp.getAppPath()}/electron/buildIntegrity.cjs`);
+      return integrity.checkIntegrity(electronApp.getAppPath(), process.resourcesPath, electronApp.getVersion());
+    });
+    assert.deepEqual(problems, [], 'The packaged app and bundled dependencies must pass their integrity check.');
+  }
   await page.waitForFunction(() => ['ready', 'revealing'].includes(document.body?.dataset.startup));
   assert.ok(await page.evaluate(() => performance.getEntriesByName('citadela-splash-finished')[0].startTime -
     performance.getEntriesByName('citadela-workspace-ready')[0].startTime >= 1950), 'The ready splash should stay visible for two extra seconds.');

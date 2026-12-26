@@ -21,13 +21,13 @@ const { createCncController } = require('./cncController.cjs');
 const { prepareJob } = require('./cncJob.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
 const { cncAiSchema, cncAiMessages, verifiedWorkspace, sameWorkspace, planSettings, compileAiMotion } = require('./cncAiMotion.cjs');
+const { cncModel: preferredLocalModel, schematicModel } = require('./windowsAiSetup.cjs');
 
 // The renderer never chooses the model endpoint. Windows and development use
 // an existing loopback Ollama server; the Mac package starts its bundled copy.
 const localAiPort = Number(process.env.CITADELA_LOCAL_AI_PORT);
 const externalAiBase = `http://127.0.0.1:${Number.isInteger(localAiPort) &&
   localAiPort > 0 && localAiPort < 65536 ? localAiPort : 11434}`;
-const preferredLocalModel = 'qwen3.5:4b-q4_K_M';
 const isSchematicModel = (model) => /(?:^|\/)KiCad-Gemma4-E2B-v2(?::|$)/i.test(model);
 const localServiceUnavailable = process.platform === 'win32'
   ? 'Ollama is unavailable. Start Ollama on this PC and try again.'
@@ -173,7 +173,7 @@ function installedLocalModelNames(models) {
 }
 
 function defaultLocalModel(installed) {
-  const preferred = [process.env.CITADELA_LOCAL_AI_MODEL, 'qwen3.5:9b-q3_K_M',
+  const preferred = [process.env.CITADELA_LOCAL_AI_MODEL, schematicModel,
     preferredLocalModel, 'qwen3.5:2b-q4_K_M',
     'qwen3:1.7b', 'qwen2.5:0.5b',
     'qwen2.5:1.5b', 'qwen3:0.6b', 'llama3.2:3b', 'gemma3:1b'];

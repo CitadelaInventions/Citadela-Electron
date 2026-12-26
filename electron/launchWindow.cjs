@@ -117,7 +117,13 @@ function startWindow(window, display, workspaceFile, prepareWorkspace) {
     try {
       await new Promise((resolve) => setImmediate(resolve));
       if (window.isDestroyed()) return;
-      prepareWorkspace?.();
+      const proceed = await prepareWorkspace?.((label) => {
+        latest = [label, 18];
+        show(latest);
+      });
+      if (proceed === false || window.isDestroyed()) return;
+      latest = ['Loading workspace', 18];
+      show(latest);
       timeout = setTimeout(() => reveal(false), 18000);
       await window.loadFile(workspaceFile);
     } catch (error) {

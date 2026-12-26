@@ -39,9 +39,16 @@ python tools/workflow.py test smoke      # Run the full app smoke test
 python tools/workflow.py test packaged   # Smoke-test the existing unpacked release
 python tools/workflow.py test ai         # Verify Ask AI with local Ollama
 python tools/workflow.py test arduino    # Compile a sketch and test its simulated I/O
+python tools/workflow.py test maintenance # Verify update, repair, and local AI setup
 python tools/workflow.py watch           # Rebuild after source edits settle
 python tools/publish_desktop.py          # Copy the current portable build to the desktop
 ```
+
+### Automatic updates and repair
+
+On Windows x64, Citadela checks its [official GitHub releases](https://github.com/CitadelaInventions/Citadela-Electron/releases) during startup. Both the installed and portable editions verify the release checksum, replace the current version, and reopen. The startup check also verifies bundled files, including the Arduino compiler and serial driver, and can reinstall the current release to repair them.
+
+Citadela starts or installs Ollama when needed. Missing 4B and 9B models download in the background. The status bar shows progress, and the workspace opens when GitHub is unreachable. Install or open **0.51.0** once to enable these updates.
 
 ### Publish Windows builds to GitHub
 

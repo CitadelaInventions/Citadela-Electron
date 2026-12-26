@@ -1,6 +1,6 @@
 {
   "name": "citadela-electron",
-  "version": "0.50.0",
+  "version": "0.51.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -16,9 +16,10 @@
     "prepare:arduino": "node tools/prepare-arduino.mjs",
     "test:access-db": "npm run prepare:access-db && node tools/access-bridge.test.mjs",
     "package:mac": "npm run prepare:local-ai && npm run prepare:access-db && npm run build && electron-builder --mac --arm64 --dir --config.electronDist=node_modules/electron/dist && node tools/make-mac-dmg.mjs",
-    "package:win": "npm run prepare:arduino && npm run build && electron-builder --win --x64",
-    "package:portable": "npm run prepare:arduino && npm run build && electron-builder --win portable --x64",
-    "package:installer": "npm run prepare:arduino && npm run build && electron-builder --win nsis --x64",
+    "prepare:windows": "npm run prepare:arduino && npm run build && node tools/prepare-integrity.mjs",
+    "package:win": "npm run prepare:windows && electron-builder --win --x64",
+    "package:portable": "npm run prepare:windows && electron-builder --win portable --x64",
+    "package:installer": "npm run prepare:windows && electron-builder --win nsis --x64",
     "test:glow": "npm run build && node tools/ai-glow.test.mjs",
     "test:workspace-ui": "node tools/board-size-ui.test.mjs",
     "test:custom-ui": "npm run prepare:access-db && node tools/custom-parts-ui.test.mjs && node tools/library-database-ui.test.mjs",
@@ -63,6 +64,10 @@
     "win": {
       "icon": "assets/icon.ico",
       "extraResources": [
+        {
+          "from": "build/integrity.json",
+          "to": "integrity.json"
+        },
         {
           "from": "build/arduino",
           "to": "arduino",

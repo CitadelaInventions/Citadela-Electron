@@ -7,6 +7,7 @@ ipcRenderer.on('launch:reveal', (_event, reduced) => {
   onLaunchReveal?.(reduced);
 });
 contextBridge.exposeInMainWorld('citadelaStartup', {
+  onMaintenance(callback) { ipcRenderer.on('startup:maintenance', (_event, message) => callback(message)); },
   report: (stage, reduced) => ipcRenderer.send('launch:progress', stage, reduced),
   onReveal: (callback) => {
     onLaunchReveal = callback;

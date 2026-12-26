@@ -446,6 +446,7 @@ function status(message, error = false) {
   $('statusText').textContent = message;
   document.querySelector('.statusbar').classList.toggle('is-error', error);
 }
+window.citadelaStartup?.onMaintenance?.((message) => status(message));
 
 function hint(message) { $('hintText').textContent = message; }
 
