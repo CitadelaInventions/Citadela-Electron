@@ -3,6 +3,12 @@ import { strFromU8, zipSync, strToU8 } from 'fflate';
 import { readProject, writeProject } from '../src/projectStudio.js';
 import { gearContacts } from '../src/mechanicalStudio.js';
 import { moistAir } from '../src/modelStudio.js';
+import { solidCatalog, solidGeometry } from '../src/solidCatalog.js';
+import { applyVertexEdits } from '../src/solidVertices.js';
+import { readSolidMesh } from '../src/solidImport.js';
+import { turnAlongSurface } from '../src/windTracers.js';
+import { readContraInvite } from '../src/accountsStudio.js';
+import { Vector3 } from 'three';
 import python from '../electron/microPython.cjs';
 
 const source = { 'circuits/schematic.json': '{"components":[]}', 'ide/main.py': 'print("hello")',
@@ -19,6 +25,28 @@ const [mesh] = gearContacts([a, b], 2, 300, .08);
 assert.ok(mesh.contact > mesh.bending && mesh.heat > 0);
 assert.equal(gearContacts([a, { ...b, x: 45 }], 2, 300, .08).length, 0);
 assert.ok(moistAir({ temperature: 20, humidity: 50, pressure: 101325 }) < moistAir({ temperature: 20, humidity: 0, pressure: 101325 }));
+assert.ok(solidCatalog.size >= 24);
+for (const name of solidCatalog.keys()) {
+  const geometry = solidGeometry(name);
+  assert.ok(geometry.attributes.position.count > 6, name);
+  assert.ok(geometry.attributes.position.array.every(Number.isFinite), name);
+  geometry.dispose();
+}
+const box = solidGeometry('Box');
+applyVertexEdits(box, [[0, .8, .7, .6]], true);
+assert.equal(box.userData.vertexGroups.length, 8);
+assert.ok(box.userData.vertexGroups[0].length > 1);
+for (const at of box.userData.vertexGroups[0]) assert.ok(Math.abs(box.attributes.position.getX(at) - .8) < .001);
+box.dispose();
+const sampleMesh = readSolidMesh('face.obj', 'v 0 0 0\nv 4 0 2\nv 0 5 0\nf 1 2 3\n');
+assert.deepEqual(sampleMesh.size, [4, 5, 2]);
+assert.equal(sampleMesh.mesh.length, 9);
+const wall = new Vector3(-1, 0, 0);
+const turned = turnAlongSurface(new Vector3(1, 0, 0), wall, new Vector3(0, 0, 1), new Vector3());
+assert.ok(turned.dot(wall) > 0 && turned.z > .95);
+const invitation = (host) => 'CT1.' + Buffer.from(host).toString('base64url');
+assert.equal(readContraInvite(invitation('machine.office.ts.net')), 'https://machine.office.ts.net');
+assert.throws(() => readContraInvite(invitation('machine.office.ts.net@example.test')), /Tailscale/);
 assert.deepEqual(python.target('esp32:esp32:esp32c3'), { chip: 'esp32c3', offset: 0 });
 assert.deepEqual(python.target('arduino:esp32:nano_nora'), { chip: 'esp32s3', offset: 0 });
 assert.throws(() => python.target('arduino:avr:uno'), /MicroPython/);

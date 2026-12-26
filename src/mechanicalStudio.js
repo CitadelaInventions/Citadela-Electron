@@ -65,13 +65,12 @@ export function createMechanicalStudio(panel) {
     <label>Module (mm) <input name="module" type="number" min=".25" max="12" step=".25"></label>
     <label>Face width (mm) <input name="width" type="number" min="1" max="150"></label>
     <label>Material <select name="material"><option>Steel</option><option>Aluminium</option><option>Nylon</option></select></label>
-    <label>Mouse action <select name="mode"><option value="rotate">Rotate</option><option value="move">Move</option></select></label>
     <label>Input torque (N·m) <input name="torque" type="number" min="0" max="1000" step=".1" value="2"></label>
     <label>Input speed (RPM) <input name="rpm" type="number" min="0" max="12000" value="300"></label>
     <label>Friction coefficient <input name="friction" type="number" min="0" max="1" step=".01" value=".08"></label>
     <label>Stress overlay <input name="overlay" type="checkbox" checked></label></div>
     <output class="studio-readout" aria-live="polite"></output>
-    <p>Hertz contact pressure, Lewis-style tooth bending and an approximate sliding loss. The overlay marks nominal pitch contact.</p>`;
+    <p>Left-drag rotates a gear. Right-drag moves it. The stress overlay marks the nominal contact point.</p>`;
   panel.append(sidebar);
   const field = (name) => sidebar.querySelector(`[name="${name}"]`);
   const output = sidebar.querySelector('output');
@@ -141,23 +140,25 @@ export function createMechanicalStudio(panel) {
   }
   const position = (event) => new DOMPoint(event.clientX, event.clientY).matrixTransform(board.getScreenCTM().inverse());
   board.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+    if (![0, 2].includes(event.button)) return;
     const gear = gears.find(({ id }) => id === event.target.closest('[data-gear]')?.dataset.gear);
     if (!gear) return;
     selected = gear.id;
-    drag = { gear, point: position(event) };
+    drag = { gear, point: position(event), move: event.button === 2 };
+    event.preventDefault();
     board.setPointerCapture(event.pointerId);
     inspect(); draw();
   });
   board.addEventListener('pointermove', (event) => {
     if (!drag) return;
     const { gear, point } = drag, next = position(event);
-    if (field('mode').value === 'move') { gear.x += next.x - point.x; gear.y += next.y - point.y; }
+    if (drag.move) { gear.x += next.x - point.x; gear.y += next.y - point.y; }
     else rotate(gear, Math.atan2(next.y - gear.y, next.x - gear.x) - Math.atan2(point.y - gear.y, point.x - gear.x));
     drag.point = next;
     draw();
   });
   board.addEventListener('lostpointercapture', () => { if (drag) save(); drag = undefined; });
+  board.addEventListener('contextmenu', (event) => event.preventDefault());
   sidebar.addEventListener('change', (event) => {
     const name = event.target.name, gear = chosen();
     if (name === 'gear') selected = field('gear').value;

@@ -42,14 +42,16 @@ function openWorkspace() {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   if (windowsChrome) {
     let displayId = display.id;
+    let workspaceFitted = false;
     fitWorkspace = () => {
       if (window.isDestroyed()) return;
+      workspaceFitted = true;
       const current = screen.getAllDisplays().find(({ id }) => id === displayId) ??
         screen.getDisplayMatching(window.getBounds());
       displayId = current.id;
       window.setBounds(current.workArea);
     };
-    const refit = fitWorkspace;
+    const refit = () => { if (workspaceFitted) fitWorkspace(); };
     screen.on('display-metrics-changed', refit);
     screen.on('display-removed', refit);
     window.once('closed', () => {
@@ -57,7 +59,6 @@ function openWorkspace() {
       screen.removeListener('display-metrics-changed', refit);
       screen.removeListener('display-removed', refit);
     });
-    refit();
     window.setResizable(false);
     window.setMovable(false);
   }

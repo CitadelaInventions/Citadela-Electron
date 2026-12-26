@@ -21,8 +21,8 @@ function centered(display, width, height) {
 }
 
 function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorkspace) {
-  const target = centered(display, 1500, 950);
-  if (!fitWorkspace) window.setBounds(centered(display, 690, 415));
+  const target = fitWorkspace ? display.workArea : centered(display, 1500, 950);
+  window.setBounds(centered(display, 690, 415));
   const view = new WebContentsView({
     webPreferences: { preload: path.join(__dirname, 'launch-preload.cjs'), sandbox: true },
   });
@@ -41,6 +41,7 @@ function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorksp
   let timeout;
   let introFallback;
   let fadeTimeout;
+  let resizeTimer;
   let finished = false;
   let loading = false;
   function show(latestStep, finishing = false) {
@@ -53,6 +54,7 @@ function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorksp
     clearTimeout(timeout);
     clearTimeout(introFallback);
     clearTimeout(fadeTimeout);
+    clearTimeout(resizeTimer);
     ipcMain.removeListener('launch:progress', progress);
     ipcMain.removeListener('launch:introduced', introduced);
     ipcMain.removeListener('launch:finished', fadeFinished);
@@ -66,14 +68,14 @@ function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorksp
     if (finished || window.isDestroyed()) return;
     finished = true;
     clearTimeout(timeout);
-    // Let Windows resize once while the workspace is still covered. Repeated native
-    // resizes can present partially repainted frames of both web contents.
-    if (fitWorkspace) fitWorkspace();
-    else {
-      window.setBounds(target);
-      window.setMinimumSize(Math.min(target.width, 1080), Math.min(target.height, 680));
-    }
-    fadeTimeout = setTimeout(() => {
+    const start = window.getBounds();
+    const startTime = performance.now();
+    function fade() {
+      if (fitWorkspace) fitWorkspace();
+      else {
+        window.setBounds(target);
+        window.setMinimumSize(Math.min(target.width, 1080), Math.min(target.height, 680));
+      }
       if (window.isDestroyed()) return;
       if (reducedMotion || view.webContents.isDestroyed()) { finishReveal(); return; }
       window.webContents.send('launch:reveal', 'underlay');
@@ -81,7 +83,18 @@ function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorksp
         show(latest, true);
         fadeTimeout = setTimeout(finishReveal, 550);
       }, 50);
-    }, reducedMotion ? 0 : 55);
+    }
+    if (reducedMotion) { fade(); return; }
+    function expand() {
+      if (window.isDestroyed()) return;
+      const progress = Math.min(1, (performance.now() - startTime) / 340);
+      if (progress === 1) { fade(); return; }
+      const eased = 1 - (1 - progress) ** 3;
+      window.setBounds(Object.fromEntries(['x', 'y', 'width', 'height'].map((key) =>
+        [key, Math.round(start[key] + (target[key] - start[key]) * eased)])));
+      resizeTimer = setTimeout(expand, 28);
+    }
+    expand();
   }
 
   function finishReveal() {

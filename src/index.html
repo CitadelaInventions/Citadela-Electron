@@ -38,6 +38,7 @@
           <button id="loadCircuit" class="top-action" type="button" title="Open a saved circuit"><span class="action-symbol" aria-hidden="true">↥</span> Open</button>
           <button id="saveCircuit" class="top-action top-action-accent" type="button" title="Save circuit as JSON"><span class="action-symbol" aria-hidden="true">↧</span> Save</button>
           <button id="exportCad" class="top-action" type="button" title="Export KiCad and EasyEDA project files as a ZIP"><span class="action-symbol" aria-hidden="true">⇧</span> Export CAD</button>
+          <button id="accountsButton" class="top-action top-account" type="button" aria-haspopup="dialog" aria-controls="accountsDialog">Accounts</button>
           <input id="loadFile" type="file" accept=".json,application/json" hidden />
           <div class="citadela-window-controls" id="citadelaWindowControls" role="group" aria-label="Window controls" hidden>
             <button type="button" data-window-action="minimize" aria-label="Minimize window" title="Minimize"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg></button>
@@ -83,8 +84,6 @@
               <button id="aeroTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="aeroViewport">Aerodynamics</button>
               <button id="projectTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="projectViewport">Project</button>
             </div>
-            <button id="moreViews" class="view-tab more-views" aria-haspopup="menu" aria-expanded="false" type="button">More ▾</button>
-            <div class="more-views-menu" id="moreViewsMenu" role="menu" hidden></div>
             <button id="inspectElectrons" class="view-inspect" type="button" aria-controls="electronMicroscopePanel" aria-expanded="false" title="Inspect the selected wire, or automatically choose a live wire"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5M8 11h5m-2.5-2.5v5"/></svg> Inspect electrons</button>
             <button id="popoutPreview" class="view-popout" type="button" title="Open a separate 3D preview window"><span aria-hidden="true">↗</span> Pop out</button>
           </nav>
@@ -1001,6 +1000,7 @@
           <button class="pcb-tool pcb-route-tool" id="cncBoardImportAdd" disabled>Add to CNC Designer</button>
         </form>
       </dialog>
+      <dialog id="accountsDialog" class="workspace-modal accounts-dialog" aria-labelledby="accountsTitle"></dialog>
       <dialog id="cncImageDialog" class="workspace-modal" aria-labelledby="cncImageTitle">
         <header><h2 id="cncImageTitle">Convert image to SVG</h2><form method="dialog"><button class="pcb-tool" aria-label="Close image converter">Close</button></form></header>
         <label class="cnc-file-picker">Image <input id="cncImageFile" type="file" accept="image/*,.svg" /></label>

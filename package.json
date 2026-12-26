@@ -1,12 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.54.0",
+  "version": "0.55.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "CI2E archives package circuit, simulation, IDE, mechanical, 3D, wind tunnel and CNC files in one project.",
-    "Citadela Contra hosts revisioned projects shared by code, with accounts and a 5 GB storage allowance per account.",
-    "Mechanical gear trains, solid Boolean modeling and a humidity-aware wind tunnel are available from the workspace tabs.",
-    "The IDE edits Python alongside Arduino C++ and can install MicroPython and upload main.py on supported boards."
+    "Wind tunnel streamlines now move and deflect along the surfaces of the model.",
+    "3D Modeling adds an illustrated shape catalog, workplane previews, direct transforms and a Vertices editor.",
+    "Accounts is separate from Project and pairs Contra clients through a private Tailscale connection code.",
+    "Compact icon tabs replace More, gears use separate mouse buttons, and the splash opens centered before expanding."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -44,7 +44,8 @@
     "fflate": "^0.8.4",
     "serialport": "13.0.0",
     "three": "^0.187.0",
-    "three-bvh-csg": "^0.0.19"
+    "three-bvh-csg": "^0.0.19",
+    "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
     "electron": "^39.8.10",

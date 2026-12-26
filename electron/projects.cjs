@@ -33,7 +33,8 @@ async function request(action, config) {
   }
   const args = { headers: { ...headers }, redirect: 'error', signal: AbortSignal.timeout(90000) };
   let endpoint, binary = false;
-  if (['login', 'register'].includes(action)) {
+  if (action === 'health') endpoint = '/v1/health';
+  else if (['login', 'register'].includes(action)) {
     if (typeof config.account !== 'string' || typeof config.password !== 'string' ||
         config.account.length > 40 || config.password.length > 256) throw new Error('Check the account and password.');
     args.method = 'POST';
@@ -42,7 +43,9 @@ async function request(action, config) {
   } else {
     if (!/^[\w-]{30,100}$/.test(config.token ?? '')) throw new Error('Sign in to your Contra account first.');
     args.headers.authorization = `Bearer ${config.token}`;
-    if (action === 'create') {
+    if (action === 'logout') {
+      endpoint = '/v1/logout'; args.method = 'POST';
+    } else if (action === 'create') {
       endpoint = '/v1/projects'; args.method = 'POST'; args.body = bytesOf(config.bytes);
       args.headers['x-project-title'] = encodeURIComponent(String(config.title ?? '').slice(0, 100));
     } else {
@@ -76,6 +79,20 @@ function bindProjects(getWindow, trusted) {
     if (!trusted(event)) throw new Error('Open the project workspace in Citadela.');
   };
   ipcMain.handle('project:request', (event, action, config) => { guard(event); return request(action, config); });
+  ipcMain.handle('project:local', async (event) => {
+    guard(event);
+    const validPort = (port) => Number.isInteger(port) && port > 0 && port < 65536;
+    const override = Number(process.env.CITADELA_CONTRA_PORT);
+    if (validPort(override)) return `http://127.0.0.1:${override}`;
+    try {
+      const file = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'Citadela Contra', 'connection.json');
+      if ((await fs.stat(file)).size <= 1024) {
+        const { port } = JSON.parse(await fs.readFile(file, 'utf8'));
+        if (validPort(port)) return `http://127.0.0.1:${port}`;
+      }
+    } catch { /* use the default local port */ }
+    return 'http://127.0.0.1:8765';
+  });
   ipcMain.handle('project:open', async (event) => {
     guard(event);
     const result = await dialog.showOpenDialog(getWindow(), { title: 'Open Citadela project', properties: ['openFile'],

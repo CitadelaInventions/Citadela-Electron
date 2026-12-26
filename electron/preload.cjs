@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('citadelaIde', {
   onEsp(callback) { ipcRenderer.on('ide:esp-event', (_event, message) => callback(message)); },
 });
 contextBridge.exposeInMainWorld('citadelaProjects', {
+  local: () => ipcRenderer.invoke('project:local'),
   open: () => ipcRenderer.invoke('project:open'),
   save: (name, bytes) => ipcRenderer.invoke('project:save', name, bytes),
   request: (action, input) => ipcRenderer.invoke('project:request', action, input),

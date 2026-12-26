@@ -9,9 +9,30 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "contra"))
 import contra
+from remote import connection_code, private_route
 
 
 class ContraTest(unittest.TestCase):
+    def test_private_route(self):
+        host = "contra.test-tailnet.ts.net"
+        listen = f"{host}:443"
+        calls = []
+
+        def responder(config):
+            def run(*args):
+                calls.append(args)
+                if args[0] == "status":
+                    return json.dumps({"BackendState": "Running", "Self": {"DNSName": host + "."}})
+                return json.dumps(config) if args[1] == "status" else ""
+            return run
+
+        self.assertEqual(private_route(8765, responder({})), connection_code(host))
+        self.assertEqual(calls[-1], ("serve", "--bg", "--https=443", "http://127.0.0.1:8765"))
+        with self.assertRaisesRegex(ValueError, "public Funnel"):
+            private_route(8765, responder({"AllowFunnel": {listen: True}}))
+        with self.assertRaisesRegex(ValueError, "another app"):
+            private_route(8765, responder({"Web": {listen: {"Handlers": {"/": {"Path": "C:/other"}}}}}))
+
     def test_collaboration(self):
         with tempfile.TemporaryDirectory() as folder:
             db = contra.Storage(Path(folder) / "projects.db")
@@ -56,6 +77,10 @@ class ContraTest(unittest.TestCase):
                         self.assertEqual(quota.exception.code, 413)
                     finally:
                         contra.ACCOUNT_QUOTA = previous
+                    send("/v1/logout", "POST", b"", second)
+                    with self.assertRaises(HTTPError) as signed_out:
+                        send(route, token=second)
+                    self.assertEqual(signed_out.exception.code, 401)
                 finally:
                     host.shutdown()
 

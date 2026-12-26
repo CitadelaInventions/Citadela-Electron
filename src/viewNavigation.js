@@ -1,0 +1,48 @@
+const icons = {
+  previewTab: 'M12 3 3.5 8v8L12 21l8.5-5V8L12 3Zm0 9v9M3.5 8l8.5 4 8.5-4M7.5 6l9 5',
+  schematicTab: 'M3 11h5l1-4 3 9 2-7 2 2h5M4 20h5m5 0h6M5 4h3m8 0h3',
+  pcbTab: 'M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5ZM7 8h4l3 3h3m-10 5h4l3-3m-7-6v2m0 6v2m10-7v2',
+  ideTab: 'm8 8-4 4 4 4m8-8 4 4-4 4m-3-10-2 12',
+  cncDesignerTab: 'm4 16 11-11 5 5L9 21H4v-5Zm8-8 4 4m-7-1 2 2m-5 1 2 2',
+  cncTab: 'M4 20h16M6 17h12v3M5 5h14M7 5v8m10-8v8m-7-8v4h4V5m-2 4v5l-1.5 2',
+  opticalTab: 'M4 7h3l2-2h6l2 2h3v11H4V7Zm8 2a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z',
+  mechanicalTab: 'M9 3h6l.5 3 2 1.2 2.8-1 2 3.5-2.2 2v2.6l2.2 2-2 3.5-2.8-1-2 1.2-.5 3H9l-.5-3-2-1.2-2.8 1-2-3.5 2.2-2v-2.6l-2.2-2 2-3.5 2.8 1 2-1.2L9 3Zm3 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  modelTab: 'm4 7 8-4 8 4v10l-8 4-8-4V7Zm8 4v10M4 7l8 4 8-4m-4-2v9l-4 2',
+  aeroTab: 'M3 8h11c3.5 0 3.5-5 0-5-1.5 0-2.5.8-2.5 2m-8.5 7h16c3.6 0 3.6 5 0 5-1.5 0-2.5-.8-2.5-2M3 16h7c2.8 0 2.8 4 0 4',
+  projectTab: 'M3.5 7h7l2 2.5h8v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V7Zm0 0V5h7l1.5 2',
+  accountsButton: 'M12 3.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21v-2a5 5 0 0 1 5-4.8h6a5 5 0 0 1 5 4.8v2H4Z',
+};
+
+function icon(id) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'workspace-icon');
+  path.setAttribute('d', icons[id]);
+  svg.append(path);
+  return svg;
+}
+
+export function installViewNavigation(tablist, account) {
+  const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+  for (const tab of tabs) {
+    const label = [...tab.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim();
+    const name = tab.getAttribute('aria-label') || label;
+    tab.setAttribute('aria-label', name);
+    tab.title = name;
+    const text = document.createElement('span');
+    text.className = 'view-tab-label'; text.textContent = label;
+    tab.replaceChildren(icon(tab.id), text);
+  }
+  account.prepend(icon(account.id));
+  tablist.addEventListener('keydown', (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+      (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[next].focus();
+    tabs[next].click();
+  });
+}

@@ -1,26 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { PLYExporter } from 'three/addons/exporters/PLYExporter.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
+import { solidCatalog, solidGeometry, solidThumbnail } from './solidCatalog.js';
+import { applyVertexEdits, writeVertex } from './solidVertices.js';
+import { meshGeometry, readSolidMesh, validMeshCoordinates } from './solidImport.js';
+import { createWindTracers } from './windTracers.js';
 
 const storage = 'citadela-solid-studio-v1';
-const primitives = {
-  Box: () => new THREE.BoxGeometry(1, 1, 1),
-  Sphere: () => new THREE.SphereGeometry(.5, 32, 20),
-  Cylinder: () => new THREE.CylinderGeometry(.5, .5, 1, 32),
-  Cone: () => new THREE.ConeGeometry(.5, 1, 32),
-  Pyramid: () => new THREE.ConeGeometry(.71, 1, 4),
-  Wedge: () => {
-    const shape = new THREE.Shape();
-    shape.moveTo(-.5, -.5); shape.lineTo(.5, -.5); shape.lineTo(-.5, .5); shape.closePath();
-    return new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false }).translate(0, 0, -.5);
-  },
-  Torus: () => new THREE.TorusGeometry(.35, .15, 16, 36),
-  Capsule: () => new THREE.CapsuleGeometry(.25, .5, 8, 24),
-};
 const operations = { Union: ADDITION, Subtract: SUBTRACTION, Intersect: INTERSECTION };
 const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const triple = (array, min, max, fallback) => [0, 1, 2].map((i) => clamp(array?.[i], min, max, fallback));
@@ -28,25 +19,34 @@ const hash = () => crypto.randomUUID();
 
 function normalizeBody(body, depth = 0, budget = { left: 80 }) {
   if (!body || depth >= 9 || --budget.left < 0) return null;
+  const vertices = Array.isArray(body.vertices) ? body.vertices.slice(0, 4096).filter((entry) => Array.isArray(entry) && entry.length === 4 &&
+    Number.isInteger(entry[0]) && entry[0] >= 0 && entry[0] < 100000 && entry.slice(1).every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) : [];
   const common = { id: String(body.id || hash()).slice(0, 80), position: triple(body.position, -2000, 2000, 0),
-    angles: triple(body.angles, -360, 360, 0) };
-  if (Object.hasOwn(primitives, body.shape)) return { ...common, shape: body.shape, size: triple(body.size, .1, 500, 20) };
+    angles: triple(body.angles, -360, 360, 0), ...(vertices.length && { vertices }) };
+  if (body.shape === 'Imported mesh' && validMeshCoordinates(body.mesh)) return {
+    ...common, shape: body.shape, name: String(body.name || 'Mesh').slice(0, 80), mesh: body.mesh,
+    size: triple(body.size, .1, 500, 20),
+  };
+  if (solidCatalog.has(body.shape)) return { ...common, shape: body.shape, size: triple(body.size, .1, 500, 20) };
   if (!Object.hasOwn(operations, body.shape) || !Array.isArray(body.parts) || body.parts.length !== 2) return null;
   const parts = body.parts.map((part) => normalizeBody(part, depth + 1, budget));
   return parts.every(Boolean) ? { ...common, shape: body.shape, size: triple(body.size, .05, 50, 1), parts } : null;
 }
 
-function generate(body, evaluator) {
+function generate(body, evaluator, local = false, capture = false) {
   let geometry;
   if (body.parts) {
     const [left, right] = body.parts.map((part) => new Brush(generate(part, evaluator)));
     left.updateMatrixWorld(); right.updateMatrixWorld();
     geometry = evaluator.evaluate(left, right, operations[body.shape]).geometry;
     left.geometry.dispose(); right.geometry.dispose();
-  } else geometry = primitives[body.shape]();
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...body.angles.map(THREE.MathUtils.degToRad)));
+  } else geometry = body.mesh ? meshGeometry(body.mesh) : solidGeometry(body.shape);
   geometry.clearGroups();
-  geometry.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...body.position), q, new THREE.Vector3(...body.size)));
+  applyVertexEdits(geometry, body.vertices, capture);
+  if (!local) {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...body.angles.map(THREE.MathUtils.degToRad)));
+    geometry.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...body.position), q, new THREE.Vector3(...body.size)));
+  }
   return geometry;
 }
 
@@ -97,7 +97,7 @@ function projectedArea(meshes, flow) {
     const { index, attributes } = mesh.geometry;
     const point = new THREE.Vector3();
     const coords = Array.from({ length: attributes.position.count }, (_, i) => {
-      point.fromBufferAttribute(attributes.position, i);
+      point.fromBufferAttribute(attributes.position, i).applyMatrix4(mesh.matrixWorld);
       const x = point.dot(right), y = point.dot(up);
       minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
       return [x, y];
@@ -120,35 +120,114 @@ function projectedArea(meshes, flow) {
 }
 
 export function createModelStudio(model, aero, download) {
-  model.innerHTML = `<aside class="studio-tools"><h2>Solid modeling</h2><div class="studio-fields">
-    <label>Primitive <select name="shape">${Object.keys(primitives).map((name) => `<option>${name}</option>`).join('')}</select></label></div>
-    <div class="studio-actions"><button class="pcb-tool" data-model="add">Add shape</button>
-    <button class="pcb-tool" data-model="copy">Duplicate</button><button class="pcb-tool" data-model="delete">Delete</button></div>
-    <div class="studio-fields"><label>Selected <select name="body"></select></label><label>Second body <select name="operand"></select></label>
+  model.innerHTML = `<aside class="studio-tools model-tools"><h2>3D Modeling</h2>
+    <button class="pcb-tool model-catalog-trigger" data-model="catalog">＋ Shape catalog</button>
+    <div class="model-editor-tabs" role="tablist" aria-label="Model editing">
+      <button class="pcb-tool" type="button" role="tab" id="modelObjectsTab" aria-selected="true" aria-controls="modelObjects" data-model="objects">Objects</button>
+      <button class="pcb-tool" type="button" role="tab" id="modelVerticesTab" aria-selected="false" aria-controls="modelVertices" data-model="vertices">Vertices</button>
+    </div>
+    <div class="studio-fields"><label>Selected <select name="body"></select></label></div>
+    <div id="modelObjects" role="tabpanel" aria-labelledby="modelObjectsTab">
+    <div class="studio-actions" aria-label="Transform tool">
+      <button class="pcb-tool" data-model="translate" aria-pressed="true">Move</button><button class="pcb-tool" data-model="scale" aria-pressed="false">Resize</button>
+      <button class="pcb-tool" data-model="rotate" aria-pressed="false">Rotate</button>
+    </div><p>Drag a body to move it. Use the handles for axis transforms and drag open space to orbit.</p>
+    <div class="studio-actions"><button class="pcb-tool" data-model="copy">Duplicate</button><button class="pcb-tool" data-model="delete">Delete</button></div>
+    <div class="studio-fields"><label>Second body <select name="operand"></select></label>
     ${['position', 'size', 'angles'].flatMap((key) => ['X', 'Y', 'Z'].map((axis, i) =>
       `<label>${{ position: 'Position', size: 'Size', angles: 'Rotation' }[key]} ${axis} <input data-vector="${key}" data-index="${i}" type="number" step=".1"></label>`)).join('')}</div>
     <div class="studio-actions">${Object.keys(operations).map((name) => `<button class="pcb-tool" data-model="${name}">${name}</button>`).join('')}
-    <button class="pcb-tool" data-model="separate">Separate</button></div>
+    <button class="pcb-tool" data-model="separate">Separate</button></div></div>
+    <div id="modelVertices" role="tabpanel" aria-labelledby="modelVerticesTab" hidden>
+      <p>Click a vertex and drag its arrows. Shared corners move together.</p><div class="studio-fields">
+      <label>Vertex <select name="vertex" aria-label="Vertex"><option value="">Click a vertex</option></select></label>
+      ${['X', 'Y', 'Z'].map((axis, i) => `<label>Local ${axis} <input data-vertex="${i}" type="number" step=".01"></label>`).join('')}</div>
+      <div class="studio-actions"><button class="pcb-tool" data-model="reset-vertices">Reset vertex edits</button></div>
+    </div>
     <div class="studio-fields"><label>File format <select name="format"><option>STL</option><option>OBJ</option><option>PLY</option><option>GLB</option></select></label></div>
-    <div class="studio-actions"><button class="pcb-tool" data-model="export">Export mesh</button></div><output class="studio-readout" hidden></output></aside>`;
+    <div class="studio-actions"><button class="pcb-tool" data-model="export">Export mesh</button></div><output class="studio-readout" hidden></output></aside>
+    <dialog class="workspace-modal solid-catalog" aria-labelledby="solidCatalogTitle"><header><h2 id="solidCatalogTitle">Shape catalog</h2>
+    <div class="studio-actions"><button class="pcb-tool" data-model="import">Import STL or OBJ</button>
+    <button class="pcb-tool" data-model="close-catalog">Close</button><input type="file" name="mesh-file" accept=".stl,.obj" hidden></div></header>
+    <label class="catalog-search">Find a shape <input type="search" name="shape-search" placeholder="Box, arch, star…"></label>
+    <div class="solid-catalog-results"></div></dialog>`;
   const aeroFields = [['speed', 'Airspeed (m/s)', 0, 100, .1, 20], ['temperature', 'Temperature (°C)', -20, 50, 1, 20],
     ['humidity', 'Humidity (%)', 0, 100, 1, 50], ['pressure', 'Pressure (kPa)', 60, 110, .1, 101.3],
     ['yaw', 'Yaw (°)', -180, 180, 1, 0], ['pitch', 'Pitch (°)', -90, 90, 1, 0], ['cd', 'Drag coefficient', .01, 3, .01, 1.05]];
   aero.innerHTML = `<aside class="studio-tools"><h2>Wind tunnel</h2><div class="studio-fields">${aeroFields.map(([key, label, min, max, step, value]) =>
     `<label>${label} <input type="range" name="${key}" min="${min}" max="${max}" step="${step}" value="${value}" aria-label="${label}"></label>`).join('')}</div>
-    <output class="studio-readout" aria-live="polite"></output><p>Drag estimate from the projected mesh area and your drag coefficient. Surface color shows relative exposure to the incoming flow.</p></aside>`;
-  const models = new THREE.Group(), tunnel = new THREE.Group(), arrows = new THREE.Group(), evaluator = new Evaluator();
+    <div class="studio-fields"><label>Tracers <input type="range" name="tracers" aria-label="Tracer density" min="80" max="520" step="20" value="280"></label></div>
+    <div class="studio-actions"><button class="pcb-tool" data-wind="pause" aria-pressed="false">Pause particles</button></div>
+    <output class="studio-readout" aria-live="polite"></output><p>Moving paths bend along the model’s surface. Warm trails mark particles near a surface. Drag is estimated from projected area and your drag coefficient.</p></aside>`;
+  const models = new THREE.Group(), tunnel = new THREE.Group(), evaluator = new Evaluator();
   evaluator.useGroups = false;
   const view = viewport(model, models, '#dcefeb'), flowView = viewport(aero, tunnel, '#d8e9ee');
-  flowView.scene.add(arrows);
+  view.orbit.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+  view.renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
+  flowView.renderer.domElement.setAttribute('aria-label', 'Wind tunnel viewport');
+  const tracers = createWindTracers(flowView.scene, flowView.render);
+  const gizmo = new TransformControls(view.camera, view.renderer.domElement);
+  gizmo.setSize(.75);
+  gizmo.setTranslationSnap(1);
+  view.scene.add(gizmo.getHelper());
+  const vertexHandle = new THREE.Object3D();
+  view.scene.add(vertexHandle);
+  const markers = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 6, color: '#125563',
+    depthTest: false, sizeAttenuation: false }));
+  view.scene.add(markers);
+  markers.visible = false;
   const field = (name) => model.querySelector(`[name="${name}"]`);
   const slider = (name) => aero.querySelector(`[name="${name}"]`);
   const error = model.querySelector('output');
-  let bodies = [], selected;
+  const catalog = model.querySelector('dialog'), thumbnails = new Map();
+  const modelStage = view.renderer.domElement;
+  let bodies = [], selected, mode = 'objects', tool = 'translate', vertex = null, ghost, placement, movedGizmo = false;
+  let windPaused = false;
   const get = () => bodies.find(({ id }) => id === selected);
-  const snapshot = () => ({ bodies, air: Object.fromEntries(aeroFields.map(([key]) => [key, slider(key).valueAsNumber])) });
+  const mesh = () => models.children.find((part) => part.userData.body === selected);
+  const snapshot = () => ({ bodies, air: Object.fromEntries([...aeroFields.map(([key]) => key), 'tracers'].map((key) => [key, slider(key).valueAsNumber])) });
   const persist = () => { try { localStorage.setItem(storage, JSON.stringify(snapshot())); } catch { /* use the project file */ } };
   function report(message = '') { error.textContent = message; error.hidden = !message; }
+  function showCatalog() {
+    const filter = field('shape-search').value.trim().toLowerCase();
+    const results = catalog.querySelector('.solid-catalog-results');
+    const filtered = [...solidCatalog.values()].filter(({ name, family }) => `${name} ${family}`.toLowerCase().includes(filter));
+    const families = new Map();
+    results.replaceChildren();
+    for (const shape of filtered) {
+      if (!families.has(shape.family)) {
+        const category = document.createElement('section'), heading = document.createElement('h3'), tiles = document.createElement('div');
+        tiles.className = 'solid-catalog-grid'; heading.textContent = shape.family;
+        category.append(heading, tiles); results.append(category); families.set(shape.family, tiles);
+      }
+      const card = document.createElement('button'), thumb = document.createElement('canvas'), name = document.createElement('span');
+      card.type = 'button'; card.dataset.shape = shape.name; card.className = 'solid-catalog-card'; name.textContent = shape.name;
+      thumb.width = thumb.height = 68;
+      if (thumbnails.has(shape.name)) thumb.getContext('2d').drawImage(thumbnails.get(shape.name), 0, 0);
+      else { solidThumbnail(shape, thumb); thumbnails.set(shape.name, thumb); }
+      card.append(thumb, name); families.get(shape.family).append(card);
+    }
+    if (!filtered.length) results.textContent = 'No matching shapes.';
+  }
+  function cancelPlacement() {
+    if (ghost) { view.scene.remove(ghost); ghost.geometry.dispose(); ghost.material.dispose(); }
+    ghost = null; placement = null;
+    modelStage.classList.remove('is-placing');
+  }
+  function startPlacement(asset) {
+    if (bodies.length >= 32) throw new Error('This workspace has 32 bodies.');
+    cancelPlacement();
+    setMode('objects');
+    gizmo.detach();
+    placement = asset;
+    ghost = new THREE.Mesh(asset.mesh ? meshGeometry(asset.mesh) : solidGeometry(asset.shape), new THREE.MeshBasicMaterial({ color: '#1ca697', transparent: true,
+      opacity: .48, depthWrite: false }));
+    ghost.scale.fromArray(placement.size);
+    ghost.visible = false;
+    view.scene.add(ghost);
+    modelStage.classList.add('is-placing');
+    report(`Click the workplane to place ${asset.name}. Press Escape to cancel.`);
+  }
   function clear(group, shareGeometry = false) {
     for (const object of group.children) object.traverse((part) => {
       if (!shareGeometry) part.geometry?.dispose();
@@ -156,31 +235,35 @@ export function createModelStudio(model, aero, download) {
     });
     group.clear();
   }
+  function objectFields() {
+    for (const input of model.querySelectorAll('[data-vector]')) {
+      input.disabled = !get(); input.value = get()?.[input.dataset.vector][Number(input.dataset.index)] ?? '';
+    }
+  }
   function inspect() {
-    const options = bodies.map((body, index) => [`${index + 1} · ${body.shape}`, body.id]);
+    const options = bodies.map((body, index) => [`${index + 1} · ${body.name ?? body.shape}`, body.id]);
     field('body').replaceChildren(new Option('Select a body', ''), ...options.map(([name, id]) => new Option(name, id)));
     field('body').value = selected ?? '';
     const last = field('operand').value;
     field('operand').replaceChildren(new Option('Select a second body', ''), ...options.filter(([, id]) => id !== selected)
       .map(([name, id]) => new Option(name, id)));
     if (options.some(([, id]) => id === last && id !== selected)) field('operand').value = last;
-    for (const input of model.querySelectorAll('[data-vector]')) {
-      input.disabled = !get(); input.value = get()?.[input.dataset.vector][Number(input.dataset.index)] ?? '';
-    }
+    objectFields();
   }
   function wind() {
-    if (aero.hidden) return;
+    if (aero.hidden) { tracers.play(false); return; }
     const { air } = snapshot(), { speed, temperature, humidity, pressure, yaw, pitch, cd } = air;
     const theta = THREE.MathUtils.degToRad(yaw), tilt = THREE.MathUtils.degToRad(pitch);
     const direction = new THREE.Vector3(Math.cos(tilt) * Math.cos(theta), Math.sin(tilt), Math.cos(tilt) * Math.sin(theta));
     const density = moistAir({ temperature, humidity, pressure: pressure * 1000 });
+    models.updateMatrixWorld(true);
     const area = projectedArea(models.children, direction), q = density * speed ** 2 / 2;
     aero.querySelector('output').textContent = models.children.length
       ? `${speed.toFixed(1)} m/s · ${temperature} °C · ${humidity}% RH · ${pressure.toFixed(1)} kPa\nYaw ${yaw}° · pitch ${pitch}° · Cd ${cd.toFixed(2)}\nAir density ${density.toFixed(3)} kg/m³\nProjected area ${(area * 1e6).toFixed(1)} mm²\nDynamic pressure ${q.toFixed(1)} Pa\nEstimated drag ${(q * area * cd).toFixed(4)} N`
       : 'Add a solid in 3D Modeling to measure its projected area and estimated drag.';
-    clear(tunnel); clear(arrows);
+    clear(tunnel);
     for (const original of models.children) {
-      const geometry = original.geometry.clone(), normals = geometry.getAttribute('normal'), colors = [];
+      const geometry = original.geometry.clone().applyMatrix4(original.matrixWorld), normals = geometry.getAttribute('normal'), colors = [];
       const low = new THREE.Color('#287eae'), high = new THREE.Color('#f57b4a'), color = new THREE.Color();
       for (let i = 0; i < normals.count; i += 1) {
         const facing = Math.max(0, -(normals.getX(i) * direction.x + normals.getY(i) * direction.y + normals.getZ(i) * direction.z));
@@ -188,36 +271,38 @@ export function createModelStudio(model, aero, download) {
         colors.push(color.r, color.g, color.b);
       }
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      tunnel.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 })));
+      tunnel.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, side: THREE.DoubleSide })));
     }
-    if (speed > 0 && models.children.length) {
-      const center = new THREE.Box3().setFromObject(models).getCenter(new THREE.Vector3());
-      const offset = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
-      for (const band of [-2, -1, 0, 1, 2]) {
-        const origin = center.clone().addScaledVector(direction, -72).addScaledVector(offset, band * 12);
-        arrows.add(new THREE.ArrowHelper(direction, origin, 12 + speed * .12, '#197e83', 5, 2.3));
-      }
-    }
+    tracers.configure(tunnel.children, direction, speed, slider('tracers').valueAsNumber);
+    tracers.play(!windPaused);
     flowView.render();
   }
   function rebuild() {
+    gizmo.detach();
     clear(models);
     for (const body of bodies) {
-      const mesh = new THREE.Mesh(generate(body, evaluator),
+      const mesh = new THREE.Mesh(generate(body, evaluator, true, true),
         new THREE.MeshStandardMaterial({ color: body.id === selected ? '#0c9385' : '#6daea5', roughness: .65 }));
+      mesh.position.fromArray(body.position);
+      mesh.rotation.set(...body.angles.map(THREE.MathUtils.degToRad));
+      mesh.scale.fromArray(body.size);
       mesh.name = body.shape; mesh.userData.body = body.id; models.add(mesh);
     }
-    inspect(); view.render(); wind();
+    models.updateMatrixWorld(true);
+    inspect(); refreshTools(); view.render(); wind();
   }
   function load(data) {
+    cancelPlacement();
     const budget = { left: 80 };
     bodies = Array.isArray(data?.bodies) ? data.bodies.slice(0, 32).map((body) => normalizeBody(body, 0, budget)).filter(Boolean) : [];
     selected = bodies[0]?.id;
     for (const [key, , min, max, , value] of aeroFields) slider(key).value = clamp(data?.air?.[key], min, max, value);
+    slider('tracers').value = clamp(data?.air?.tracers, 80, 520, 280);
     rebuild(); persist();
   }
   function exportFile() {
     if (!models.children.length) throw new Error('Add a solid to export.');
+    models.updateMatrixWorld(true);
     const format = field('format').value;
     const file = (data) => download(`citadela-model.${format.toLowerCase()}`, data);
     if (format === 'STL') file(new STLExporter().parse(models, { binary: true }).buffer);
@@ -225,9 +310,113 @@ export function createModelStudio(model, aero, download) {
     if (format === 'PLY') file(new PLYExporter().parse(models, undefined, { binary: true }));
     if (format === 'GLB') new GLTFExporter().parse(models, file, (failure) => report(failure.message), { binary: true });
   }
+  function localPoint(part, index) {
+    const position = part.geometry.getAttribute('position');
+    return new THREE.Vector3().fromBufferAttribute(position, part.geometry.userData.vertexGroups[index][0]);
+  }
+  function refreshMarkers(part) {
+    const points = [];
+    for (const [index] of part.geometry.userData.vertexGroups.entries()) {
+      points.push(...part.localToWorld(localPoint(part, index)).toArray());
+    }
+    markers.geometry.dispose();
+    markers.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    markers.geometry.computeBoundingSphere();
+  }
+  function vertexFields() {
+    const part = mesh(), point = part && vertex !== null ? localPoint(part, vertex).toArray() : [];
+    for (const input of model.querySelectorAll('[data-vertex]')) {
+      input.disabled = !point.length;
+      input.value = point.length ? Number(point[Number(input.dataset.vertex)].toFixed(4)) : '';
+    }
+  }
+  function pickVertex(index) {
+    const part = mesh();
+    vertex = part?.geometry.userData.vertexGroups[index] ? index : null;
+    field('vertex').value = vertex ?? '';
+    gizmo.detach();
+    if (vertex !== null) {
+      part.localToWorld(vertexHandle.position.copy(localPoint(part, vertex)));
+      vertexHandle.updateMatrixWorld(true);
+      gizmo.attach(vertexHandle);
+    }
+    vertexFields();
+    view.render();
+  }
+  function refreshTools() {
+    const part = mesh();
+    gizmo.detach();
+    markers.visible = mode === 'vertices' && Boolean(part);
+    if (markers.visible) {
+      const options = part.geometry.userData.vertexGroups.map((_, index) => new Option(`Vertex ${index + 1}`, String(index)));
+      field('vertex').replaceChildren(new Option('Click a vertex', ''), ...options);
+      gizmo.setMode('translate');
+      gizmo.setSpace('world');
+      gizmo.setTranslationSnap(null);
+      refreshMarkers(part);
+      pickVertex(vertex);
+    } else if (part && !placement) {
+      gizmo.setMode(tool);
+      gizmo.setSpace(tool === 'scale' ? 'local' : 'world');
+      gizmo.setTranslationSnap(1);
+      gizmo.attach(part);
+    }
+  }
+  function setMode(next) {
+    mode = next;
+    for (const [name, id] of [['objects', 'Objects'], ['vertices', 'Vertices']]) {
+      model.querySelector(`#model${id}Tab`).setAttribute('aria-selected', String(name === mode));
+      model.querySelector(`#model${id}`).hidden = name !== mode;
+    }
+    refreshTools(); view.render();
+  }
+  function moveVertex(point) {
+    const part = mesh(), body = get();
+    if (!part || !body || vertex === null) return;
+    const clamped = triple(point, -5000, 5000, 0);
+    const groups = part.geometry.userData.vertexGroups;
+    const saved = new Map((body.vertices ?? []).map(([index, ...coords]) => [index, coords]));
+    if (!saved.has(vertex) && saved.size >= 4096) return report('This solid has reached the vertex edit limit.');
+    saved.set(vertex, clamped);
+    body.vertices = [...saved].map(([index, coords]) => [index, ...coords]);
+    writeVertex(part.geometry.attributes.position, groups[vertex], clamped);
+    part.geometry.computeVertexNormals();
+    part.geometry.computeBoundingSphere();
+    part.geometry.computeBoundingBox();
+    vertexFields();
+    const world = part.localToWorld(new THREE.Vector3(...clamped));
+    markers.geometry.attributes.position.setXYZ(vertex, world.x, world.y, world.z);
+    markers.geometry.attributes.position.needsUpdate = true;
+  }
+  function currentTransform() {
+    const part = mesh(), body = get();
+    if (!part || !body) return;
+    body.position = triple(part.position.toArray(), -2000, 2000, 0);
+    body.size = triple(part.scale.toArray(), body.parts ? .05 : .1, body.parts ? 50 : 500, 1);
+    body.angles = part.rotation.toArray().slice(0, 3).map(THREE.MathUtils.radToDeg);
+    part.position.fromArray(body.position);
+    part.scale.fromArray(body.size);
+    objectFields();
+  }
+  gizmo.addEventListener('change', view.render);
+  gizmo.addEventListener('dragging-changed', ({ value }) => {
+    view.orbit.enabled = !value;
+    if (value) movedGizmo = true;
+  });
+  gizmo.addEventListener('objectChange', () => {
+    if (mode === 'vertices' && vertex !== null) moveVertex(mesh().worldToLocal(vertexHandle.position.clone()).toArray());
+    else currentTransform();
+  });
+  gizmo.addEventListener('mouseUp', () => { persist(); view.render(); });
   model.addEventListener('change', (event) => {
     const input = event.target, body = get();
-    if (input.name === 'body') selected = input.value;
+    if (input.name === 'body') { selected = input.value; vertex = null; }
+    if (input.name === 'vertex') pickVertex(input.value === '' ? null : Number(input.value));
+    if (input.dataset.vertex !== undefined && Number.isFinite(input.valueAsNumber) && vertex !== null) {
+      const xyz = localPoint(mesh(), vertex).toArray();
+      xyz[Number(input.dataset.vertex)] = input.valueAsNumber;
+      moveVertex(xyz); pickVertex(vertex); persist();
+    }
     if (body && input.dataset.vector && Number.isFinite(input.valueAsNumber)) {
       const vector = input.dataset.vector, range = vector === 'size' ? [body.parts ? .05 : .1, body.parts ? 50 : 500] : vector === 'angles' ? [-360, 360] : [-2000, 2000];
       body[vector][Number(input.dataset.index)] = clamp(input.valueAsNumber, ...range, 0);
@@ -235,17 +424,32 @@ export function createModelStudio(model, aero, download) {
     if (input.name === 'body' || input.dataset.vector) { rebuild(); persist(); }
   });
   model.addEventListener('click', (event) => {
-    const action = event.target.dataset.model;
+    const shape = event.target.closest('[data-shape]')?.dataset.shape;
+    const action = event.target.closest('[data-model]')?.dataset.model;
+    if (shape) {
+      const { name, size } = solidCatalog.get(shape);
+      catalog.close();
+      try { startPlacement({ shape, name, size }); } catch (error) { report(error.message); }
+      return;
+    }
     if (!action) return;
     const body = get(), other = bodies.find(({ id }) => id === field('operand').value);
     try {
       report();
+      if (action === 'catalog') {
+        field('shape-search').value = ''; showCatalog(); catalog.showModal(); field('shape-search').focus(); return;
+      }
+      if (action === 'close-catalog') { catalog.close(); return; }
+      if (action === 'import') { field('mesh-file').click(); return; }
+      if (['objects', 'vertices'].includes(action)) { cancelPlacement(); setMode(action); return; }
+      if (['translate', 'scale', 'rotate'].includes(action)) {
+        tool = action;
+        for (const name of ['translate', 'scale', 'rotate']) model.querySelector(`[data-model="${name}"]`).setAttribute('aria-pressed', String(name === tool));
+        cancelPlacement(); setMode('objects'); return;
+      }
+      if (action === 'reset-vertices' && body) { delete body.vertices; vertex = null; }
       if (action === 'export') return exportFile();
-      if (action === 'add' && bodies.length < 32) {
-        const shape = field('shape').value;
-        const added = normalizeBody({ id: hash(), shape, position: [bodies.length * 5, 10, 0] });
-        bodies.push(added); selected = added.id;
-      } else if (action === 'copy' && body && bodies.length < 32) {
+      if (action === 'copy' && body && bodies.length < 32) {
         const duplicate = structuredClone(body); duplicate.id = hash(); duplicate.position[0] += 8;
         bodies.push(duplicate); selected = duplicate.id;
       } else if (action === 'delete' && body) { bodies = bodies.filter((candidate) => candidate !== body); selected = bodies[0]?.id; }
@@ -272,21 +476,121 @@ export function createModelStudio(model, aero, download) {
         }
         bodies = [...bodies.filter((candidate) => candidate !== body), ...body.parts]; selected = body.parts[0].id;
       }
+      vertex = action === 'reset-vertices' ? null : vertex;
       rebuild(); persist();
     } catch (failure) { report(failure.message); }
   });
-  let selectionPoint;
-  view.renderer.domElement.addEventListener('pointerdown', (event) => { selectionPoint = [event.clientX, event.clientY]; });
-  view.renderer.domElement.addEventListener('pointerup', (event) => {
-    if (!selectionPoint || Math.hypot(event.clientX - selectionPoint[0], event.clientY - selectionPoint[1]) > 4) return;
-    const rect = view.renderer.domElement.getBoundingClientRect();
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2((event.clientX - rect.x) * 2 / rect.width - 1, 1 - (event.clientY - rect.y) * 2 / rect.height), view.camera);
+  field('mesh-file').addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 12 * 1024 ** 2) throw new Error('Choose a mesh under 12 MB.');
+      const contents = /\.stl$/i.test(file.name) ? await file.arrayBuffer() : await file.text();
+      const asset = readSolidMesh(file.name, contents);
+      catalog.close();
+      startPlacement(asset);
+    } catch (error) {
+      if (!catalog.open) report(error.message);
+      else catalog.querySelector('.solid-catalog-results').prepend(Object.assign(document.createElement('p'), { textContent: error.message }));
+    }
+  });
+  field('shape-search').addEventListener('input', showCatalog);
+  const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  let selectionPoint, bodyDrag;
+  function setRay(event) {
+    const rect = modelStage.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((event.clientX - rect.x) * 2 / rect.width - 1,
+      1 - (event.clientY - rect.y) * 2 / rect.height), view.camera);
+    return rect;
+  }
+  function previewPlacement(event) {
+    setRay(event);
+    const point = ray.ray.intersectPlane(plane, new THREE.Vector3());
+    if (!point) { ghost.visible = false; return false; }
+    ghost.visible = true;
+    ghost.position.set(Math.round(point.x), placement.size[1] / 2, Math.round(point.z));
+    return true;
+  }
+  modelStage.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || placement || mode !== 'objects' || tool !== 'translate' || gizmo.axis || event.shiftKey) return;
+    setRay(event);
     const hit = ray.intersectObjects(models.children)[0];
-    if (hit) { selected = hit.object.userData.body; rebuild(); }
+    if (!hit) return;
+    selected = hit.object.userData.body;
+    vertex = null;
+    rebuild();
+    const part = mesh(), surface = new THREE.Plane(new THREE.Vector3(0, 1, 0), -part.position.y);
+    const point = ray.ray.intersectPlane(surface, new THREE.Vector3());
+    if (!point) return;
+    bodyDrag = { surface, offset: part.position.clone().sub(point) };
+    modelStage.setPointerCapture(event.pointerId);
+    view.orbit.enabled = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  modelStage.addEventListener('pointermove', (event) => { if (ghost) { previewPlacement(event); view.render(); } });
+  modelStage.addEventListener('pointermove', (event) => {
+    if (!bodyDrag) return;
+    setRay(event);
+    const point = ray.ray.intersectPlane(bodyDrag.surface, new THREE.Vector3());
+    if (!point) return;
+    point.add(bodyDrag.offset);
+    const part = mesh();
+    part.position.x = Math.round(point.x);
+    part.position.z = Math.round(point.z);
+    currentTransform();
+    view.render();
+  });
+  modelStage.addEventListener('lostpointercapture', () => {
+    if (!bodyDrag) return;
+    bodyDrag = null;
+    view.orbit.enabled = true;
+    persist();
+  });
+  modelStage.addEventListener('pointerleave', () => { if (ghost) { ghost.visible = false; view.render(); } });
+  modelStage.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    movedGizmo = gizmo.dragging;
+    selectionPoint = [event.clientX, event.clientY];
+  });
+  modelStage.addEventListener('pointerup', (event) => {
+    if (bodyDrag || event.button !== 0 || !selectionPoint || movedGizmo ||
+        Math.hypot(event.clientX - selectionPoint[0], event.clientY - selectionPoint[1]) > 4) return;
+    selectionPoint = null;
+    if (placement) {
+      if (!previewPlacement(event)) return;
+      const added = normalizeBody({ ...placement, id: hash(), position: ghost.position.toArray() });
+      bodies.push(added); selected = added.id; vertex = null; cancelPlacement(); report();
+      rebuild(); persist(); return;
+    }
+    const rect = setRay(event);
+    if (mode === 'vertices' && markers.visible && mesh()) {
+      const points = markers.geometry.attributes.position, point = new THREE.Vector3();
+      let winner = null, distance = 144;
+      for (let i = 0; i < points.count; i += 1) {
+        point.fromBufferAttribute(points, i).project(view.camera);
+        if (point.z > 1 || point.z < -1) continue;
+        const x = rect.x + (point.x + 1) * rect.width / 2, y = rect.y + (1 - point.y) * rect.height / 2;
+        const score = (x - event.clientX) ** 2 + (y - event.clientY) ** 2 + (point.z + 1) * 4;
+        if (score < distance) { winner = i; distance = score; }
+      }
+      if (winner !== null) { pickVertex(winner); return; }
+    }
+    const hit = ray.intersectObjects(models.children)[0];
+    if (hit) { selected = hit.object.userData.body; vertex = null; rebuild(); }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (!model.hidden && placement && event.key === 'Escape') { cancelPlacement(); report(); refreshTools(); view.render(); }
+  });
+  aero.querySelector('[data-wind]').addEventListener('click', (event) => {
+    windPaused = !windPaused;
+    event.target.setAttribute('aria-pressed', String(windPaused));
+    event.target.textContent = windPaused ? 'Resume particles' : 'Pause particles';
+    tracers.play(!windPaused && !aero.hidden);
   });
   let windFrame;
   aero.addEventListener('input', () => { cancelAnimationFrame(windFrame); windFrame = requestAnimationFrame(() => { wind(); persist(); }); });
   try { load(JSON.parse(localStorage.getItem(storage))); } catch { load(); }
-  return { snapshot, load, show() { view.render(); wind(); } };
+  return { snapshot, load, show() { view.render(); wind(); }, hide() { tracers.play(false); } };
 }

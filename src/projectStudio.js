@@ -48,50 +48,21 @@ export function downloadFile(name, bytes) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1500);
 }
 
-export function createViewOverflow(tabBar) {
-  const button = tabBar.querySelector('#moreViews'), list = tabBar.querySelector('#moreViewsMenu');
-  const tabs = [...tabBar.querySelectorAll('[role="tab"]')];
-  const close = () => { list.hidden = true; button.setAttribute('aria-expanded', 'false'); };
-  button.addEventListener('click', () => {
-    if (!list.hidden) { close(); return; }
-    list.replaceChildren(...tabs.map((tab) => {
-      const option = document.createElement('button');
-      option.type = 'button'; option.className = 'view-tab'; option.setAttribute('role', 'menuitem');
-      option.textContent = tab.getAttribute('aria-label') || tab.textContent.trim();
-      option.addEventListener('click', () => { tab.click(); tab.scrollIntoView({ block: 'nearest', inline: 'nearest' }); close(); tab.focus(); });
-      return option;
-    }));
-    list.hidden = false; button.setAttribute('aria-expanded', 'true'); list.firstElementChild.focus();
-  });
-  list.addEventListener('keydown', (event) => {
-    if (!['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) return;
-    event.preventDefault();
-    if (event.key === 'Escape') { close(); button.focus(); return; }
-    const options = [...list.children], index = options.indexOf(document.activeElement);
-    options[(index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length].focus();
-  });
-  document.addEventListener('pointerdown', (event) => { if (!button.contains(event.target) && !list.contains(event.target)) close(); });
-}
-
-export function createProjectStudio(panel, { capture, restore, title }) {
+export function createProjectStudio(panel, { capture, restore, title, accounts }) {
   panel.innerHTML = `<main class="project-area"><h2>Project files</h2>
     <div class="studio-actions"><button class="pcb-tool" data-project="open">Open CI2E</button><button class="pcb-tool" data-project="save">Save CI2E</button>
     <button class="pcb-tool" data-project="attach">Add files</button></div><input type="file" id="projectAttachments" multiple hidden>
     <input type="file" id="projectArchive" accept=".ci2e" hidden><ul class="project-files"></ul></main>
-    <aside class="studio-tools"><h2>Collaborate with Contra</h2><form>
-    <div class="studio-fields"><label>Server address <input name="server" type="url" value="http://127.0.0.1:8765" required></label>
-    <label>Account <input name="account" autocomplete="username" maxlength="40"></label>
-    <label>Password <input name="password" type="password" autocomplete="current-password"></label>
-    <label>Project code <input name="code" maxlength="24" autocomplete="off"></label></div>
-    <div class="studio-actions"><button class="pcb-tool" type="submit" value="login">Sign in</button>
-    <button class="pcb-tool" type="submit" value="register">Create account</button></div></form>
+    <aside class="studio-tools"><h2>Collaboration</h2>
+    <div class="project-account"><span data-project-account>Sign in to share projects</span><button class="pcb-tool" data-project="accounts">Accounts</button></div>
+    <div class="studio-fields"><label>Project code <input name="code" maxlength="24" autocomplete="off"></label></div>
     <div class="studio-actions"><button class="pcb-tool" data-project="create">Share new project</button>
     <button class="pcb-tool" data-project="join">Join project</button>
     <button class="pcb-tool" data-project="pull">Pull revision</button>
     <button class="pcb-tool" data-project="push">Push revision</button></div><output class="studio-readout" aria-live="polite"></output></aside>`;
   const field = (name) => panel.querySelector(`[name="${name}"]`);
   const list = panel.querySelector('ul'), output = panel.querySelector('output');
-  let files = Object.create(null), session, room, busy = false;
+  let files = Object.create(null), room, busy = false;
   const contents = () => ({ ...files, ...capture() });
   const build = () => writeProject(title(), contents());
   function show() {
@@ -149,25 +120,19 @@ export function createProjectStudio(panel, { capture, restore, title }) {
     finally { busy = false; }
   }
   const api = window.citadelaProjects;
-  const request = (action, data = {}) => {
-    if (!api) throw new Error('Use the desktop app to connect to Contra.');
-    const server = field('server').value;
-    return api.request(action, { server, token: session?.server === server ? session.token : null, ...data });
-  };
-  panel.querySelector('form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    void task(async () => {
-      const result = await request(event.submitter?.value ?? 'login', { account: field('account').value, password: field('password').value });
-      session = { server: field('server').value, token: result.token };
-      room = null;
-      field('password').value = '';
-      output.textContent = `Signed in as ${result.account} · 5 GB storage allowance.`;
-    });
-  });
+  const request = (action, data = {}) => accounts.request(action, data);
+  let current = accounts.getSession();
+  function showAccount(session) {
+    if (session !== current) { room = null; current = session; }
+    panel.querySelector('[data-project-account]').textContent = session ? `Signed in as ${session.account}` : 'Sign in to share projects';
+  }
+  accounts.onChange(showAccount);
+  showAccount(current);
   panel.addEventListener('click', (event) => {
     const action = event.target.dataset.project;
     if (!action) return;
     void task(async () => {
+      if (action === 'accounts') { accounts.open(); return; }
       if (action === 'attach') { panel.querySelector('#projectAttachments').click(); return; }
       if (action === 'save') {
         const name = `${title().replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').slice(0, 80) || 'Citadela Project'}.CI2E`;
@@ -183,7 +148,7 @@ export function createProjectStudio(panel, { capture, restore, title }) {
         load(new Uint8Array(result.bytes)); room = null; field('code').value = '';
         output.textContent = 'Opened local project.'; return;
       }
-      if (!session) throw new Error('Sign in to your Contra server first.');
+      if (!accounts.getSession()) throw new Error('Sign in from Accounts to use shared projects.');
       if (action === 'create') {
         room = await request('create', { title: title(), bytes: build() });
         field('code').value = room.code;

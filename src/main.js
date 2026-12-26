@@ -21,7 +21,9 @@ import { createCitadelaIde } from './citadelaIde.js';
 import { createEspSketchRuntime, parseEspSketch } from './espSketch.js';
 import { createEspFirmwareBench } from './espFirmwareBench.js';
 import { createMechanicalStudio } from './mechanicalStudio.js';
-import { createProjectStudio, createViewOverflow, downloadFile } from './projectStudio.js';
+import { createProjectStudio, downloadFile } from './projectStudio.js';
+import { createAccountsStudio } from './accountsStudio.js';
+import { installViewNavigation } from './viewNavigation.js';
 import { strFromU8 } from 'fflate';
 import { installUpdatePanel } from './updatePanel.js';
 import { analyzeCircuit, createDefaultCircuit } from './circuitModel.js';
@@ -263,7 +265,7 @@ let thermalState = createThermalState(visualSettings.ambientC);
 let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, engineState = null;
 let activeTab = 'preview';
 const additionalViews = { mechanical: 'Mechanical simulation', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files' };
-let mechanicalStudio, modelStudio, loadingModel, projectStudio;
+let mechanicalStudio, modelStudio, loadingModel, projectStudio, accountStudio;
 let pcbSelectedId = null;
 let pcb3DNeedsUpdate = false;
 let pcbSelectedTraceId = null;
@@ -538,6 +540,7 @@ function switchView(next) {
   optical?.setVisible(next === 'optical');
   ide?.setVisible(next === 'ide');
   for (const name of Object.keys(additionalViews)) $(`${name}Viewport`).hidden = next !== name;
+  if (next !== 'model' && next !== 'aero') modelStudio?.hide();
   if (Object.hasOwn(additionalViews, next)) showStudio(next);
   document.querySelector('.toolbar-hint').textContent = next === 'pcb'
     ? 'Drag footprints · draw or resize the board' : next === 'optical' ? 'Camera and aligned G54 workspace' : next === 'cnc'
@@ -574,6 +577,7 @@ function getProjectStudio() {
     model: 'modeling/solids.json', aero: 'aerodynamics/wind-tunnel.json', design: 'cnc/design.json',
     job: 'cnc/program.json', gcode: 'cnc/program.nc' };
   projectStudio = createProjectStudio($('projectViewport'), {
+    accounts: getAccounts(),
     title: () => doc.title || 'Citadela Project',
     capture() {
       const { pcb, ...circuit } = doc;
@@ -608,6 +612,10 @@ function getProjectStudio() {
     },
   });
   return projectStudio;
+}
+
+function getAccounts() {
+  return accountStudio ??= createAccountsStudio($('accountsDialog'), $('accountsButton'));
 }
 
 function showStudio(view) {
@@ -2969,7 +2977,8 @@ $('previewTab').addEventListener('click', () => switchView('preview'));
 $('schematicTab').addEventListener('click', () => switchView('schematic'));
 $('pcbTab').addEventListener('click', () => switchView('pcb'));
 $('ideTab').addEventListener('click', () => switchView('ide'));
-createViewOverflow(document.querySelector('.view-tabs'));
+installViewNavigation(document.querySelector('.view-tabs-group'), $('accountsButton'));
+getAccounts();
 for (const name of Object.keys(additionalViews)) $(`${name}Tab`).addEventListener('click', () => switchView(name));
 $('cncBoardImportFiles').addEventListener('change', (event) => {
   const files = [...event.target.files];

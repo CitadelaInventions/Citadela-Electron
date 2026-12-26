@@ -1527,14 +1527,29 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 .view-tabs { position: relative; }
 .view-tabs-group { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
 .view-tabs-group .view-tab { flex-shrink: 0; }
-.more-views, .view-inspect, .view-popout { flex-shrink: 0; }
-.more-views-menu { z-index: 20; position: absolute; right: 12px; top: calc(100% - 2px); display: grid; min-width: 188px; padding: 6px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 26px #173c4425; }
-.more-views-menu button { text-align: left; }
+.view-inspect, .view-popout { flex-shrink: 0; }
+.view-tabs { container-type: inline-size; flex-wrap: nowrap; overflow: hidden; }
+.workspace-icon { width: 18px; height: 18px; flex: 0 0 18px; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
+.view-tabs-group .view-tab { display: flex; padding-inline: 8px; align-items: center; gap: 5px; flex-shrink: 0; }
+.view-tab-label { max-inline-size: 136px; overflow: hidden; white-space: nowrap; transition: max-inline-size 180ms ease, opacity 140ms ease; }
+@container (max-width: 1120px) {
+  .view-tabs-group .view-tab { padding-inline: 7px; gap: 0; }
+  .view-tabs-group .view-tab-label { max-inline-size: 0; opacity: 0; }
+  .view-tabs-group .view-tab:is(.is-active, :hover, :focus-visible) .view-tab-label { max-inline-size: 118px; opacity: 1; margin-inline-start: 5px; }
+}
+@container (max-width: 665px) {
+  .view-tabs-group .view-tab { padding-inline: 5px; }
+  .view-tabs-group .view-tab.is-active:not(:hover, :focus-visible) .view-tab-label { max-inline-size: 0; opacity: 0; margin-inline-start: 0; }
+  .view-tabs .view-inspect { font-size: 0; padding-inline: 7px; }
+  .view-tabs .view-popout { font-size: 0; padding-inline: 7px; }
+  .view-tabs .view-popout span { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { .view-tab-label { transition: none; } }
 .workspace:has(.studio-panel:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
 .workspace:has(.studio-panel:not([hidden])) :is(.palette-panel, .detail-panel, .editor-toolbar, #inspectElectrons, #popoutPreview) { display: none; }
 .stage:has(.studio-panel:not([hidden])) > :is(#viewport, #schematicViewport, .preview-only, .viewport-vignette, .workspace-scale) { display: none !important; }
 .studio-panel { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 24vw, 320px); background: #e8f4f1; }
-.studio-panel[hidden], .more-views-menu[hidden] { display: none; }
+.studio-panel[hidden] { display: none; }
 .studio-canvas { min-width: 0; min-height: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .studio-tools { overflow: auto; padding: 16px; background: var(--panel); border-inline-start: 1px solid var(--line); }
 .studio-tools h2, .project-area h2 { margin: 0 0 13px; font-size: 17px; color: var(--text); }
@@ -1549,4 +1564,28 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 .project-area { padding: clamp(14px, 3vw, 32px); overflow: auto; background: var(--panel); }
 .project-files { display: grid; gap: 4px; padding-inline-start: 18px; font: 13px/1.6 monospace; overflow-wrap: anywhere; }
 .project-files button { font: inherit; }
+.model-catalog-trigger { width: 100%; padding: 9px; color: #155750; background: #d9efeb; }
+.model-editor-tabs { display: flex; margin: 14px 0 10px; gap: 4px; padding: 3px; border-radius: 8px; background: #edf6f4; }
+.model-editor-tabs .pcb-tool { flex: 1; }
+.model-editor-tabs [aria-selected="true"], .model-tools [aria-pressed="true"] { border-color: #197c71; background: #187b71; color: white; }
+.solid-catalog { width: min(660px, calc(100vw - 28px)); max-height: min(75vh, 670px); overflow: auto; }
+.catalog-search { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; margin: 12px 0; color: var(--muted); }
+.catalog-search input { width: 100%; padding: 8px; }
+.solid-catalog-results h3 { font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
+.solid-catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 7px; }
+.solid-catalog-card { display: grid; justify-items: center; gap: 3px; padding: 5px; min-height: 83px; background: #ecf7f4; color: #1b4a48; border: 1px solid #d5e9e4; border-radius: 9px; font-size: 11px; }
+.solid-catalog-card:hover, .solid-catalog-card:focus-visible { background: #d8efea; border-color: #5da49a; }
+.solid-catalog-card canvas { width: 56px; height: 56px; }
+.studio-canvas.is-placing { cursor: crosshair; }
+.accounts-dialog { width: min(475px, calc(100vw - 24px)); }
+.accounts-dialog header p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.account-connection, .account-signed, .project-account { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0; padding: 10px 12px; border: 1px solid #d5e7e2; border-radius: 10px; background: #edf7f4; }
+.account-connection strong, .account-signed strong { display: block; overflow-wrap: anywhere; color: #155750; }
+.account-connection small, .account-signed small { display: block; margin-top: 3px; color: var(--muted); }
+.account-pair-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; padding: 8px 0 14px; }
+.account-pair-form label { display: grid; min-width: 0; gap: 4px; font-size: 12px; }
+.account-pair-form input { width: 100%; }
+.account-auth-form { border-top: 1px solid var(--line); padding-top: 12px; }
+.accounts-dialog :is(.account-signed, output)[hidden], .model-tools output[hidden] { display: none; }
+.top-account.is-signed-in { border-color: #9ac9bc; background: #ecf8f3; color: #196c62; }
 @media (max-width: 800px) { .studio-panel { grid-template-columns: minmax(0, 1fr) 230px; } .view-inspect, .view-popout { max-width: 112px; } }
