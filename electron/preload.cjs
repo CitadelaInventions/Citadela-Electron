@@ -19,6 +19,15 @@ contextBridge.exposeInMainWorld('arduino', {
   compile: (source) => ipcRenderer.invoke('arduino:compile', source),
 });
 
+contextBridge.exposeInMainWorld('appUpdates', {
+  command: (action) => ipcRenderer.invoke('updates:command', action),
+  onProgress(callback) { ipcRenderer.on('updates:progress', (_event, state) => callback(state)); },
+});
+contextBridge.exposeInMainWorld('citadelaIde', {
+  command: (name, data) => ipcRenderer.invoke('ide:command', name, data),
+  draft: (data) => ipcRenderer.invoke('ide:ai', data),
+  onSerial(callback) { ipcRenderer.on('ide:serial', (_event, text) => callback(text)); },
+});
 contextBridge.exposeInMainWorld('cncMachine', {
   command: (action, request) => ipcRenderer.invoke('cnc:command', action, request),
   onEvent: (callback) => {

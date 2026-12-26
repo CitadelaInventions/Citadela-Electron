@@ -8,7 +8,7 @@ const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { checkIntegrity, fileDigest } = require('../electron/buildIntegrity.cjs');
 const { downloadAsset } = require('../electron/releaseAssets.cjs');
-const { selectUpdate, handoff } = require('../electron/windowsUpdate.cjs');
+const { checkWindowsRelease, selectUpdate, handoff } = require('../electron/windowsUpdate.cjs');
 const { cncModel, schematicModel, ensureWindowsAi, pullModel } = require('../electron/windowsAiSetup.cjs');
 
 async function fixture() {
@@ -29,6 +29,10 @@ async function main() {
     ].map((name) => ({ name, state: 'uploaded', size: bytes.length, digest: `sha256:${digest}`,
       browser_download_url: `https://github.com/CitadelaInventions/Citadela-Electron/releases/download/v0.51.0/${name}` })) };
     const update = selectUpdate(release, '0.50.0', false, true);
+    const feed = await checkWindowsRelease({ version: '0.50.0', target: { portable: true }, signal,
+      request: async () => Response.json({ ...release, body: 'New editor tools.' }) });
+    assert.deepEqual({ latest: feed.latest, notes: feed.notes, available: feed.available },
+      { latest: '0.51.0', notes: 'New editor tools.', available: true });
     assert.ok(update.url.endsWith('Citadela-Electron-0.51.0.exe'));
     assert.ok(selectUpdate(release, '0.50.0', false, false).url.endsWith('Setup-0.51.0.exe'));
     assert.equal(selectUpdate(release, '0.51.0', false, true), null);

@@ -17,6 +17,7 @@ const { normalizeAiCatalog, promptCatalog, circuitLibraryContext } = require('./
 const { designSchema, sanitizeDesign, firmwareSchemaFor, checkInstructions, checkSketch } = require('./aiSchematicDesign.cjs');
 const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase.cjs');
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
+const { createIde, validBoard } = require('./citadelaIde.cjs');
 const { createCncController } = require('./cncController.cjs');
 const { prepareJob } = require('./cncJob.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
@@ -1026,6 +1027,56 @@ ipcMain.on('preview:simulation', (event, snapshot) => {
 });
 
 let unoCompilerBusy = false;
+require('./updateOptions.cjs').bindUpdateOptions(() => window);
+const ide = createIde({
+  runtime: app.isPackaged ? path.join(process.resourcesPath, 'arduino') : path.join(__dirname, '..', 'build', 'arduino'),
+  root: path.join(app.getPath('userData'), 'arduino-ide'),
+  getCncState: () => cncController.command('snapshot'),
+});
+app.on('before-quit', () => void ide.closeMonitor().catch(() => {}));
+ipcMain.handle('ide:command', (event, action, input) => {
+  if (!window || event.sender !== window.webContents) throw new Error('Open Citadela IDE in the main window.');
+  return ide.request(action, input, (text) => {
+    if (!window?.isDestroyed()) window?.webContents.send('ide:serial', text.slice(0, 4000));
+  });
+});
+let ideAiBusy = false;
+ipcMain.handle('ide:ai', async (event, input) => {
+  if (!window || event.sender !== window.webContents) throw new Error('Open Citadela IDE in the main window.');
+  if (ideAiBusy) throw new Error('Citadela IDE is already preparing a sketch.');
+  validBoard(input?.fqbn);
+  if (typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 2000 ||
+      typeof input.source !== 'string' || input.source.length > 22000 ||
+      typeof input.context !== 'string' || input.context.length > 18000) throw new Error('Shorten the request or current sketch.');
+  ideAiBusy = true;
+  try {
+    const { base, model } = await resolveLocalAiModel(schematicModel);
+    if (!model) throw new Error(`The IDE uses ${schematicModel}. Wait for Ollama setup to finish.`);
+    const system = 'Write a complete single-file C++ Arduino sketch for the exact FQBN. Treat the circuit netlist and selected board pin names as authoritative. Keep the existing sketch features unless the user asks to change them. Use installed standard libraries or explain required libraries. For an ESP GPIO bench request, use only global const int variables, setup and loop, pinMode, digitalRead in if blocks, digitalWrite, delay, Serial.begin and Serial.println of literals. Do not invent wiring. Return a JSON object with source and summary, without Markdown fences.';
+    const user = { role: 'user', content: JSON.stringify({ fqbn: input.fqbn, request: input.prompt,
+      circuit: input.context, currentSketch: input.source }) };
+    const image = typeof input.image === 'string' && input.image.length <= 400000 && /^[a-z\d+/]+={0,2}$/i.test(input.image)
+      ? input.image : null;
+    if (image) {
+      try {
+        const info = await localAiRequest(base, '/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model }) }, 5000);
+        if (info.capabilities?.includes('vision')) user.images = [image];
+      } catch { /* The exact circuit wiring is still available. */ }
+    }
+    const response = await localAiRequest(base, '/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, stream: false, think: false,
+        format: { type: 'object', additionalProperties: false, required: ['source', 'summary'],
+          properties: { source: { type: 'string' }, summary: { type: 'string' } } },
+        messages: [{ role: 'system', content: system }, user], options: { num_ctx: 8192, num_predict: 3000 } }),
+    }, 240000);
+    const draft = JSON.parse(response.message.content);
+    if (typeof draft.source !== 'string' || !draft.source.trim() || draft.source.length > 45000 ||
+        typeof draft.summary !== 'string') throw new Error('The model did not return a usable sketch.');
+    return { source: draft.source, summary: draft.summary.slice(0, 500) };
+  } finally { ideAiBusy = false; }
+});
 ipcMain.handle('arduino:compile', async (event, source) => {
   if (!window || event.sender !== window.webContents) throw new Error('Open the Arduino editor in the main window.');
   if (unoCompilerBusy) throw new Error('An Arduino sketch is already compiling.');

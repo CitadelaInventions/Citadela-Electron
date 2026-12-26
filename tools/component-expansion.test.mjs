@@ -3,6 +3,7 @@ import { COMPONENT_LIST, createComponent } from '../src/componentCatalog.js';
 import { analyzeCircuit } from '../src/circuitModel.js';
 import { electricalCatalogGroup, electricalModels, applyElectricalPreset } from '../src/electricalPartsCatalog.js';
 import { hardwareDefinitions } from '../src/hardwareDefinitions.js';
+import { espDefinitions } from '../src/microcontrollerBoards.js';
 import { interactiveParts, interactiveBranches, updateInteractiveState } from '../src/interactiveParts.js';
 import { catalogLabOptions, createExampleCircuit } from '../src/examples.js';
 import { educationChipBranches, educationChipState } from '../src/educationChips.js';
@@ -29,7 +30,7 @@ const powered = (type, params = {}, volts = 5) => {
   return analyzeCircuit(circuit);
 };
 
-assert.equal(COMPONENT_LIST.length, 72 + hardwareDefinitions.length + interactiveParts.length);
+assert.equal(COMPONENT_LIST.length, 72 + hardwareDefinitions.length + interactiveParts.length + espDefinitions.length);
 assert.equal(new Set(COMPONENT_LIST.map(({ type }) => type)).size, COMPONENT_LIST.length);
 assert.equal(logicIcDefinitions.length, 97);
 const def = (type) => COMPONENT_LIST.find((part) => part.type === type);

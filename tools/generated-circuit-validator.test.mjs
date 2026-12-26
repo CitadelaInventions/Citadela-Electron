@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { CATALOG } from '../src/componentCatalog.js';
 import { hardwareDefinitions } from '../src/hardwareDefinitions.js';
 import { interactiveParts } from '../src/interactiveParts.js';
+import { espDefinitions } from '../src/microcontrollerBoards.js';
 import { analyzeCircuit } from '../src/circuitModel.js';
 import { validateGeneratedCircuit } from '../src/generatedCircuitValidator.js';
 
@@ -115,7 +116,7 @@ for (const type of Object.keys(CATALOG)) {
   assert.equal(result.document.components.find((component) => component.id === 'X').type, type);
   assertOrthogonal(result.document);
 }
-assert.equal(Object.keys(CATALOG).length, 72 + hardwareDefinitions.length + interactiveParts.length);
+assert.equal(Object.keys(CATALOG).length, 72 + hardwareDefinitions.length + interactiveParts.length + espDefinitions.length);
 
 const coloredLed = validateGeneratedCircuit({ proposal: {
   title: 'Green LED loop',

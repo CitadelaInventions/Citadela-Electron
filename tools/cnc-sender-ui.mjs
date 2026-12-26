@@ -8,18 +8,36 @@ import { planCncSequence } from '../src/cncSequence.js';
 
 export async function createCncAiFixture() {
   const model = 'qwen3.5:4b-q4_K_M';
+  const ideModel = 'qwen3.5:9b-q3_K_M';
+  let ideEnabled = false;
   let sketchAttempts = 0;
   const server = createServer(async (request, response) => {
     response.setHeader('content-type', 'application/json');
-    if (request.url === '/api/tags') { response.end(JSON.stringify({ models: [{ name: model, size: 2_500_000_000 }] })); return; }
+    if (request.url === '/api/tags') {
+      const models = [{ name: model, size: 2_500_000_000 }];
+      if (ideEnabled) models.push({ name: ideModel, size: 4_000_000_000 });
+      response.end(JSON.stringify({ models }));
+      return;
+    }
+    if (ideEnabled && request.url === '/api/show') { response.end(JSON.stringify({ capabilities: ['vision'] })); return; }
     try {
       assert.equal(request.url, '/api/chat');
       let raw = '';
       for await (const chunk of request) raw += chunk;
       const body = JSON.parse(raw);
-      assert.equal(body.model, model);
       const requestText = body.messages.at(-1).content;
       const respond = (answer) => response.end(JSON.stringify({ message: { content: JSON.stringify(answer) } }));
+      if (ideEnabled && body.model === ideModel && body.format.properties.summary && body.format.properties.source) {
+        const request = JSON.parse(requestText);
+        assert.equal(request.fqbn, 'esp32:esp32:esp32c3');
+        assert.match(request.circuit, /esp32_c3/);
+        assert.ok(JSON.parse(request.circuit).boardId);
+        assert.ok(body.messages.at(-1).images?.[0]?.length > 100, 'AI should receive the circuit image for a vision model.');
+        respond({ source: 'void setup() { pinMode(4, OUTPUT); digitalWrite(4, HIGH); } void loop() { delay(25); }',
+          summary: 'Set GPIO 4 high on the ESP32-C3.' });
+        return;
+      }
+      assert.equal(body.model, model);
       if (body.format.properties.architecture) {
         respond({ architecture: 'Use an Uno GPIO drive with a series current limiting resistor.', blocks: ['5 V supply and common ground', 'D9 controlled LED branch'],
           componentTypes: ['vsource', 'ground', 'arduino_uno', 'resistor', 'led', 'pushbutton'], checks: ['Check that the LED current switches when the firmware changes D9.'] });
@@ -78,7 +96,8 @@ export async function createCncAiFixture() {
     } catch (error) { response.writeHead(500).end(JSON.stringify({ error: error.message })); }
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return { port: String(server.address().port), close: () => new Promise((resolve) => server.close(resolve)) };
+  return { port: String(server.address().port), enableIde: () => { ideEnabled = true; },
+    close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 export async function checkCncSender(page, app, profile) {

@@ -44,6 +44,7 @@ def ensure_dependencies(npm):
 def run_tests(npm, node, suite):
     if suite == "quick":
         run_step("Windows update, package integrity and local AI setup tests", [node, "tools/windows-maintenance.test.cjs"])
+        run_step("Citadela IDE and ESP GPIO simulation", [node, "tools/citadela-ide.test.mjs"])
         run_step("model, AI pipeline and PCB logic tests", [npm, "run", "test:models"])
         run_step("CNC toolpath and G-code tests", [node, "tools/cnc.test.mjs"])
         run_step("CNC controller protocol tests", [node, "tools/cnc-controller.test.cjs"])
@@ -57,6 +58,10 @@ def run_tests(npm, node, suite):
         run_step("electromagnetism tests", [npm, "run", "test:field"])
     elif suite == "maintenance":
         run_step("Windows update, package integrity and local AI setup tests", [node, "tools/windows-maintenance.test.cjs"])
+    elif suite == "ide":
+        run_step("Citadela IDE and ESP GPIO simulation", [node, "tools/citadela-ide.test.mjs"])
+        run_step("Citadela IDE interface build", [npm, "run", "build"])
+        run_step("Citadela IDE interface and Arduino CLI integration", [node, "tools/citadela-ide-ui.mjs"])
     elif suite in ("packaged", "ai"):
         script = "packaged-ai-smoke.mjs" if suite == "ai" else "packaged-smoke.mjs"
         label = "packaged Ask AI smoke test" if suite == "ai" else "packaged Electron smoke test"
@@ -139,7 +144,7 @@ def main():
     commands.add_parser("watch", help="Run the release workflow after source files change")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide"))
     args = parser.parse_args()
 
     if sys.platform != "win32":

@@ -132,7 +132,7 @@ export function createUnoFleet() {
     sync(components) {
       const active = new Set();
       for (const part of components) {
-        if (part.type !== 'arduino_uno' || !part.firmware?.hex) continue;
+        if (!['arduino_uno', 'arduino_nano'].includes(part.type) || !part.firmware?.hex) continue;
         active.add(part.id);
         if (boards.get(part.id)?.hex !== part.firmware.hex) {
           boards.set(part.id, { hex: part.firmware.hex, runtime: createUnoRuntime(part.firmware.hex) });

@@ -58,6 +58,12 @@ After setup, `python tools/workflow.py` and `python tools/workflow.py watch` pub
 
 The release workflow installs dependencies if needed and writes an installer and a portable `.exe` to `release/`. After the packaged smoke test passes, it copies the portable app to your desktop as `Citadela Electron.exe`. If Windows has locked the previous desktop copy, the workflow saves the new build with its version and timestamp in the filename. Use `Ctrl+C` to stop the watcher. Ask AI connects to a local Ollama installation on Windows. The setup and verification commands are in [LOCAL_AI.md](LOCAL_AI.md). The Windows package currently needs an Access database runtime for `.accdb` import and export.
 
+## Citadela IDE
+
+Open **Citadela IDE** next to PCB. Select the exact board and its USB port, install a board package if needed, then use **Verify** and **Upload to board**. The Library Manager searches Arduino’s index and can add the installed library’s include to the sketch. **Ask AI** uses local Qwen 9B and shows a draft for review.
+
+The **Simulation** tab shares your circuit and 3D workspace. It executes AVR firmware for Uno R3 and the ATmega328P Nano. ESP boards support interactive 3.3 V GPIO and simple sketches using `pinMode`, `digitalWrite`, `digitalRead`, `delay`, and literal serial output. Use a physical ESP board for full firmware and radio testing.
+
 ## Apple Silicon build notes
 
 Mac packaging also bundles a free local language model and an arm64 Java runtime for Access database export/import. Install Ollama on the build Mac and run `ollama pull qwen3.5:4b-q4_K_M` first; see [LOCAL_AI.md](LOCAL_AI.md). People using the packaged app do not need to install Ollama, Java, or create an account. When running from source, run `npm run prepare:access-db` before using the library database buttons.

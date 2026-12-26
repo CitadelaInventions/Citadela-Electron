@@ -17,6 +17,9 @@ import { applyElectricalPreset, electricalModels, electricalRatings, electricalI
 import { normalizeUnoFirmware, UNO_PWM_PINS } from './arduinoUno.js';
 import { createUnoEditor } from './unoEditor.js';
 import { createUnoFleet } from './unoRuntime.js';
+import { createCitadelaIde } from './citadelaIde.js';
+import { createEspSketchRuntime, parseEspSketch } from './espSketch.js';
+import { installUpdatePanel } from './updatePanel.js';
 import { analyzeCircuit, createDefaultCircuit } from './circuitModel.js';
 import { createSimulationControls } from './simulationControls.js';
 import { createEditorScene, getPinWorldPosition, getWireConductorLengthSceneUnits,
@@ -82,6 +85,8 @@ const openElectricalPicker = createCatalogPicker($('electricalPartsPicker'), {
   searchExtra: (part) => `${part.subtype} ${part.id}`,
 });
 const unoFleet = createUnoFleet();
+const espRuntimes = new Map();
+let ide;
 const unoEditor = createUnoEditor($('unoEditor'), {
   getRuntime: (id) => unoFleet.get(id),
   upload(id, program) {
@@ -503,16 +508,17 @@ function updateSelectedTraceIsolation() {
   $('pcbSelectedIsolationLabel').textContent = trace ? `Trace ${trace.id} isolation` : 'Trace isolation';
 }
 
+const ideSimulationVisible = () => activeTab === 'ide' && document.querySelector('.stage').dataset.ideView === 'simulation';
 function switchView(next) {
-  if (previewOnly || !['preview', 'schematic', 'pcb', 'designer', 'cnc', 'optical'].includes(next)) return;
-  if (['pcb', 'designer', 'cnc', 'optical'].includes(next)) cancelPendingAction();
+  if (previewOnly || !['preview', 'schematic', 'pcb', 'ide', 'designer', 'cnc', 'optical'].includes(next)) return;
+  if (['pcb', 'ide', 'designer', 'cnc', 'optical'].includes(next)) cancelPendingAction();
   activeTab = next;
   forEachView((view) => view.setPlacementPreview?.(null));
   $('inspectElectrons').setAttribute('aria-expanded', String(next === 'preview' &&
     !$('electronMicroscopePanel').hidden));
   document.querySelector('.stage').dataset.view = next;
   for (const [id, name] of [['previewTab', 'preview'], ['schematicTab', 'schematic'],
-    ['pcbTab', 'pcb'], ['cncDesignerTab', 'designer'], ['cncTab', 'cnc'], ['opticalTab', 'optical']]) {
+    ['pcbTab', 'pcb'], ['ideTab', 'ide'], ['cncDesignerTab', 'designer'], ['cncTab', 'cnc'], ['opticalTab', 'optical']]) {
     const active = next === name;
     $(id).classList.toggle('is-active', active);
     $(id).setAttribute('aria-selected', String(active));
@@ -523,6 +529,7 @@ function switchView(next) {
   cnc?.setVisible(next === 'cnc');
   cncDesigner?.setVisible(next === 'designer');
   optical?.setVisible(next === 'optical');
+  ide?.setVisible(next === 'ide');
   document.querySelector('.toolbar-hint').textContent = next === 'pcb'
     ? 'Drag footprints · draw or resize the board' : next === 'optical' ? 'Camera and aligned G54 workspace' : next === 'cnc'
       ? 'Drag to orbit · scroll to zoom' : next === 'designer' ? 'Stock origin at lower left' : 'Drag to move · click pins to wire';
@@ -542,7 +549,7 @@ function switchView(next) {
   updateButtons();
   status(next === 'preview' ? '3D physics preview' : next === 'schematic'
     ? 'Schematic editor' : next === 'cnc' ? 'CNC simulation' : next === 'designer' ? 'CNC Designer'
-      : next === 'optical' ? 'Optical mill inspection' : 'PCB placement');
+      : next === 'optical' ? 'Optical mill inspection' : next === 'ide' ? 'Citadela IDE' : 'PCB placement');
 }
 
 function rendererStatus() {
@@ -1495,7 +1502,7 @@ function pcbInspector(holder) {
 }
 
 function inspector() {
-  liveControls.show(activeTab === 'preview' && !remotePreview ? selectedPart() : null);
+  liveControls.show((activeTab === 'preview' || ideSimulationVisible()) && !remotePreview ? selectedPart() : null);
   const holder = $('inspector');
   const openSections = new Set([...holder.querySelectorAll('.inspector-disclosure[open] > summary')]
     .map((summary) => summary.textContent));
@@ -1792,8 +1799,14 @@ function updateWireResistance() {
     copperResistanceOhms(wireSceneLength(wire), visualSettings.wireAreaMm2)]));
 }
 
+function controllerOutputs(dt, readouts) {
+  const outputs = unoFleet.advance(dt, readouts);
+  for (const [id, { runtime }] of espRuntimes) outputs[id] = runtime.advance(dt, readouts?.[id]);
+  return outputs;
+}
+
 function solveStep(dt) {
-  const outputs = unoFleet.advance(dt, analysis?.componentReadouts);
+  const outputs = controllerOutputs(dt, analysis?.componentReadouts);
   analysis = analyzeCircuit(simulationDocument(), dt, engineState, outputs, { wireResistance, integrate: true });
   engineState = analysis.state;
   scene?.advanceElectronFlow?.(dt, analysis);
@@ -1807,6 +1820,7 @@ function presentAnalysis() {
   readouts();
   updateTemperatureReadouts();
   unoEditor.update();
+  ide?.sync();
 }
 
 function analyzeSnapshot(reset = false) {
@@ -1821,7 +1835,7 @@ function analyzeSnapshot(reset = false) {
       delete engineState.integration;
     }
     lastCircuitChangeTime = modelClock.simulatedSeconds;
-    const outputs = unoFleet.advance(0, reset ? null : analysis?.componentReadouts);
+    const outputs = controllerOutputs(0, reset ? null : analysis?.componentReadouts);
     analysis = analyzeCircuit(simulationDocument(), 0, engineState, outputs, { wireResistance, sampleOnly: true });
     engineState = analysis.state;
     presentAnalysis();
@@ -1835,6 +1849,18 @@ function analyzeSnapshot(reset = false) {
 
 function refresh({ resetState = true } = {}) {
   unoFleet.sync(doc.components);
+  const activeEsp = new Set();
+  for (const part of doc.components) {
+    if (!part.espSketch) continue;
+    activeEsp.add(part.id);
+    if (espRuntimes.get(part.id)?.source !== part.espSketch) {
+      try {
+        const program = parseEspSketch(part.espSketch, getComponentDefinition(part.type));
+        espRuntimes.set(part.id, { source: part.espSketch, runtime: createEspSketchRuntime(program) });
+      } catch { espRuntimes.delete(part.id); }
+    }
+  }
+  for (const id of espRuntimes.keys()) if (!activeEsp.has(id)) espRuntimes.delete(id);
   doc.pcb = normalizePcbRouting(doc, doc.pcb);
   forEachView((view) => view.setDocument(doc));
   if (pcbSelectedId && !doc.pcb.placements.some((part) => part.componentId === pcbSelectedId)) pcbSelectedId = null;
@@ -1865,6 +1891,7 @@ function refresh({ resetState = true } = {}) {
   rendererStatus();
   inspector();
   updateButtons();
+  if (ideSimulationVisible()) ide?.refreshBench();
   publishPreview();
 }
 
@@ -1978,7 +2005,7 @@ function placementComponent(type, { x, y }, id) {
     ? createComponentFromTemplate(template, x, y, id ?? freshId(baseType))
     : createComponent(baseType, x, y, id ?? freshId(baseType));
   if (preset) preset.apply(part, preset.part);
-  if (baseType === 'arduino_uno' && !template) part.params.usbPower = true;
+  if (['arduino_uno', 'arduino_nano'].includes(baseType) && !template) part.params.usbPower = true;
   return part;
 }
 
@@ -2167,8 +2194,9 @@ function validate(input) {
         params[key] = value;
       }
     }
-    const firmware = raw.type === 'arduino_uno' && raw.firmware ? normalizeUnoFirmware(raw.firmware) : null;
-    if (raw.type === 'arduino_uno' && raw.firmware && !firmware) {
+    const avr = ['arduino_uno', 'arduino_nano'].includes(raw.type);
+    const firmware = avr && raw.firmware ? normalizeUnoFirmware(raw.firmware) : null;
+    if (avr && raw.firmware && !firmware) {
       throw new Error('The saved circuit contains invalid Uno firmware.');
     }
     return { id: raw.id, type: raw.type, x: raw.x, y: raw.y,
@@ -2182,6 +2210,8 @@ function validate(input) {
       ...(hasElectricalCatalog(raw.type) && typeof raw.catalogPartId === 'string'
         ? { catalogPartId: raw.catalogPartId.slice(0, 160) } : {}),
       ...(firmware ? { firmware } : {}),
+      ...(def.electricalModel === 'esp_board' && typeof raw.espSketch === 'string' && raw.espSketch.length <= 24000
+        ? { espSketch: raw.espSketch } : {}),
       params };
   });
   const byId = new Map(components.map((part) => [part.id, part]));
@@ -2357,7 +2387,7 @@ function frame(now) {
     }
     $('simulationTime').textContent = formatModelTime(modelClock.simulatedSeconds);
   }
-  if (activeTab === 'preview' || previewOnly) scene.render(modelClock.simulatedSeconds);
+  if (activeTab === 'preview' || previewOnly || ideSimulationVisible()) scene.render(modelClock.simulatedSeconds);
   else if (activeTab === 'schematic') schematic?.render(scene.getSignalWires());
   else if (activeTab === 'pcb' && pcbViewMode === '3d') pcb3DView?.render();
   updateElectronFlowReadout();
@@ -2408,7 +2438,7 @@ function bindEditor(view, container) {
     if (!part) return;
     event.preventDefault();
     select({ kind: 'component', componentId: part.id });
-    switchView('preview');
+    if (!ideSimulationVisible()) switchView('preview');
     scene?.focusComponent?.(part.id);
     status(`Inspecting ${part.name || getComponentDefinition(part.type).label} inside`);
   });
@@ -2497,6 +2527,57 @@ function start() {
       });
       bindEditor(scene, viewport);
       bindEditor(schematic, $('schematicViewport'));
+      installUpdatePanel();
+      ide = createCitadelaIde({
+        activateSimulation(next) {
+          const stage = document.querySelector('.stage');
+          stage.dataset.ideView = next;
+          stage.style.setProperty('--ide-header-height', `${$('ideViewport').querySelector('header').offsetHeight}px`);
+          if (next === 'simulation') requestAnimationFrame(() => { scene.resize(); inspector(); });
+        },
+        getDocument: () => doc,
+        placeBoard: preparePart,
+        installSketch(id, source, compiled) {
+          const part = doc.components.find((component) => component.id === id);
+          if (!part) throw new Error('The board was removed while preparing the sketch.');
+          if (['arduino_uno', 'arduino_nano'].includes(part.type)) {
+            const firmware = normalizeUnoFirmware({ hex: compiled?.hex, source });
+            if (!firmware) throw new Error('The selected board did not compile to ATmega328P firmware.');
+            commit(() => { part.firmware = firmware; });
+            unoFleet.get(id)?.boot();
+          } else {
+            parseEspSketch(source, getComponentDefinition(part.type));
+            commit(() => { part.espSketch = source; });
+            espRuntimes.get(id)?.runtime.boot();
+          }
+          if (!running) $('toggleSimulation').click();
+        },
+        stopSketch(id) {
+          const part = doc.components.find((component) => component.id === id);
+          if (part) commit(() => { delete part.firmware; delete part.espSketch; });
+        },
+        getRuntime: (id) => unoFleet.get(id) ?? espRuntimes.get(id)?.runtime,
+        getVoltage: (id, pin) => analysis?.componentReadouts?.[id]?.pinVoltages?.[pin],
+        setPin(id, pin, mode) {
+          const part = doc.components.find((component) => component.id === id);
+          if (part && /^io\d+$/.test(pin) && Object.hasOwn(part.params, pin)) commit(() => { part.params[pin] = mode; });
+        },
+        snapshot(id) {
+          const components = doc.components.slice(0, 48).map(({ id, type, name, x, y }) => ({
+            id, type, name, x, y, pins: getComponentDefinition(type).pins.map((pin) => [pin.id, pin.label]),
+          }));
+          const context = JSON.stringify({ boardId: id || null, components,
+            wires: doc.wires.slice(0, 120).map(({ from, to }) => [from, to]) });
+          scene.render(modelClock.simulatedSeconds);
+          const shot = document.createElement('canvas');
+          shot.width = 640;
+          shot.height = Math.max(1, Math.min(640, Math.round(640 * scene.canvas.height / Math.max(1, scene.canvas.width))));
+          shot.getContext('2d').drawImage(scene.canvas, 0, 0, shot.width, shot.height);
+          return { context: context.length <= 18000 ? context : JSON.stringify({ boardId: id, components: components.slice(0, 12), wires: doc.wires.slice(0, 50) }),
+            image: shot.toDataURL('image/jpeg', .55).split(',')[1] };
+        },
+        pause: () => $('toggleSimulation').click(),
+      });
     }
     installAppearance(() => {
       scene.refreshColors();
@@ -2795,6 +2876,7 @@ $('closeElectronMicroscope').addEventListener('click', closeElectronMicroscope);
 $('previewTab').addEventListener('click', () => switchView('preview'));
 $('schematicTab').addEventListener('click', () => switchView('schematic'));
 $('pcbTab').addEventListener('click', () => switchView('pcb'));
+$('ideTab').addEventListener('click', () => switchView('ide'));
 $('cncDesignerTab').addEventListener('click', () => switchView('designer'));
 $('cncTab').addEventListener('click', () => switchView('cnc'));
 $('opticalTab').addEventListener('click', () => switchView('optical'));

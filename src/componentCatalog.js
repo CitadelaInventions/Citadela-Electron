@@ -1,6 +1,7 @@
 import { UNO_PINS } from './arduinoUno.js';
 import { hardwareDefinitions } from './hardwareDefinitions.js';
 import { interactiveParts } from './interactiveParts.js';
+import { espDefinitions } from './microcontrollerBoards.js';
 
 // Pin coordinates are local scene units. Rotation is applied by the editor.
 const pair = (left = 'a', right = 'b') => [
@@ -64,13 +65,15 @@ const definitions = [
   { type: 'dc_motor', label: 'DC motor', category: 'Loads', symbol: 'M', pins: pair(), defaults: { windingResistance: 8, windingInductance: 0.02, backEmfConstant: 0.03, torqueConstant: 0.03, inertia: 0.005, viscousFriction: 0.002, loadTorque: 0.01 } },
   { type: 'arduino_uno', label: 'Arduino Uno R3', category: 'Microcontrollers', symbol: 'UNO', pins: UNO_PINS,
     defaults: { usbPower: false, d2High: false, d3High: false, d3Pwm: false, pwmFrequency: 1, pwmDutyCycle: 0.5, idleCurrent: 0.02, outputResistance: 25, inputResistance: 1e9, minimumSupplyVoltage: 3 } },
-  { type: 'arduino_nano', label: 'Arduino Nano style board', category: 'Microcontrollers', symbol: 'NANO', pins: [
+  { type: 'arduino_nano', label: 'Arduino Nano (ATmega328P)', category: 'Microcontrollers', symbol: 'NANO', pins: [
     { id: 'vcc', label: '5V', x: -0.65, y: 0.6 },
     { id: 'gnd', label: 'GND', x: -0.65, y: -0.6 },
     { id: 'a0', label: 'A0', x: -0.65, y: 0 },
     { id: 'd2', label: 'D2', x: 0.65, y: 0.35 },
     { id: 'd3', label: 'D3', x: 0.65, y: -0.35 },
-  ], defaults: { d2High: false, d3High: false, d3Pwm: false, pwmFrequency: 1, pwmDutyCycle: 0.5, idleCurrent: 0.015, outputResistance: 25, inputResistance: 1e9, minimumSupplyVoltage: 3 } },
+    ...UNO_PINS.filter(({ id }) => !['nc', 'ioref', 'sda', 'scl', 'gnd3', 'vcc', 'gnd', 'a0', 'd2', 'd3'].includes(id))
+      .map((pin, index) => ({ ...pin, x: index < 11 ? -1.02 : 1.02, y: (5 - index % 11) * .22 })),
+  ], defaults: { usbPower: false, d2High: false, d3High: false, d3Pwm: false, pwmFrequency: 1, pwmDutyCycle: 0.5, idleCurrent: 0.015, outputResistance: 25, inputResistance: 1e9, minimumSupplyVoltage: 3 } },
   { type: 'servo', label: 'Servo motor', category: 'Loads', symbol: 'SRV', pins: [
     { id: 'vcc', label: '5V', x: -0.65, y: 0.5 },
     { id: 'gnd', label: 'GND', x: -0.65, y: -0.5 },
@@ -162,7 +165,7 @@ function thermalDefaults(definition) {
   return { thermalResistance: values[0], thermalCapacity: values[1] };
 }
 
-definitions.push(...hardwareDefinitions, ...interactiveParts);
+definitions.push(...hardwareDefinitions, ...interactiveParts, ...espDefinitions);
 
 export const CATALOG = Object.freeze(Object.fromEntries(definitions.map((definition) => [
   definition.type,

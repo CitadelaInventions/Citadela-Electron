@@ -108,7 +108,7 @@ export function installAppearance(update) {
     tab.addEventListener('click', () => chooseTab(tab));
   }
   if (!document.body.classList.contains('popout-preview')) {
-    for (const [kind, title] of [['Sender', 'Sender Options'], ['Macro', 'Macro Editing']]) {
+    for (const [kind, title] of [['Updates', 'Updates'], ['Sender', 'Sender Options'], ['Macro', 'Macro Editing']]) {
       const tab = document.createElement('button');
       tab.type = 'button';
       tab.id = `workspace${kind}Tab`;

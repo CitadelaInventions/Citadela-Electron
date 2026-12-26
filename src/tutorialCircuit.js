@@ -326,6 +326,13 @@ function build(type, overrides) {
     const power = source(4);
     connect(power, 'p', target, 'a'); ground(target, 'b');
     controls = [drive(power, -6, 6)];
+  } else if (model === 'esp_board') {
+    const pin = definition.pins.find(({ id, inputOnly }) => id.startsWith('io') && !inputOnly).id;
+    const resistor = load('led-resistor', 3, 0, 330);
+    const led = add('led', 'output-led', 'GPIO indicator', 4.5, 0, {});
+    connect(target, pin, resistor, 'a'); connect(resistor, 'b', led, 'a'); ground(led, 'b'); ground(target, 'gnd');
+    controls = [slider(target, pin, 'GPIO mode (0 input, 1 low, 2 high)', 0, 2, 1)];
+    guide = 'Switch the GPIO from input to low or high and watch the wired indicator. ESP GPIO uses 3.3 V.';
   } else if (model === 'servo' || model.startsWith('arduino_')) {
     connect(source(5, 'supply', -4.2, 1.4), 'p', target, 'vcc'); ground(target, 'gnd');
     if (model === 'servo') {

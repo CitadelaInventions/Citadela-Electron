@@ -1419,4 +1419,48 @@ body[data-startup="revealing"] .app-shell { animation: citadela-workspace-in 230
 .cnc-advanced { border: 1px solid var(--line); border-radius: 7px; padding: 8px; }
 .cnc-advanced > summary { cursor: pointer; font-size: .75rem; font-weight: 650; color: var(--brand-dark); }
 .cnc-advanced .cnc-setup { margin: 8px 0 0; }
+.updates-panel { padding: .6rem .65rem; }
+.updates-panel dl, .ide-actions, .ide-document-bar, .ide-header { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.updates-panel dl { gap: 1.8rem; }
+.updates-panel dt { font-size: .75rem; color: var(--muted); }
+.updates-panel dd { margin: .15rem 0 0; font-weight: 700; }
+.updates-panel progress { width: 100%; accent-color: var(--brand); }
+.updates-panel pre, .ide-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
+.updates-panel pre { border: 1px solid var(--line); padding: .75rem; border-radius: 8px; }
+.view-tabs-group { overflow-x: auto; scrollbar-width: thin; }
+.view-tabs-group .view-tab { flex-shrink: 0; }
+.ide-workspace { position: absolute; inset: 0; z-index: 4; flex-direction: column; min-height: 0; background: #edf5f5; }
+.ide-workspace:not([hidden]) { display: flex; }
+.ide-header { padding: 8px 10px; background: #fff; border-bottom: 1px solid var(--line); z-index: 1; pointer-events: auto; }
+.ide-header label, .ide-bench label { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .75rem; }
+.ide-header select { max-width: 13.5rem; }
+.ide-workspace :is(input, select, textarea) { border: 1px solid var(--line-strong); border-radius: 5px; background: #fff; color: var(--text); padding: 4px 6px; min-width: 0; }
+.ide-workspace [hidden], .updates-panel [hidden] { display: none !important; }
+.ide-sketch-panel { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(210px, 30%, 320px); gap: 8px; padding: 8px; }
+.ide-editor-card, .ide-sidebar details, .ide-bench { background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.ide-editor-card { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.ide-document-bar, .ide-editor-card details { padding: 8px; }
+.ide-document-bar strong { margin-right: auto; }
+.ide-source { flex: 1; min-height: 4rem; overflow: auto; background-color: #15242b; color: #e6f4f4; }
+.ide-source .cm-editor { height: 100%; }
+.ide-editor-card pre { margin: .3rem 0; min-height: 2rem; background: #14232b; color: #d3ebe9; border-radius: 4px; padding: .45rem; }
+.ide-sidebar { min-width: 0; overflow: auto; }
+.ide-sidebar details { padding: 8px; margin-bottom: 8px; }
+.ide-sidebar summary, .ide-editor-card summary { font-weight: 700; cursor: pointer; margin-bottom: .45rem; }
+.ide-sidebar form input { flex: 1; width: 5rem; }
+.ide-sidebar textarea { display: block; width: 100%; margin: .3rem 0; }
+.ide-results { display: grid; gap: 4px; max-height: 11rem; overflow: auto; margin: .4rem 0; }
+.ide-results article { display: grid; gap: 3px; border-bottom: 1px solid var(--line); padding: 4px 0; font-size: .76rem; }
+.ide-results article p { margin: 0; color: var(--muted); }
+.ide-status { margin: 0; padding: 5px 9px; font-size: .75rem; background: #fff; color: var(--text); pointer-events: auto; border-top: 1px solid var(--line); }
+.stage[data-view="ide"] :is(.preview-only, .schematic-only, .viewport-vignette, #hintText, .workspace-scale) { display: none !important; }
+.stage[data-view="ide"][data-ide-view="sketch"] #viewport { visibility: hidden; }
+.stage[data-view="ide"][data-ide-view="simulation"] .ide-workspace { pointer-events: none; background: transparent; }
+.stage[data-view="ide"][data-ide-view="simulation"] #viewport { top: var(--ide-header-height, 64px); bottom: 26px; }
+#ideSimulationPanel { flex: 1; min-height: 0; pointer-events: none; }
+.ide-bench { pointer-events: auto; margin: 8px; padding: 8px; width: fit-content; max-width: calc(100% - 16px); box-shadow: 0 6px 21px #26595b22; }
+.ide-bench > label { margin-top: .35rem; }
+.ide-bench p { margin: .45rem 0 0; font-size: .75rem; color: var(--muted); }
+.workspace:has(.stage[data-view="ide"][data-ide-view="sketch"]) { grid-template-columns: minmax(0, 1fr); }
+.workspace:has(.stage[data-view="ide"][data-ide-view="sketch"]) :is(.palette-panel, .detail-panel, .editor-toolbar) { display: none; }
 input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }

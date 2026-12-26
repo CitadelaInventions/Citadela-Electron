@@ -22,6 +22,12 @@ function paramsOf(component) {
 const electricalModelOf = (component) =>
   CATALOG[component.type]?.electricalModel ?? component.type;
 
+function espPinModes(component, params, firmware) {
+  const outputs = firmware?.[component.id];
+  return CATALOG[component.type].pins.filter(({ id }) => id.startsWith('io'))
+    .map(({ id, inputOnly }) => [id, inputOnly ? 0 : outputs ? outputs[id] ?? 0 : Number(params[id])]);
+}
+
 class UnionFind {
   constructor(keys) {
     this.parent = new Map(keys.map((key) => [key, key]));
@@ -59,6 +65,7 @@ function topology(document, wireResistance) {
     if (component.type === 'arduino_uno') {
       for (const [pin, alias] of UNO_ALIASES) union.union(pinKey(component.id, pin), pinKey(component.id, alias));
     }
+    if (component.type === 'arduino_nano') union.union(pinKey(component.id, 'gnd2'), pinKey(component.id, 'gnd'));
   }
   const wires = [];
   const resistiveWires = [];
@@ -82,7 +89,7 @@ function topology(document, wireResistance) {
 
   const groundPins = components.filter((component) => component.type === 'ground').map((component) => pinKey(component.id, 'g'));
   for (let index = 1; index < groundPins.length; index += 1) union.union(groundPins[0], groundPins[index]);
-  const usbBoard = components.find((component) => component.type === 'arduino_uno' && component.params?.usbPower);
+  const usbBoard = components.find((component) => ['arduino_uno', 'arduino_nano', 'esp_board'].includes(electricalModelOf(component)) && component.params?.usbPower);
   if (!groundPins.length && !usbBoard && pins.length) warnings.push('No ground reference: one node is set to 0 V for solving.');
   if (groundPins.length && !wires.some((wire) => groundPins.some((pin) =>
     pin === pinKey(wire.from.componentId, wire.from.pin) || pin === pinKey(wire.to.componentId, wire.to.pin)))) {
@@ -639,6 +646,17 @@ function stampComponents(system, topo, guess, state, dt, rate, bootstrap = false
         conductance(contactA, contactB, 1 / (closed ? finite(p.contactResistance, 0.05, 0.0001, 1e6) : OPEN_RESISTANCE));
         break;
       }
+      case 'esp_board': {
+        const supply = node(component, 'vcc'), ground = node(component, 'gnd');
+        conductance(supply, ground, p.usbPower ? 2 : .008);
+        if (p.usbPower) current(supply, ground, -6.6);
+        if (p.usbPower || voltage(component, 'vcc', 'gnd') >= 2.5) {
+          for (const [pin, mode] of espPinModes(component, p, state.unoOutputs)) {
+            if (mode) conductance(node(component, pin), mode === 1 ? ground : supply, mode === 3 ? 1 / 45000 : 1 / 35);
+          }
+        }
+        break;
+      }
       case 'arduino_uno':
       case 'arduino_nano': {
         const vcc = node(component, 'vcc');
@@ -648,7 +666,7 @@ function stampComponents(system, topo, guess, state, dt, rate, bootstrap = false
         const powered = supply >= finite(p.minimumSupplyVoltage, 3, 0, 30);
         const idle = finite(p.idleCurrent, 0.02, 0, 10);
         conductance(vcc, gnd, idle / 5);
-        if (modelType === 'arduino_uno') {
+        if (modelType === 'arduino_uno' || modelType === 'arduino_nano') {
           const vin = node(component, 'vin');
           const inputSupply = (guess[vin] || 0) - (guess[gnd] || 0);
           if (p.usbPower || inputSupply >= 6.5) {
@@ -1239,6 +1257,21 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
         record(component, contactVoltage, contactCurrent, coilVoltage * coilCurrent + contactVoltage * contactCurrent, { closed, coilCurrent });
         break;
       }
+      case 'esp_board': {
+        const voltage = v(component, 'vcc') - v(component, 'gnd');
+        const powered = voltage >= 2.5;
+        const pinVoltages = {};
+        for (const [pin, mode] of espPinModes(component, p, oldState.unoOutputs)) {
+          pinVoltages[pin] = v(component, pin) - v(component, 'gnd');
+          if (powered && mode) {
+            const rail = mode === 1 ? 'gnd' : 'vcc';
+            pair(component, pin, rail, (v(component, pin) - v(component, rail)) / (mode === 3 ? 45000 : 35));
+          }
+        }
+        pair(component, 'vcc', 'gnd', p.usbPower ? (voltage - 3.3) * 2 : voltage * .008);
+        record(component, voltage, voltage * .008, voltage ** 2 * .008, { powered, supply: voltage, pinVoltages });
+        break;
+      }
       case 'arduino_uno':
       case 'arduino_nano': {
         const supply = v(component, 'vcc') - v(component, 'gnd');
@@ -1246,7 +1279,7 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
         const idle = finite(p.idleCurrent, 0.02, 0, 10);
         const supplyCurrent = supply * idle / 5;
         pair(component, 'vcc', 'gnd', supplyCurrent);
-        if (modelType === 'arduino_uno') {
+        if (modelType === 'arduino_uno' || modelType === 'arduino_nano') {
           const inputSupply = v(component, 'vin') - v(component, 'gnd');
           if (p.usbPower || inputSupply >= 6.5) pair(component, 'vcc', 'gnd', (supply - 5) * 2);
           if (!p.usbPower && inputSupply >= 6.5) pair(component, 'vin', 'gnd', idle);
@@ -1415,7 +1448,7 @@ export function analyzeCircuit(document, dt = 1 / 60, previousState = null, unoO
     'photodiode', 'rgb_led', 'npn', 'pnp', 'nmos', 'pmos', 'thermocouple',
     'solar_cell', 'varistor', 'phototransistor', 'bridge_rectifier',
     'and', 'or', 'not', 'nand', 'nor', 'xor', 'xnor', 'comparator', 'opamp', 'relay',
-    'arduino_uno', 'arduino_nano', 'servo', 'touch_sensor', 'segment_display', 'interactive_part', 'rf_receiver',
+    'arduino_uno', 'arduino_nano', 'esp_board', 'servo', 'touch_sensor', 'segment_display', 'interactive_part', 'rf_receiver',
   ].includes(electricalModelOf(component)));
   let converged = !nonlinear;
   let solved = null;

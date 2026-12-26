@@ -158,9 +158,15 @@ def publish_release(gh, repository, tag, commit, version, assets, release):
                                  missing=("http 404", "http 422"))
         if tag_commit and tag_commit.get("sha") != commit:
             raise RuntimeError(f"{tag} already points to another commit on GitHub.")
-        command([str(gh), "release", "create", tag, "--repo", repository, "--draft",
-                 "--target", commit, "--title", f"Citadela Electron {version}",
-                 "--notes", "Windows 11 x64 portable app and installer."])
+        package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        changes = package.get("citadelaReleaseNotes", [])
+        with tempfile.TemporaryDirectory(prefix="citadela-release-notes-") as staging:
+            notes = Path(staging) / "notes.md"
+            body = "\n".join(f"- {line}" for line in changes) if changes else "Windows 11 x64 portable app and installer."
+            notes.write_text(body + "\n", encoding="utf-8")
+            command([str(gh), "release", "create", tag, "--repo", repository, "--draft",
+                     "--target", commit, "--title", f"Citadela Electron {version}",
+                     "--notes-file", str(notes)])
         release = release_view(gh, repository, tag)
     remaining = pending_assets(release, assets)
     if remaining:

@@ -69,6 +69,7 @@
               <button id="previewTab" class="view-tab is-active" type="button" role="tab" aria-label="3D Physics Preview" aria-selected="true" aria-controls="viewport"><span class="view-tab-icon" aria-hidden="true">◈</span> 3D view</button>
               <button id="schematicTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="schematicViewport"><span class="view-tab-icon" aria-hidden="true">⌁</span> Schematic</button>
               <button id="pcbTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="pcbViewport"><span class="view-tab-icon" aria-hidden="true">▣</span> PCB</button>
+              <button id="ideTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="ideViewport">Citadela IDE</button>
               <button id="cncDesignerTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncDesignerViewport">CNC Designer</button>
               <button id="cncTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncViewport"><span class="view-tab-icon" aria-hidden="true">⌖</span> CNC</button>
               <button id="opticalTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="opticalViewport" aria-label="Optical Mill Inspection">Optical inspection</button>
@@ -133,6 +134,71 @@
             <div id="schematicViewport" class="schematic-viewport" role="region" aria-label="Interactive 2D circuit schematic"></div>
             <div id="pcbViewport" class="pcb-viewport" role="region" aria-label="Interactive PCB component placement"></div>
             <div id="pcb3dViewport" class="pcb-3d-viewport" role="region" aria-label="Interactive 3D PCB layout"></div>
+            <section id="ideViewport" class="ide-workspace" role="tabpanel" aria-labelledby="ideTab" hidden>
+              <header class="ide-header">
+                <div role="tablist" aria-label="Citadela IDE views" class="cnc-panel-tabs">
+                  <button type="button" role="tab" id="ideSketchTab" aria-selected="true" aria-controls="ideSketchPanel">Sketch</button>
+                  <button type="button" role="tab" id="ideSimulationTab" aria-selected="false" aria-controls="ideSimulationPanel">Simulation</button>
+                </div>
+                <label>Board<select id="ideBoard" aria-label="Board"></select></label>
+                <label>Port<select id="idePort" aria-label="Port"><option value="">Select a board port</option></select></label>
+                <button class="pcb-tool" id="ideRefreshPorts" type="button">Refresh ports</button>
+                <button class="pcb-tool" id="ideCompile" type="button">Verify</button>
+                <button class="pcb-tool pcb-route-tool" id="ideUpload" type="button">Upload to board</button>
+              </header>
+              <div id="ideSketchPanel" class="ide-sketch-panel" role="tabpanel" aria-labelledby="ideSketchTab">
+                <article class="ide-editor-card">
+                  <div class="ide-document-bar"><strong id="ideFileName">Sketch.ino</strong>
+                    <button class="pcb-tool" type="button" id="ideOpen">Open sketch</button>
+                    <button class="pcb-tool" type="button" id="ideSave">Save sketch</button>
+                    <input type="file" id="ideOpenFile" accept=".ino,.cpp" hidden>
+                  </div>
+                  <div id="ideSource" class="ide-source"></div>
+                  <details open><summary>Output and serial monitor</summary>
+                    <div class="ide-actions"><label>Baud <input id="ideBaud" type="number" min="300" max="2000000" value="115200"></label>
+                      <button class="pcb-tool" type="button" id="ideMonitor">Open serial monitor</button>
+                      <button class="pcb-tool" type="button" id="ideClearOutput">Clear</button></div>
+                    <pre id="ideOutput" aria-label="IDE output"></pre>
+                    <form id="ideSendSerial" class="ide-actions" hidden><input aria-label="Serial text" maxlength="256"><button class="pcb-tool">Send</button></form>
+                  </details>
+                </article>
+                <aside class="ide-sidebar">
+                  <details open><summary>Board Manager</summary>
+                    <div class="ide-actions"><button class="pcb-tool" type="button" id="ideInstallCore">Install selected board package</button></div>
+                    <form id="ideFindBoards" class="ide-actions"><input aria-label="Search installed boards" placeholder="Search installed boards"><button class="pcb-tool">Search</button></form>
+                    <div id="ideBoardResults" class="ide-results"></div>
+                  </details>
+                  <details open><summary>Library Manager</summary>
+                    <form id="ideLibrarySearch" class="ide-actions"><input aria-label="Search Arduino libraries" placeholder="Name or keyword"><button class="pcb-tool">Search</button></form>
+                    <button class="pcb-tool" type="button" id="ideRefreshLibraryIndex">Refresh library index</button>
+                    <div id="ideLibraries" class="ide-results" aria-label="Arduino libraries"></div>
+                  </details>
+                  <details><summary>Ask AI · Qwen 9B</summary>
+                    <form id="ideAskAi"><label for="ideAiPrompt">What should the sketch do?</label>
+                      <textarea id="ideAiPrompt" rows="3" maxlength="2000"></textarea>
+                      <button class="pcb-tool" type="submit">Draft sketch</button></form>
+                    <div id="ideAiDraft" hidden><p id="ideAiSummary"></p><pre id="ideAiSource"></pre>
+                      <div class="ide-actions"><button class="pcb-tool" type="button" id="ideAcceptAi">Apply to editor</button>
+                        <button class="pcb-tool" type="button" id="ideDismissAi">Discard</button></div></div>
+                  </details>
+                </aside>
+              </div>
+              <section id="ideSimulationPanel" role="tabpanel" aria-labelledby="ideSimulationTab" hidden>
+                <div class="ide-bench">
+                  <div class="ide-actions"><button class="pcb-tool" type="button" id="idePlaceBoard">Add board to circuit</button>
+                    <button class="pcb-tool pcb-route-tool" type="button" id="ideRunSketch">Run sketch</button>
+                    <button class="pcb-tool" type="button" id="ideStopSketch">Stop sketch</button>
+                    <button class="pcb-tool" type="button" id="ideRunPause">Pause / resume</button>
+                  </div>
+                  <label>Board in circuit<select id="ideBenchBoard"></select></label>
+                  <div id="ideGpioControls" class="ide-actions" hidden>
+                    <label>GPIO<select id="ideGpioPin" aria-label="GPIO"></select></label><label>Mode<select id="ideGpioMode" aria-label="Mode"><option value="0">Input</option><option value="1">Drive low</option><option value="2">Drive high</option></select></label>
+                    <output id="idePinVoltage"></output></div>
+                  <p id="ideBenchHint"></p><pre id="ideSimSerial" aria-label="Simulated serial output" hidden></pre>
+                </div>
+              </section>
+              <p id="ideStatus" class="ide-status" role="status">Ready</p>
+            </section>
             <div id="cncDesignerViewport" class="cnc-design-viewport" role="region" aria-label="CNC design board">
               <svg id="cncDesignPlan" xmlns="http://www.w3.org/2000/svg" aria-label="2D CNC design"></svg>
               <div id="cncDesignPerspective" hidden></div>
@@ -797,6 +863,14 @@
         <header><h2 id="workspaceOptionsTitle">Options</h2><form method="dialog"><button class="pcb-tool" aria-label="Close options">Close</button></form></header>
         <div class="cnc-panel-tabs" role="tablist" aria-label="Workspace settings"></div>
         <div id="workspaceColorPanels"></div>
+        <section id="workspaceUpdatesPanel" class="updates-panel" role="tabpanel" aria-labelledby="workspaceUpdatesTab" hidden>
+          <dl><div><dt>Installed</dt><dd data-update-version>—</dd></div><div><dt>Latest stable</dt><dd data-update-latest>—</dd></div></dl>
+          <div class="ide-actions"><button class="pcb-tool" type="button" data-update-check>Check for Updates</button>
+            <button class="pcb-tool pcb-route-tool" type="button" data-update-install hidden>Download and restart</button></div>
+          <p role="status" data-update-status></p>
+          <progress aria-label="Update download and installation progress" max="100" hidden></progress>
+          <h3>Release notes</h3><pre data-update-notes>No release notes loaded.</pre>
+        </section>
         <section id="workspaceSenderPanel" role="tabpanel" aria-labelledby="workspaceSenderTab" hidden>
           <form id="cncSenderForm" class="cnc-setup">
             <label class="cnc-check"><input name="single" type="checkbox" /> Single step mode</label>

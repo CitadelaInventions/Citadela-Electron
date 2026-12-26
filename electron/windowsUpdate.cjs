@@ -39,6 +39,14 @@ function selectUpdate(release, currentVersion, damaged, portable) {
   return { ...verifiedAsset(release, repository, name), version, repair: order === 0 };
 }
 
+async function checkWindowsRelease({ version, target, signal, request }) {
+  const release = await latestRelease(repository, signal, request);
+  const latest = versionNumber(release.tag_name);
+  return { latest, notes: String(release.body ?? '').slice(0, 14000),
+    available: compareVersions(latest, version) > 0,
+    update: target ? selectUpdate(release, version, false, target.portable) : null };
+}
+
 async function clearHealthyBackup(root, target) {
   if (!target?.portable) return;
   const record = path.join(root, 'portable-backup.txt');
@@ -50,11 +58,11 @@ async function clearHealthyBackup(root, target) {
   }
 }
 
-async function handoff(root, target, payload, sha256, token, signal) {
+async function handoff(root, target, payload, sha256, token, signal, visual = false) {
   const ready = path.join(path.dirname(payload), 'ready');
   const statePath = path.join(path.dirname(payload), 'update.json');
   await fs.writeFile(statePath, JSON.stringify({
-    ...target, payload, sha256, token, ready,
+    ...target, payload, sha256, token, ready, visual,
     pid: process.pid, parentPid: process.ppid, processPath: process.execPath,
     backupRecord: path.join(root, 'portable-backup.txt'),
   }));
@@ -96,6 +104,12 @@ async function updateWindows({ root, version, target, damaged, signal, report })
     report('The last repair did not complete. Opening Citadela.');
     return false;
   }
+  return installWindowsRelease({ root, version, target, update, signal, report });
+}
+
+async function installWindowsRelease({ root, version, target, update, signal, report, visual = false }) {
+  await fs.mkdir(root, { recursive: true });
+  const last = path.join(root, 'last-attempt.json');
   const token = randomUUID();
   const work = path.join(root, token);
   const payload = path.join(work, 'CitadelaUpdate.exe');
@@ -103,15 +117,17 @@ async function updateWindows({ root, version, target, damaged, signal, report })
   let handedOff = false;
   try {
     const action = update.repair ? 'Downloading repair' : `Downloading Citadela ${update.version}`;
-    report(action);
-    await downloadAsset(update, payload, signal, (percent) => report(`${action} · ${percent}%`));
-    await fs.writeFile(last, JSON.stringify({ version, target: target.target, sha256: update.sha256, at: Date.now() }));
-    report(update.repair ? 'Repair verified · restarting Citadela' : 'Update verified · restarting Citadela');
-    handedOff = await handoff(root, target, payload, update.sha256, token, signal);
+    report(action, 0, 'download');
+    await downloadAsset(update, payload, signal, (percent) => report(`${action} · ${percent}%`, percent, 'download'));
+    await fs.writeFile(last, JSON.stringify({ version, release: update.version,
+      target: target.target, sha256: update.sha256, at: Date.now() }));
+    report('Download verified · Windows is preparing the installation', null, 'install');
+    handedOff = await handoff(root, target, payload, update.sha256, token, signal, visual);
     return handedOff;
   } finally {
     if (!handedOff) await fs.rm(work, { recursive: true, force: true });
   }
 }
 
-module.exports = { handoff, powershell, powershellEnv, selectUpdate, updateTarget, updateWindows };
+module.exports = { checkWindowsRelease, handoff, installWindowsRelease, powershell, powershellEnv,
+  selectUpdate, updateTarget, updateWindows };

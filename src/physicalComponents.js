@@ -286,6 +286,16 @@ function hardwarePackage(group, part, definition) {
     }
     const ceramicFace = box(group, 1.02, .86, .12, 0, 0, .63, 0xf6f5e9, { emissive: 0x518dd4, emissiveIntensity: 0 });
     group.userData.powerIndicator = ceramicFace.material;
+  } else if (type === 'esp_board') {
+    const height = Math.max(...definition.pins.map(({ y }) => Math.abs(y))) * 2 + .44;
+    box(group, 2.43, height, .14, 0, 0, .34, 0x233d48, { roughness: .64 });
+    box(group, 1.57, height * .63, .12, 0, height * .13, .47, 0x194f48);
+    box(group, 1.27, height * .42, .14, 0, height * .08, .58, STEEL, { metalness: .72 });
+    box(group, .65, .34, .18, 0, -height / 2 + .16, .50, STEEL, { metalness: .74 });
+    text(group, part.type.replace(/^esp32_/, 'ESP32-').toUpperCase(), 0, height * .08, .665, 1.2, .22);
+    for (const pin of definition.pins) {
+      cylinder(group, .053, .16, Math.sign(pin.x) * 1.10, pin.y, .46, COPPER, 'z', { metalness: .8 });
+    }
   } else if (type === 'rf_receiver' || type === 'rf_transmitter') {
     box(group, 1.15, .76, .082, 0, 0, .39, 0x236756, { roughness: .61 });
     box(group, .31, .29, .075, -.26, 0, .464, CASE);

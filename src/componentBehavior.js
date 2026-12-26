@@ -80,6 +80,7 @@ const profiles = {
   peltier: ['heat', 'DC current transports heat between the ceramic faces. Reversing the direction of current swaps the hot and cold sides.'],
   segment_display: ['emission', 'Individual LED junctions light the segments and decimal point. The selected display model sets the polarity of the common terminal.'],
   i2c_screen: ['board', 'The supply powers the display module, and SDA and SCL carry its two-wire interface. The circuit shows the display’s supply state.'],
+  esp_board: ['board', 'Use the 3.3 V rail and common ground. The Citadela IDE simulation can drive or sample the exposed GPIO pins.'],
   touch_sensor: ['logic', 'A touch changes the sensed capacitance. The powered controller drives its digital output in response to the touch or latch control.'],
   aux_switched: ['contact', 'Inserting a plug opens the two normally closed contacts. The tip, ring and sleeve remain available to the inserted plug.'],
 };
