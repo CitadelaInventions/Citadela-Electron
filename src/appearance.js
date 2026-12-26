@@ -19,6 +19,14 @@ const groups = [
     ['symbol', 'Symbols', '#1d343b'], ['accent', 'Symbol accents', '#176e78'],
     ['label', 'Labels', '#25484f'], ['pin', 'Pins', '#24969b'], ['selection', 'Selection', '#176e78'],
   ]],
+  ['IDE Colors', 'ide', [
+    ['background', 'Workspace background', '#eaf5f3'], ['surface', 'Panels and toolbar', '#fbfefd'],
+    ['editor', 'Editor background', '#f6fbfa'], ['text', 'Editor text', '#1d3c43'],
+    ['accent', 'Accent and selection', '#16838a'], ['keyword', 'Keywords and directives', '#67509e'],
+    ['string', 'Strings and characters', '#3a704a'], ['number', 'Numbers and constants', '#925829'],
+    ['function', 'Functions and types', '#146774'], ['comment', 'Comments', '#607a79'],
+    ['console', 'Console background', '#eff7f5'], ['console-text', 'Console text', '#235356'],
+  ]],
 ];
 const readouts = new Map(groups.flatMap(([, group, entries]) =>
   entries.map(([key, , fallback]) => [`${group}-${key}`, fallback])));

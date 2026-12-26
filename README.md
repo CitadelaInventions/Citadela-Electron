@@ -62,7 +62,11 @@ The release workflow installs dependencies if needed and writes an installer and
 
 Open **Citadela IDE** next to PCB. Select the exact board and its USB port, install a board package if needed, then use **Verify** and **Upload to board**. The Library Manager searches Arduino’s index and can add the installed library’s include to the sketch. **Ask AI** uses local Qwen 9B and shows a draft for review.
 
-The **Simulation** tab shares your circuit and 3D workspace. It executes AVR firmware for Uno R3 and the ATmega328P Nano. ESP boards support interactive 3.3 V GPIO and simple sketches using `pinMode`, `digitalWrite`, `digitalRead`, `delay`, and literal serial output. Use a physical ESP board for full firmware and radio testing.
+The **Simulation** tab shares your circuit and 3D workspace. It executes AVR firmware for Uno R3 and the ATmega328P Nano. On supported ESP32 boards, **Compiled firmware** builds the sketch with the selected Arduino board package and runs it in Espressif’s emulator. The circuit can drive GPIO and ADC inputs, read firmware GPIO and PWM outputs, and connect an SHT31 temperature and humidity sensor over I²C. Changing I²C wiring takes effect on the next run. [Espressif emulator peripheral support](https://github.com/espressif/esp-emulator/blob/v1.6.0/docs/guides/FEATURES.md).
+
+Use **Virtual Wi-Fi** for association and DHCP. Match the sketch’s SSID and password to the virtual access point. **Virtual Bluetooth LE** can scan for advertising firmware, connect, and read a GATT attribute by handle. The radios operate inside the emulator. On ESP32-S2 and ESP8266, the IDE offers the quick GPIO sketch bench. [Espressif’s browser emulation guide](https://github.com/espressif/esp-emulator/blob/v1.6.0/docs/guides/BROWSER.md).
+
+Drag the divider above **Output and serial monitor** to resize it, or focus the divider and use the arrow keys. Use **Options → IDE Colors** to change the editor, console, and syntax colors.
 
 ## Apple Silicon build notes
 

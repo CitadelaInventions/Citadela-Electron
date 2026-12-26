@@ -81,6 +81,7 @@ const profiles = {
   segment_display: ['emission', 'Individual LED junctions light the segments and decimal point. The selected display model sets the polarity of the common terminal.'],
   i2c_screen: ['board', 'The supply powers the display module, and SDA and SCL carry its two-wire interface. The circuit shows the display’s supply state.'],
   esp_board: ['board', 'Use the 3.3 V rail and common ground. The Citadela IDE simulation can drive or sample the exposed GPIO pins.'],
+  sht31: ['board', 'An ESP firmware session can read temperature and relative humidity over I²C. Connect 3.3 V, ground, SDA and SCL.'],
   touch_sensor: ['logic', 'A touch changes the sensed capacitance. The powered controller drives its digital output in response to the touch or latch control.'],
   aux_switched: ['contact', 'Inserting a plug opens the two normally closed contacts. The tip, ring and sleeve remain available to the inserted plug.'],
 };
@@ -169,6 +170,8 @@ export function componentBehaviorReadings(part, readout,
   if (part.type === 'peltier') return [readout.coldSide, i(), measured('Heat pumped at zero ΔT', readout.heatPumpedAtZeroDelta, 'W')].filter(Boolean);
   if (part.type === 'segment_display') return [`${readout.segmentsLit ?? 0} segments lit`, i('Segment current')].filter(Boolean);
   if (part.type === 'i2c_screen') return [readout.powered ? 'Powered' : 'Unpowered', v('Supply'), i()].filter(Boolean);
+  if (part.type === 'sht31') return [readout.powered ? 'Powered' : 'Unpowered',
+    fixed('Temperature', readout.temperatureC, ' °C'), fixed('Humidity', readout.humidityPct, '%')].filter(Boolean);
   if (['touch_sensor', 'touch_toggle'].includes(part.type)) {
     return [readout.powered ? readout.outputHigh ? 'HIGH out' : 'LOW out' : 'Unpowered', measured('Output', pinVoltage?.('out'), 'V'), i()].filter(Boolean);
   }

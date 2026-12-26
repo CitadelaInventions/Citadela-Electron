@@ -19,6 +19,7 @@ import { createUnoEditor } from './unoEditor.js';
 import { createUnoFleet } from './unoRuntime.js';
 import { createCitadelaIde } from './citadelaIde.js';
 import { createEspSketchRuntime, parseEspSketch } from './espSketch.js';
+import { createEspFirmwareBench } from './espFirmwareBench.js';
 import { installUpdatePanel } from './updatePanel.js';
 import { analyzeCircuit, createDefaultCircuit } from './circuitModel.js';
 import { createSimulationControls } from './simulationControls.js';
@@ -86,7 +87,7 @@ const openElectricalPicker = createCatalogPicker($('electricalPartsPicker'), {
 });
 const unoFleet = createUnoFleet();
 const espRuntimes = new Map();
-let ide;
+let ide, espFirmwareBench;
 const unoEditor = createUnoEditor($('unoEditor'), {
   getRuntime: (id) => unoFleet.get(id),
   upload(id, program) {
@@ -1802,6 +1803,7 @@ function updateWireResistance() {
 function controllerOutputs(dt, readouts) {
   const outputs = unoFleet.advance(dt, readouts);
   for (const [id, { runtime }] of espRuntimes) outputs[id] = runtime.advance(dt, readouts?.[id]);
+  espFirmwareBench?.outputs(outputs);
   return outputs;
 }
 
@@ -1821,6 +1823,7 @@ function presentAnalysis() {
   updateTemperatureReadouts();
   unoEditor.update();
   ide?.sync();
+  espFirmwareBench?.sync();
 }
 
 function analyzeSnapshot(reset = false) {
@@ -1861,6 +1864,7 @@ function refresh({ resetState = true } = {}) {
     }
   }
   for (const id of espRuntimes.keys()) if (!activeEsp.has(id)) espRuntimes.delete(id);
+  espFirmwareBench?.documentChanged();
   doc.pcb = normalizePcbRouting(doc, doc.pcb);
   forEachView((view) => view.setDocument(doc));
   if (pcbSelectedId && !doc.pcb.placements.some((part) => part.componentId === pcbSelectedId)) pcbSelectedId = null;
@@ -2528,7 +2532,21 @@ function start() {
       bindEditor(scene, viewport);
       bindEditor(schematic, $('schematicViewport'));
       installUpdatePanel();
+      if (window.citadelaWindow?.customChrome) {
+        const controls = $('citadelaWindowControls');
+        controls.hidden = false;
+        document.body.classList.add('citadela-chrome');
+        controls.addEventListener('click', (event) => {
+          const button = event.target.closest('[data-window-action]');
+          if (button) window.citadelaWindow.control(button.dataset.windowAction);
+        });
+      }
+      espFirmwareBench = createEspFirmwareBench({
+        getDocument: () => doc, getReadouts: () => analysis?.componentReadouts,
+        report: (message) => { $('ideStatus').textContent = message; },
+      });
       ide = createCitadelaIde({
+        espFirmware: espFirmwareBench,
         activateSimulation(next) {
           const stage = document.querySelector('.stage');
           stage.dataset.ideView = next;
@@ -2553,10 +2571,11 @@ function start() {
           if (!running) $('toggleSimulation').click();
         },
         stopSketch(id) {
+          espFirmwareBench.stop(id);
           const part = doc.components.find((component) => component.id === id);
           if (part) commit(() => { delete part.firmware; delete part.espSketch; });
         },
-        getRuntime: (id) => unoFleet.get(id) ?? espRuntimes.get(id)?.runtime,
+        getRuntime: (id) => espFirmwareBench.getRuntime(id) ?? unoFleet.get(id) ?? espRuntimes.get(id)?.runtime,
         getVoltage: (id, pin) => analysis?.componentReadouts?.[id]?.pinVoltages?.[pin],
         setPin(id, pin, mode) {
           const part = doc.components.find((component) => component.id === id);
@@ -2577,6 +2596,7 @@ function start() {
             image: shot.toDataURL('image/jpeg', .55).split(',')[1] };
         },
         pause: () => $('toggleSimulation').click(),
+        ensureRunning: () => { if (!running) $('toggleSimulation').click(); },
       });
     }
     installAppearance(() => {
@@ -3296,6 +3316,7 @@ $('loadFile').addEventListener('change', async (event) => {
 $('toggleSimulation').addEventListener('click', () => {
   if (remotePreview) return;
   running = !running;
+  espFirmwareBench?.pause(!running);
   $('toggleSimulation').classList.toggle('is-paused', !running);
   $('toggleSimulation').setAttribute('aria-label', running ? 'Pause simulation' : 'Resume simulation');
   document.querySelector('.run-label').textContent = running ? 'Pause' : 'Resume';

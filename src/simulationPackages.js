@@ -24,6 +24,7 @@ export function nominalPackageMm(part, definition) {
   }
   const type = definition.visualModel ?? part.type;
   if (type === 'esp_board') return [25.4, definition.pins.length >= 26 ? 54 : 45, 8];
+  if (type === 'sht31') return [14, 14, 3];
   if (type === 'i2c_screen') {
     const diagonal = (Number(part.params?.displayDiagonal) || 1) * 25.4;
     return [diagonal * .9 + 5, diagonal * .6 + 5, 4];

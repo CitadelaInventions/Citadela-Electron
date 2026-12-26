@@ -652,9 +652,22 @@ function stampComponents(system, topo, guess, state, dt, rate, bootstrap = false
         if (p.usbPower) current(supply, ground, -6.6);
         if (p.usbPower || voltage(component, 'vcc', 'gnd') >= 2.5) {
           for (const [pin, mode] of espPinModes(component, p, state.unoOutputs)) {
-            if (mode) conductance(node(component, pin), mode === 1 ? ground : supply, mode === 3 ? 1 / 45000 : 1 / 35);
+            const out = node(component, pin);
+            if (typeof mode === 'object') {
+              const duty = clamp(mode.duty, 0, 1), g = 1 / 35;
+              conductance(out, ground, g);
+              controlledCurrent(out, ground, supply, ground, -g * duty, 0);
+              conductance(supply, ground, g * duty * duty);
+              controlledCurrent(supply, ground, out, ground, -g * duty, 0);
+            } else if (mode) conductance(out, mode === 1 ? ground : supply, mode === 3 ? 1 / 45000 : 1 / 35);
           }
         }
+        break;
+      }
+      case 'sht31': {
+        const supply = node(component, 'vcc'), returnPin = node(component, 'gnd');
+        conductance(supply, returnPin, 1 / 10000);
+        for (const pin of ['scl', 'sda']) conductance(node(component, pin), supply, 1 / 10000);
         break;
       }
       case 'arduino_uno':
@@ -1263,13 +1276,25 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
         const pinVoltages = {};
         for (const [pin, mode] of espPinModes(component, p, oldState.unoOutputs)) {
           pinVoltages[pin] = v(component, pin) - v(component, 'gnd');
-          if (powered && mode) {
+          if (powered && typeof mode === 'object') {
+            const branchCurrent = (pinVoltages[pin] - voltage * mode.duty) / 35;
+            pair(component, pin, 'gnd', (1 - mode.duty) * branchCurrent);
+            pair(component, pin, 'vcc', mode.duty * branchCurrent);
+          } else if (powered && mode) {
             const rail = mode === 1 ? 'gnd' : 'vcc';
             pair(component, pin, rail, (v(component, pin) - v(component, rail)) / (mode === 3 ? 45000 : 35));
           }
         }
         pair(component, 'vcc', 'gnd', p.usbPower ? (voltage - 3.3) * 2 : voltage * .008);
         record(component, voltage, voltage * .008, voltage ** 2 * .008, { powered, supply: voltage, pinVoltages });
+        break;
+      }
+      case 'sht31': {
+        const supply = v(component, 'vcc') - v(component, 'gnd');
+        pair(component, 'vcc', 'gnd', supply / 10000);
+        for (const pin of ['scl', 'sda']) pair(component, pin, 'vcc', (v(component, pin) - v(component, 'vcc')) / 10000);
+        record(component, supply, supply / 10000, supply ** 2 / 10000,
+          { powered: supply >= 2.4 && supply <= 5.5, temperatureC: p.temperatureC, humidityPct: p.humidityPct });
         break;
       }
       case 'arduino_uno':

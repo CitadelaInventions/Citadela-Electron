@@ -284,6 +284,12 @@ function build(type, overrides) {
       controls.push(toggle(sw, 'closed', { r: 'Red', g: 'Green', b: 'Blue' }[color]));
     }
     ground(target, 'k');
+  } else if (model === 'sht31') {
+    const power = source(3.3, 'supply');
+    connect(power, 'p', target, 'vcc'); ground(target, 'gnd');
+    controls = [slider(target, 'temperatureC', 'Temperature · °C', -40, 125, 1),
+      slider(target, 'humidityPct', 'Relative humidity · %', 0, 100, 1)];
+    guide = 'Wire SDA and SCL to an ESP board and read the virtual sensor at address 0x44 in compiled firmware.';
   } else if (model === 'touch_sensor' || model === 'i2c_screen') {
     const power = source(3.3, 'supply');
     connect(power, 'p', target, 'vcc'); ground(target, 'gnd');

@@ -33,6 +33,7 @@ export async function createCncAiFixture() {
         assert.match(request.circuit, /esp32_c3/);
         assert.ok(JSON.parse(request.circuit).boardId);
         assert.ok(body.messages.at(-1).images?.[0]?.length > 100, 'AI should receive the circuit image for a vision model.');
+        await new Promise((resolve) => setTimeout(resolve, 350));
         respond({ source: 'void setup() { pinMode(4, OUTPUT); digitalWrite(4, HIGH); } void loop() { delay(25); }',
           summary: 'Set GPIO 4 high on the ESP32-C3.' });
         return;

@@ -16,6 +16,10 @@ async function addDirectory(area, directory) {
 }
 await addDirectory('app', 'dist');
 await addDirectory('app', 'electron');
+for (const name of ['esp_emu.mjs', 'esp_emu_bg.wasm', 'esp_cosim_pb.mjs', 'LICENSE', 'version.txt']) {
+  await add('resources', `build/esp-emulator/${name}`, `esp-emulator/${name}`);
+}
+await add('resources', 'electron/espFirmwareWorker.cjs', 'esp-emulator/worker.cjs');
 const arduinoRoot = 'build/arduino';
 for (const relative of ['arduino-cli.exe', 'data/packages/arduino/hardware/avr/1.8.6/boards.txt',
   'data/packages/arduino/hardware/avr/1.8.6/platform.txt',

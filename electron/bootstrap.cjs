@@ -1,4 +1,4 @@
-const { app, BrowserWindow, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { startWindow } = require('./launchWindow.cjs');
@@ -9,6 +9,17 @@ if (process.platform === 'win32') app.commandLine.appendSwitch('force_high_perfo
 const assets = path.join(__dirname, '..', 'assets');
 const workspace = path.join(__dirname, '..', 'dist', 'index.html');
 let mainWindow;
+let fitWorkspace;
+const windowsChrome = process.platform === 'win32';
+
+ipcMain.on('window:control', (event, action) => {
+  const window = mainWindow;
+  if (!windowsChrome || !window || window.isDestroyed() || event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame) return;
+  if (action === 'minimize') window.minimize();
+  if (action === 'fit') fitWorkspace?.();
+  if (action === 'close') window.close();
+});
 
 function openWorkspace() {
   if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
@@ -19,6 +30,7 @@ function openWorkspace() {
     icon: path.join(assets, process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     show: false,
     autoHideMenuBar: true,
+    ...(windowsChrome && { frame: false, roundedCorners: true, fullscreenable: false, maximizable: false }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -28,6 +40,27 @@ function openWorkspace() {
     },
   });
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  if (windowsChrome) {
+    let displayId = display.id;
+    fitWorkspace = () => {
+      if (window.isDestroyed()) return;
+      const current = screen.getAllDisplays().find(({ id }) => id === displayId) ??
+        screen.getDisplayMatching(window.getBounds());
+      displayId = current.id;
+      window.setBounds(current.workArea);
+    };
+    const refit = fitWorkspace;
+    screen.on('display-metrics-changed', refit);
+    screen.on('display-removed', refit);
+    window.once('closed', () => {
+      fitWorkspace = null;
+      screen.removeListener('display-metrics-changed', refit);
+      screen.removeListener('display-removed', refit);
+    });
+    refit();
+    window.setResizable(false);
+    window.setMovable(false);
+  }
   const lifecycle = new AbortController();
   let maintenance = null;
   const showMaintenance = (message) => {
@@ -56,7 +89,7 @@ function openWorkspace() {
     if (window.isDestroyed()) return false;
     require('./main.cjs').bindMainWindow(window, openWorkspace);
     return true;
-  });
+  }, fitWorkspace);
   return window;
 }
 

@@ -20,7 +20,7 @@ function validBoard(fqbn) {
 
 function clean(value, limit = 160) { return String(value ?? '').slice(0, limit); }
 
-function createIde({ runtime, root, getCncState }) {
+function createIde({ runtime, root, getCncState, simulateEsp }) {
   const cli = path.join(runtime, 'arduino-cli.exe');
   const data = path.join(root, 'data');
   const user = path.join(root, 'sketchbook');
@@ -72,7 +72,7 @@ function createIde({ runtime, root, getCncState }) {
     monitor = null;
   }
 
-  async function compile(request, upload) {
+  async function compile(request, upload, runEsp = false) {
     validBoard(request.fqbn);
     if (typeof request.source !== 'string' || !request.source.trim() || request.source.length > 100000) {
       throw new Error('Enter a sketch under 100,000 characters.');
@@ -89,6 +89,7 @@ function createIde({ runtime, root, getCncState }) {
         log += '\n' + await command(['upload', '--fqbn', request.fqbn, '--port', port, '--input-dir', output, sketch],
           { timeout: 180000 });
       }
+      if (runEsp) return { output: log.trim(), ...await simulateEsp(request, output) };
       const hex = await fs.readFile(path.join(output, 'CitadelaSketch.ino.hex'), 'utf8').catch(() => null);
       return { output: log.trim(), hex };
     } finally { await fs.rm(work, { recursive: true, force: true, maxRetries: 5 }); }
@@ -134,6 +135,7 @@ function createIde({ runtime, root, getCncState }) {
       initializing ||= seed().catch((error) => { initializing = null; throw error; });
       await initializing;
       if (action === 'compile' || action === 'upload') return await compile(input, action === 'upload');
+      if (action === 'esp-run') return await compile(input, false, true);
       if (action === 'libraries') return await libraries();
       if (action === 'library-index') { await command(['lib', 'update-index'], { timeout: 180000 }); return true; }
       if (action === 'library-search') {

@@ -8,6 +8,17 @@ import { firstWorkspaceWindow } from './workspace-window.mjs';
 import { createCncAiFixture } from './cnc-sender-ui.mjs';
 
 export async function checkCitadelaIde(page, { compile = true, app, ai } = {}) {
+  if (app && process.platform === 'win32') {
+    const state = await app.evaluate(({ BrowserWindow, screen }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      return { bounds: window.getBounds(), target: screen.getDisplayMatching(window.getBounds()).workArea,
+        fullscreen: window.isFullScreen(), resizable: window.isResizable() };
+    });
+    assert.deepEqual(state.bounds, state.target);
+    assert.equal(state.fullscreen, false);
+    assert.equal(state.resizable, false);
+    assert.ok(await page.getByRole('button', { name: 'Minimize window', exact: true }).isVisible());
+  }
   await page.getByRole('button', { name: 'Options', exact: true }).click();
   await page.getByRole('tab', { name: 'Updates', exact: true }).click();
   const updates = page.getByRole('tabpanel', { name: 'Updates' });
@@ -27,10 +38,18 @@ export async function checkCitadelaIde(page, { compile = true, app, ai } = {}) {
       assert.equal(await updates.locator('[data-update-latest]').textContent(), '9.9.9');
     } finally { await app.evaluate(() => globalThis.restoreUpdateFeed()); }
   }
+  await page.getByRole('tab', { name: 'IDE Colors', exact: true }).click();
+  const colors = page.getByRole('tabpanel', { name: 'IDE Colors' });
+  await colors.getByLabel('Editor background', { exact: true }).fill('#e9fcf7');
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--view-ide-editor') === '#e9fcf7');
   await page.getByRole('button', { name: 'Close options' }).click();
   await page.getByRole('tab', { name: 'Citadela IDE' }).click();
   const ide = page.locator('#ideViewport');
   await ide.getByRole('textbox', { name: 'Citadela sketch' }).waitFor();
+  const divider = ide.getByRole('separator', { name: 'Resize output and serial monitor' });
+  const before = Number(await divider.getAttribute('aria-valuenow'));
+  await divider.press('ArrowUp');
+  assert.ok(Number(await divider.getAttribute('aria-valuenow')) > before);
   await page.waitForFunction(() => document.getElementById('ideStatus').textContent === 'Arduino tooling ready.',
     null, { timeout: 50000 }).catch(async () => { throw new Error(await page.locator('#ideStatus').textContent()); });
   const library = ide.getByRole('article').filter({ hasText: 'Servo' });
@@ -52,6 +71,7 @@ export async function checkCitadelaIde(page, { compile = true, app, ai } = {}) {
   await ide.getByRole('button', { name: 'Add board to circuit' }).click();
   await page.locator('#viewport canvas').click({ position: { x: 340, y: 240 } });
   await page.waitForFunction(() => document.getElementById('ideBenchBoard').value.startsWith('esp32_c3'));
+  await ide.getByLabel('ESP simulation engine').selectOption('gpio');
   await ide.getByLabel('GPIO', { exact: true }).selectOption('io4');
   await ide.getByLabel('Mode', { exact: true }).selectOption('2');
   await page.waitForFunction(() => document.getElementById('idePinVoltage').textContent === '3.30 V');
@@ -70,6 +90,7 @@ export async function checkCitadelaIde(page, { compile = true, app, ai } = {}) {
     await ide.getByText('Ask AI · Qwen 9B', { exact: true }).click();
     await ide.getByLabel('What should the sketch do?').fill('Set GPIO 4 high on the board already in the circuit.');
     await ide.getByRole('button', { name: 'Draft sketch' }).click();
+    await page.waitForFunction(() => document.querySelector('#ideAskAi[aria-busy="true"]'));
     await ide.getByText('Set GPIO 4 high on the ESP32-C3.').waitFor();
     assert.match(await ide.locator('.cm-content').textContent(), /digitalWrite\(4, LOW\)/);
     await ide.getByRole('button', { name: 'Apply to editor' }).click();

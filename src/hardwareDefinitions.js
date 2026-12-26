@@ -83,6 +83,12 @@ export const hardwareDefinitions = [
     [['vcc', 'VCC'], ['gnd', 'Ground'], ['data', 'Data in']], { frequencyMHz: 433.92, transmitDbm: 10 }),
   part('rf_receiver', 'Digital RF receiver (OOK)', 'RF & wireless', 'RF RX',
     [['vcc', 'VCC'], ['gnd', 'Ground'], ['out', 'Data out']], { frequencyMHz: 433.92, sensitivityDbm: -95 }),
+  part('sht31', 'SHT31 temperature and humidity', 'Sensors', 'SHT31', i2c,
+    { temperatureC: 22, humidityPct: 50, alternateAddress: false },
+    { datasheet: 'https://sensirion.com/products/catalog/SHT31-DIS-B/', controls: [
+      { key: 'temperatureC', label: 'Temperature', min: -40, max: 125, step: 1, unit: '°C' },
+      { key: 'humidityPct', label: 'Relative humidity', min: 0, max: 100, step: 1 },
+    ] }),
   part('peltier', 'Peltier module', 'Loads', 'TEC', [['a', 'Positive'], ['b', 'Negative']],
     { resistance: 2, maxHeatPumped: 50, ratedCurrent: 6, maxDeltaTemperature: 65 }),
   part('segment_display', 'LED display (7 segments + decimal)', 'Displays', '7+DP',

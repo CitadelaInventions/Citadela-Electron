@@ -286,6 +286,11 @@ function hardwarePackage(group, part, definition) {
     }
     const ceramicFace = box(group, 1.02, .86, .12, 0, 0, .63, 0xf6f5e9, { emissive: 0x518dd4, emissiveIntensity: 0 });
     group.userData.powerIndicator = ceramicFace.material;
+  } else if (type === 'sht31') {
+    box(group, 1.16, 1.00, .11, 0, 0, .39, 0x226966, { roughness: .66 });
+    box(group, .31, .29, .10, 0, .14, .50, CASE);
+    cylinder(group, .057, .018, 0, .14, .559, STEEL, 'z', { metalness: .65 });
+    text(group, 'SHT31', 0, -.26, .449, .81, .18);
   } else if (type === 'esp_board') {
     const height = Math.max(...definition.pins.map(({ y }) => Math.abs(y))) * 2 + .44;
     box(group, 2.43, height, .14, 0, 0, .34, 0x233d48, { roughness: .64 });

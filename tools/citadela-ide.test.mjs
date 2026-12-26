@@ -3,6 +3,7 @@ import { getComponentDefinition, createComponent } from '../src/componentCatalog
 import { analyzeCircuit } from '../src/circuitModel.js';
 import { createEspSketchRuntime, parseEspSketch } from '../src/espSketch.js';
 import { espBoards, ideBoards } from '../src/microcontrollerBoards.js';
+import { espCircuitConnections } from '../src/espFirmwareBench.js';
 import ide from '../electron/citadelaIde.cjs';
 
 const type = 'esp32_c3';
@@ -31,6 +32,14 @@ assert.ok(result.componentReadouts.board.pinVoltages.io4 > 2.8);
 modes = runtime.advance(.1, result.componentReadouts.board);
 result = analyzeCircuit(circuit, .01, result.state, { board: modes });
 assert.ok(result.componentReadouts.board.pinVoltages.io4 < .01);
+result = analyzeCircuit(circuit, .01, result.state, { board: { io4: { duty: .5, pulseSeconds: .001 } } });
+assert.ok(Math.abs(result.componentReadouts.board.pinVoltages.io4 - 1.65 * 330 / 365) < .02);
+const sensor = createComponent('sht31', 3, 3, 'sensor');
+const withSensor = { components: [board, load, sensor], wires: [...circuit.wires,
+  { id: 'sda', from: { componentId: 'board', pin: 'io6' }, to: { componentId: 'sensor', pin: 'sda' } },
+  { id: 'scl', from: { componentId: 'board', pin: 'io7' }, to: { componentId: 'sensor', pin: 'scl' } },
+] };
+assert.deepEqual(espCircuitConnections(withSensor, board).sensors, [{ id: 'sensor', scl: 7, sda: 6, address: 0x44 }]);
 assert.throws(() => parseEspSketch('void setup() { WiFi(); } void loop() {}', definition), /does not support/);
 assert.throws(() => parseEspSketch('void setup() { pinMode(39, OUTPUT); } void loop() {}',
   getComponentDefinition('esp32_dev')), /unsupported mode/i);

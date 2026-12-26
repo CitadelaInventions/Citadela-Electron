@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.52.0",
+  "version": "0.53.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Options now shows the installed version, GitHub release notes and update progress.",
-    "Citadela IDE adds Arduino and ESP sketch editing, board packages, libraries, verification and serial upload.",
-    "The 3D bench runs ATmega328P firmware and a subset of Arduino GPIO instructions for ESP boards. Qwen 9B can draft sketches from the circuit."
+    "Citadela IDE runs compiled ESP32 firmware with a virtual Wi-Fi access point, Bluetooth LE, GPIO, PWM and sensor inputs.",
+    "The IDE adds a Citadela palette, configurable IDE Colors, a resizable serial console and an animated Qwen glow.",
+    "The Windows workspace fills the available screen with custom circular window controls."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -72,6 +72,14 @@
         {
           "from": "build/integrity.json",
           "to": "integrity.json"
+        },
+        {
+          "from": "build/esp-emulator",
+          "to": "esp-emulator"
+        },
+        {
+          "from": "electron/espFirmwareWorker.cjs",
+          "to": "esp-emulator/worker.cjs"
         },
         {
           "from": "build/arduino",

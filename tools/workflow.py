@@ -62,6 +62,9 @@ def run_tests(npm, node, suite):
         run_step("Citadela IDE and ESP GPIO simulation", [node, "tools/citadela-ide.test.mjs"])
         run_step("Citadela IDE interface build", [npm, "run", "build"])
         run_step("Citadela IDE interface and Arduino CLI integration", [node, "tools/citadela-ide-ui.mjs"])
+    elif suite == "esp":
+        run_step("Espressif emulator and test firmware preparation", [sys.executable, "tools/prepare-esp-emulator.py", "--fixtures"])
+        run_step("Compiled ESP32 firmware runtime", [node, "tools/esp-firmware.test.cjs"])
     elif suite in ("packaged", "ai"):
         script = "packaged-ai-smoke.mjs" if suite == "ai" else "packaged-smoke.mjs"
         label = "packaged Ask AI smoke test" if suite == "ai" else "packaged Electron smoke test"
@@ -92,6 +95,7 @@ def file_stamp(path):
 
 def build_release(npm, node):
     ensure_dependencies(npm)
+    run_step("Espressif WASM emulator preparation", [sys.executable, "tools/prepare-esp-emulator.py"])
     run_tests(npm, node, "quick")
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     name = package["build"]["productName"]
@@ -144,7 +148,7 @@ def main():
     commands.add_parser("watch", help="Run the release workflow after source files change")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp"))
     args = parser.parse_args()
 
     if sys.platform != "win32":

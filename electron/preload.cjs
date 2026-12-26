@@ -1,4 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('citadelaWindow', {
+  customChrome: process.platform === 'win32',
+  control: (action) => ipcRenderer.send('window:control', action),
+});
 
 let reducedMotion;
 let onLaunchReveal;
@@ -27,6 +31,8 @@ contextBridge.exposeInMainWorld('citadelaIde', {
   command: (name, data) => ipcRenderer.invoke('ide:command', name, data),
   draft: (data) => ipcRenderer.invoke('ide:ai', data),
   onSerial(callback) { ipcRenderer.on('ide:serial', (_event, text) => callback(text)); },
+  espControl(input) { ipcRenderer.send('ide:esp-control', input); },
+  onEsp(callback) { ipcRenderer.on('ide:esp-event', (_event, message) => callback(message)); },
 });
 contextBridge.exposeInMainWorld('cncMachine', {
   command: (action, request) => ipcRenderer.invoke('cnc:command', action, request),

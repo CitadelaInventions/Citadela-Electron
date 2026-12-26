@@ -4,32 +4,72 @@ import { syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { ideBoards } from './microcontrollerBoards.js';
 import { getComponentDefinition } from './componentCatalog.js';
+import { compiledEspChip } from './espFirmwareBench.js';
 
 const storage = 'citadela-ide-sketch';
 const starter = '// Pick a board and verify the sketch.\n\nvoid setup() {\n  Serial.begin(115200);\n}\n\nvoid loop() {\n  Serial.println("Hello from Citadela");\n  delay(1000);\n}\n';
 const editorColors = EditorView.theme({
-  '&': { color: '#e5f1ee', backgroundColor: '#14232a' },
-  '.cm-content': { caretColor: '#fff', fontSize: '13px' },
-  '.cm-gutters': { backgroundColor: '#192e37', color: '#9ab3bd', border: 'none' },
-  '.cm-activeLine': { backgroundColor: '#1e3540' },
-  '.cm-activeLineGutter': { backgroundColor: '#27424f' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { background: '#305466' },
-}, { dark: true });
+  '&': { color: 'var(--ide-text)', backgroundColor: 'var(--ide-editor)' },
+  '.cm-content': { caretColor: 'var(--ide-accent)', fontSize: '13px', lineHeight: '1.65' },
+  '.cm-gutters': { backgroundColor: 'var(--ide-background)', color: 'var(--ide-comment)', border: 'none' },
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--ide-accent) 9%, transparent)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+    background: 'color-mix(in srgb, var(--ide-accent) 27%, transparent)',
+  },
+});
 const syntax = syntaxHighlighting(HighlightStyle.define([
-  { tag: [tags.keyword, tags.modifier, tags.definitionKeyword], color: '#e2a8ff' },
-  { tag: [tags.string, tags.character], color: '#aedf98' },
-  { tag: [tags.number, tags.bool, tags.atom], color: '#ffc286' },
-  { tag: [tags.comment, tags.lineComment], color: '#8faeb3', fontStyle: 'italic' },
-  { tag: [tags.typeName, tags.className, tags.standard(tags.variableName)], color: '#77dacf' },
-  { tag: [tags.function(tags.definition(tags.variableName)), tags.function(tags.variableName)], color: '#80ccff' },
+  { tag: [tags.keyword, tags.modifier, tags.definitionKeyword, tags.processingInstruction], color: 'var(--ide-keyword)' },
+  { tag: [tags.string, tags.character], color: 'var(--ide-string)' },
+  { tag: [tags.number, tags.bool, tags.atom], color: 'var(--ide-number)' },
+  { tag: [tags.comment, tags.lineComment], color: 'var(--ide-comment)', fontStyle: 'italic' },
+  { tag: [tags.typeName, tags.className, tags.standard(tags.variableName),
+    tags.function(tags.definition(tags.variableName)), tags.function(tags.variableName)], color: 'var(--ide-function)' },
 ]));
 
+function installOutputSplitter(pane, handle) {
+  const key = 'citadela-ide-console-height';
+  let height = 172;
+  try { height = Number(localStorage.getItem(key)) || height; } catch { /* use initial height */ }
+  function resize(value, persist = false) {
+    const available = pane.parentElement.clientHeight;
+    if (!available) return;
+    const max = Math.max(70, available - 135);
+    height = Math.round(Math.max(70, Math.min(max, value)));
+    pane.style.setProperty('--ide-console-height', `${height}px`);
+    handle.setAttribute('aria-valuemax', String(max));
+    handle.setAttribute('aria-valuenow', String(height));
+    if (persist) { try { localStorage.setItem(key, String(height)); } catch { /* optional */ } }
+  }
+  let drag;
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !pane.open) return;
+    handle.setPointerCapture(event.pointerId);
+    drag = { top: event.clientY, height };
+    event.preventDefault();
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (drag) resize(drag.height + drag.top - event.clientY, true);
+  });
+  handle.addEventListener('lostpointercapture', () => { drag = null; });
+  handle.addEventListener('keydown', (event) => {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    if (!pane.open) pane.open = true;
+    resize({ ArrowUp: height + 24, ArrowDown: height - 24, Home: 70, End: Infinity }[event.key], true);
+  });
+  const observer = new ResizeObserver(() => resize(height));
+  observer.observe(pane.parentElement);
+  return () => resize(height);
+}
+
 export function createCitadelaIde({ activateSimulation, getDocument, placeBoard, installSketch,
-  stopSketch, getRuntime, getVoltage, setPin, snapshot, pause }) {
+  stopSketch, getRuntime, getVoltage, setPin, snapshot, pause, ensureRunning, espFirmware }) {
   const $ = (id) => document.getElementById(id);
   const api = window.citadelaIde;
   const board = $('ideBoard'), port = $('idePort'), bench = $('ideBenchBoard'), pin = $('ideGpioPin');
   const mode = $('ideGpioMode'), output = $('ideOutput'), serial = $('ideSimSerial');
+  const engine = $('ideEspEngine');
+  const partition = $('idePartition');
   const libs = $('ideLibraries'), target = $('ideSource');
   const states = new Map(ideBoards.map(([name, fqbn, type]) => [fqbn, { name, type, fqbn }]));
   let visible = false, pane = 'sketch', installed = [], busy = false, monitoring = false, initialized = false, draft;
@@ -37,6 +77,7 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
   try { saved = JSON.parse(localStorage.getItem(storage)) ?? {}; } catch { /* use initial sketch */ }
   for (const [name, fqbn] of ideBoards) board.add(new Option(name, fqbn));
   if (states.has(saved.board)) board.value = saved.board;
+  if (['no_ota', 'huge_app'].includes(saved.partition)) partition.value = saved.partition;
   let fileName = typeof saved.fileName === 'string' ? saved.fileName : 'Sketch.ino';
   $('ideFileName').textContent = fileName;
   const selected = () => states.get(board.value);
@@ -44,7 +85,7 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
   const report = (message) => { $('ideStatus').textContent = message; };
   const source = () => editor.state.doc.toString();
   function remember() {
-    try { localStorage.setItem(storage, JSON.stringify({ board: board.value, fileName, source: source() })); } catch { /* optional */ }
+    try { localStorage.setItem(storage, JSON.stringify({ board: board.value, partition: partition.value, fileName, source: source() })); } catch { /* optional */ }
   }
   const editor = new EditorView({
     doc: typeof saved.source === 'string' ? saved.source.slice(0, 100000) : starter,
@@ -52,6 +93,7 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
       EditorView.contentAttributes.of({ 'aria-label': 'Citadela sketch' }),
       EditorView.updateListener.of((change) => { if (change.docChanged) remember(); })],
   });
+  const measureOutput = installOutputSplitter($('ideOutputPane'), $('ideOutputSplitter'));
   const replace = (text) => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
   const appendOutput = (text) => {
     output.textContent = (output.textContent + text).slice(-18000);
@@ -67,6 +109,7 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     $('idePlaceBoard').disabled = !selected()?.type;
     $('ideRunSketch').disabled ||= !selected()?.type || !bench.value;
     $('ideStopSketch').disabled = !getRuntime(bench.value);
+    $('ideFlashLayout').hidden = !selected()?.type?.startsWith('esp32_');
   }
   function unroll(error) { return error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
   async function task(label, callback) {
@@ -94,6 +137,8 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
   function refreshPins() {
     const part = currentBoard();
     const esp = getComponentDefinition(part?.type)?.electricalModel === 'esp_board';
+    const compiled = Boolean(compiledEspChip(part?.type));
+    $('ideEspEngineRow').hidden = !compiled;
     const previous = pin.value;
     if (esp) {
       pin.replaceChildren(...getComponentDefinition(part.type).pins.filter(({ id }) => id.startsWith('io'))
@@ -101,9 +146,13 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
       if ([...pin.options].some(({ value }) => value === previous)) pin.value = previous;
     }
     $('ideGpioControls').hidden = !esp;
-    $('ideBenchHint').textContent = esp ? '3.3 V GPIO bench. Run simple pinMode, digitalRead, digitalWrite and delay sketches.'
+    $('ideBenchHint').textContent = esp
+      ? compiled && engine.value === 'compiled'
+        ? 'Arduino CLI boots the compiled sketch. Wire analog sensors or an SHT31 to the board and use the virtual radios below.'
+        : '3.3 V GPIO bench for simple pinMode, digitalRead, digitalWrite and delay sketches.'
       : part ? 'ATmega328P firmware runs in the circuit. Add parts and wire them in the 3D view.'
         : 'Place the selected Uno R3, classic Nano, or ESP board to run a sketch in the circuit.';
+    espFirmware?.paint(part, engine.value);
     sync();
   }
   function sync() {
@@ -111,7 +160,10 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     const part = currentBoard();
     if (part && !$('ideGpioControls').hidden) {
       const readout = getVoltage(part.id, pin.value);
-      $('idePinVoltage').textContent = Number.isFinite(readout) ? `${readout.toFixed(2)} V` : '—';
+      const voltage = Number.isFinite(readout) ? `${readout.toFixed(2)} V` : '—';
+      const pwm = espFirmware?.getPwm(part.id, pin.value);
+      $('idePinVoltage').textContent = pwm
+        ? `${voltage} · ${Math.round(1 / pwm.periodSeconds)} Hz · ${(pwm.duty * 100).toFixed(1)}% duty` : voltage;
       mode.value = String(part.params[pin.value] ?? 0);
       mode.disabled = Boolean(getRuntime(part.id)) || !Object.hasOwn(part.params, pin.value);
     }
@@ -127,7 +179,7 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     }
     activateSimulation(next);
     if (next === 'simulation') refreshBench();
-    else editor.requestMeasure();
+    else { editor.requestMeasure(); measureOutput(); }
   }
   async function ports() {
     try {
@@ -179,11 +231,17 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     }
     if (!results.length) holder.textContent = 'No installed boards match.';
   }
-  const request = () => ({ fqbn: board.value, source: source(), ...(port.value ? { port: port.value } : {}) });
+  const request = () => ({
+    fqbn: selected()?.type?.startsWith('esp32_') && partition.value
+      ? `${board.value}:PartitionScheme=${partition.value}` : board.value,
+    source: source(), ...(port.value ? { port: port.value } : {}),
+  });
   $('ideSketchTab').addEventListener('click', () => choosePane('sketch'));
   $('ideSimulationTab').addEventListener('click', () => choosePane('simulation'));
   board.addEventListener('change', () => { remember(); refreshBench(); });
+  partition.addEventListener('change', remember);
   bench.addEventListener('change', () => { refreshPins(); paint(); });
+  engine.addEventListener('change', () => refreshPins());
   port.addEventListener('change', paint);
   $('ideRefreshPorts').addEventListener('click', () => void ports());
   $('ideCompile').addEventListener('click', () => void task('Compiling the sketch…', async () => {
@@ -248,8 +306,17 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     const part = currentBoard(), settings = request();
     if (!part || !selected()?.type) throw new Error('Place the selected board in the circuit first.');
       const avr = ['arduino_uno', 'arduino_nano'].includes(part.type);
+    if (compiledEspChip(part.type) && engine.value === 'compiled') {
+      report('Compiling ESP firmware and starting the emulator…');
+      const result = await espFirmware.run(part, settings);
+      appendOutput(`${result.output}\n`);
+      serial.hidden = false;
+      ensureRunning();
+    } else {
+      espFirmware?.stop(part.id);
       const compiled = avr ? await command('compile', settings) : null;
-    await installSketch(part.id, settings.source, compiled);
+      await installSketch(part.id, settings.source, compiled);
+    }
     report('Sketch running in the circuit.'); refreshBench();
   }));
   $('ideStopSketch').addEventListener('click', () => { if (bench.value) stopSketch(bench.value); refreshBench(); report('Sketch stopped.'); });
@@ -260,17 +327,22 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     event.preventDefault();
     const prompt = $('ideAiPrompt').value.trim();
     if (!prompt) return;
+    if (busy) return;
+    const form = event.currentTarget;
+    form.setAttribute('aria-busy', 'true');
+    const submit = form.querySelector('button');
+    submit.disabled = true;
     void task('Qwen 9B is drafting a sketch from the circuit…', async () => {
       if (!api) throw new Error('Open the Windows desktop app to use the local AI.');
       const sketch = request(), view = snapshot(currentBoard()?.id);
       draft = { ...await api.draft({ ...sketch, ...view, prompt }), board: sketch.fqbn, base: sketch.source };
       $('ideAiDraft').hidden = false; $('ideAiSummary').textContent = draft.summary;
       $('ideAiSource').textContent = draft.source; report('AI draft ready for review.');
-    });
+    }).finally(() => { form.setAttribute('aria-busy', 'false'); submit.disabled = false; });
   });
   $('ideAcceptAi').addEventListener('click', () => {
     if (!draft) return;
-    if (draft.board !== board.value || draft.base !== source()) { report('The board or sketch changed. Request a new draft.'); return; }
+    if (draft.board !== request().fqbn || draft.base !== source()) { report('The board or sketch changed. Request a new draft.'); return; }
     replace(draft.source); draft = null; $('ideAiDraft').hidden = true; report('AI sketch applied to the editor.');
   });
   $('ideDismissAi').addEventListener('click', () => { draft = null; $('ideAiDraft').hidden = true; });

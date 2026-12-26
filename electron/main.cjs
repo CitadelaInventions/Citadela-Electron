@@ -18,6 +18,7 @@ const { designSchema, sanitizeDesign, firmwareSchemaFor, checkInstructions, chec
 const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase.cjs');
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 const { createIde, validBoard } = require('./citadelaIde.cjs');
+const { createEspFirmware, espEmulationConfig } = require('./espFirmware.cjs');
 const { createCncController } = require('./cncController.cjs');
 const { prepareJob } = require('./cncJob.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
@@ -1028,18 +1029,32 @@ ipcMain.on('preview:simulation', (event, snapshot) => {
 
 let unoCompilerBusy = false;
 require('./updateOptions.cjs').bindUpdateOptions(() => window);
+const emulatorAssets = app.isPackaged ? path.join(process.resourcesPath, 'esp-emulator')
+  : path.join(__dirname, '..', 'build', 'esp-emulator');
+const espFirmware = createEspFirmware({ runtime: emulatorAssets, workerFile: app.isPackaged
+  ? path.join(emulatorAssets, 'worker.cjs') : path.join(__dirname, 'espFirmwareWorker.cjs') });
+const inWorkspace = (event) => window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame;
 const ide = createIde({
   runtime: app.isPackaged ? path.join(process.resourcesPath, 'arduino') : path.join(__dirname, '..', 'build', 'arduino'),
   root: path.join(app.getPath('userData'), 'arduino-ide'),
   getCncState: () => cncController.command('snapshot'),
+  simulateEsp: (request, output) => espFirmware.start(espEmulationConfig(request), output, (message) => {
+    if (window && !window.isDestroyed()) window.webContents.send('ide:esp-event', message);
+  }),
 });
-app.on('before-quit', () => void ide.closeMonitor().catch(() => {}));
+app.on('before-quit', () => {
+  void ide.closeMonitor().catch(() => {});
+  void espFirmware.stop().catch(() => {});
+});
 ipcMain.handle('ide:command', (event, action, input) => {
-  if (!window || event.sender !== window.webContents) throw new Error('Open Citadela IDE in the main window.');
+  if (!inWorkspace(event)) throw new Error('Open Citadela IDE in the main window.');
+  if (action === 'esp-run') espEmulationConfig(input);
+  if (action === 'esp-stop') return espFirmware.stop(input?.token);
   return ide.request(action, input, (text) => {
     if (!window?.isDestroyed()) window?.webContents.send('ide:serial', text.slice(0, 4000));
   });
 });
+ipcMain.on('ide:esp-control', (event, input) => { if (inWorkspace(event)) espFirmware.command(input); });
 let ideAiBusy = false;
 ipcMain.handle('ide:ai', async (event, input) => {
   if (!window || event.sender !== window.webContents) throw new Error('Open Citadela IDE in the main window.');

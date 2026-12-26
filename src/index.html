@@ -39,6 +39,11 @@
           <button id="saveCircuit" class="top-action top-action-accent" type="button" title="Save circuit as JSON"><span class="action-symbol" aria-hidden="true">↧</span> Save</button>
           <button id="exportCad" class="top-action" type="button" title="Export KiCad and EasyEDA project files as a ZIP"><span class="action-symbol" aria-hidden="true">⇧</span> Export CAD</button>
           <input id="loadFile" type="file" accept=".json,application/json" hidden />
+          <div class="citadela-window-controls" id="citadelaWindowControls" role="group" aria-label="Window controls" hidden>
+            <button type="button" data-window-action="minimize" aria-label="Minimize window" title="Minimize"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg></button>
+            <button type="button" data-window-action="fit" aria-label="Fit window to screen" title="Fit to screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4H4v2m6-2h2v2m0 4v2h-2m-4 0H4v-2"/></svg></button>
+            <button type="button" data-window-action="close" aria-label="Close window" title="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 5 6 6m0-6-6 6"/></svg></button>
+          </div>
         </div>
       </header>
 
@@ -154,7 +159,9 @@
                     <input type="file" id="ideOpenFile" accept=".ino,.cpp" hidden>
                   </div>
                   <div id="ideSource" class="ide-source"></div>
-                  <details open><summary>Output and serial monitor</summary>
+                  <div id="ideOutputSplitter" class="ide-output-splitter" role="separator" aria-label="Resize output and serial monitor"
+                    aria-controls="ideOutputPane" aria-orientation="horizontal" aria-valuemin="70" tabindex="0"></div>
+                  <details id="ideOutputPane" class="ide-output-pane" open><summary>Output and serial monitor</summary>
                     <div class="ide-actions"><label>Baud <input id="ideBaud" type="number" min="300" max="2000000" value="115200"></label>
                       <button class="pcb-tool" type="button" id="ideMonitor">Open serial monitor</button>
                       <button class="pcb-tool" type="button" id="ideClearOutput">Clear</button></div>
@@ -165,6 +172,12 @@
                 <aside class="ide-sidebar">
                   <details open><summary>Board Manager</summary>
                     <div class="ide-actions"><button class="pcb-tool" type="button" id="ideInstallCore">Install selected board package</button></div>
+                    <label class="ide-flash-layout" id="ideFlashLayout" hidden>ESP32 flash layout
+                      <select id="idePartition" aria-label="ESP32 flash layout">
+                        <option value="">Board default</option><option value="no_ota">2 MB application · No OTA</option>
+                        <option value="huge_app">3 MB application · No OTA</option>
+                      </select>
+                    </label>
                     <form id="ideFindBoards" class="ide-actions"><input aria-label="Search installed boards" placeholder="Search installed boards"><button class="pcb-tool">Search</button></form>
                     <div id="ideBoardResults" class="ide-results"></div>
                   </details>
@@ -173,8 +186,9 @@
                     <button class="pcb-tool" type="button" id="ideRefreshLibraryIndex">Refresh library index</button>
                     <div id="ideLibraries" class="ide-results" aria-label="Arduino libraries"></div>
                   </details>
-                  <details><summary>Ask AI · Qwen 9B</summary>
-                    <form id="ideAskAi"><label for="ideAiPrompt">What should the sketch do?</label>
+                  <details class="ide-ai-panel"><summary>Ask AI · Qwen 9B</summary>
+                    <form id="ideAskAi" aria-busy="false"><span class="scheme-ai-aura" aria-hidden="true"></span><span class="scheme-ai-rim" aria-hidden="true"></span>
+                      <label for="ideAiPrompt">What should the sketch do?</label>
                       <textarea id="ideAiPrompt" rows="3" maxlength="2000"></textarea>
                       <button class="pcb-tool" type="submit">Draft sketch</button></form>
                     <div id="ideAiDraft" hidden><p id="ideAiSummary"></p><pre id="ideAiSource"></pre>
@@ -191,10 +205,40 @@
                     <button class="pcb-tool" type="button" id="ideRunPause">Pause / resume</button>
                   </div>
                   <label>Board in circuit<select id="ideBenchBoard"></select></label>
+                  <label id="ideEspEngineRow" hidden>ESP simulation<select id="ideEspEngine" aria-label="ESP simulation engine">
+                    <option value="compiled">Compiled firmware</option><option value="gpio">Quick GPIO sketch</option>
+                  </select></label>
                   <div id="ideGpioControls" class="ide-actions" hidden>
                     <label>GPIO<select id="ideGpioPin" aria-label="GPIO"></select></label><label>Mode<select id="ideGpioMode" aria-label="Mode"><option value="0">Input</option><option value="1">Drive low</option><option value="2">Drive high</option></select></label>
                     <output id="idePinVoltage"></output></div>
-                  <p id="ideBenchHint"></p><pre id="ideSimSerial" aria-label="Simulated serial output" hidden></pre>
+                  <p id="ideBenchHint"></p>
+                  <div id="ideEspControls" hidden>
+                    <output id="ideEspSession" aria-live="polite"></output>
+                    <details id="ideEspWifi">
+                      <summary>Virtual Wi-Fi</summary>
+                      <div class="ide-actions"><label>SSID <input id="ideEspSsid" value="Citadela Lab" maxlength="32" autocomplete="off"></label>
+                        <label>Password <input id="ideEspPassword" type="password" maxlength="63" autocomplete="off"></label></div>
+                      <p>Match these settings in your sketch to test connecting and getting an IP address.</p>
+                    </details>
+                    <details id="ideEspBle">
+                      <summary>Virtual Bluetooth LE</summary>
+                      <div class="ide-actions"><button class="pcb-tool" id="ideEspScan" type="button" disabled>Scan BLE</button>
+                        <select id="ideEspBleDevices" aria-label="Virtual BLE devices"><option value="">Choose a virtual BLE device</option></select>
+                        <button class="pcb-tool" id="ideEspBleConnect" type="button" disabled>Connect BLE</button>
+                        <button class="pcb-tool" id="ideEspBleDisconnect" type="button" disabled>Disconnect BLE</button></div>
+                      <div class="ide-actions"><label>GATT handle <input id="ideEspGattHandle" type="number" value="1" min="1" max="65535"></label>
+                        <button class="pcb-tool" id="ideEspBleRead" type="button" disabled>Read attribute</button></div>
+                      <output id="ideEspBleStatus" aria-live="polite"></output>
+                    </details>
+                    <details>
+                      <summary>Firmware serial</summary>
+                      <button class="pcb-tool" id="ideEspReset" type="button" disabled>Reset firmware</button>
+                      <form id="ideEspSerialSend" class="ide-actions" hidden>
+                        <input aria-label="Virtual serial text" maxlength="256"><button class="pcb-tool">Send</button>
+                      </form>
+                    </details>
+                  </div>
+                  <pre id="ideSimSerial" aria-label="Simulated serial output" hidden></pre>
                 </div>
               </section>
               <p id="ideStatus" class="ide-status" role="status">Ready</p>

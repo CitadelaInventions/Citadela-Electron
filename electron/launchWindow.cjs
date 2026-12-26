@@ -20,9 +20,9 @@ function centered(display, width, height) {
     y: area.y + Math.round((area.height - height) / 2), width, height };
 }
 
-function startWindow(window, display, workspaceFile, prepareWorkspace) {
+function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorkspace) {
   const target = centered(display, 1500, 950);
-  window.setBounds(centered(display, 690, 415));
+  if (!fitWorkspace) window.setBounds(centered(display, 690, 415));
   const view = new WebContentsView({
     webPreferences: { preload: path.join(__dirname, 'launch-preload.cjs'), sandbox: true },
   });
@@ -68,8 +68,11 @@ function startWindow(window, display, workspaceFile, prepareWorkspace) {
     clearTimeout(timeout);
     // Let Windows resize once while the workspace is still covered. Repeated native
     // resizes can present partially repainted frames of both web contents.
-    window.setBounds(target);
-    window.setMinimumSize(Math.min(target.width, 1080), Math.min(target.height, 680));
+    if (fitWorkspace) fitWorkspace();
+    else {
+      window.setBounds(target);
+      window.setMinimumSize(Math.min(target.width, 1080), Math.min(target.height, 680));
+    }
     fadeTimeout = setTimeout(() => {
       if (window.isDestroyed()) return;
       if (reducedMotion || view.webContents.isDestroyed()) { finishReveal(); return; }
