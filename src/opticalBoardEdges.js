@@ -29,8 +29,9 @@ export function boardRectangle(points) {
   return best;
 }
 
-export function detectBoardEdges({ data, width, height }) {
-  const stride = Math.max(1, Math.ceil(Math.max(width, height) / 480));
+export function detectBoardEdges({ data, width, height }, { mosaic = false } = {}) {
+  const stride = Math.max(1, Math.ceil(Math.max(width, height) / (mosaic ? 900 : 480)));
+  const minimumFraction = mosaic ? .001 : .035;
   const w = Math.floor(width / stride), h = Math.floor(height / stride);
   if (w < 20 || h < 20) throw new Error('Wait for a live camera frame.');
   const light = new Uint8Array(w * h), histogram = new Uint32Array(256);
@@ -72,7 +73,7 @@ export function detectBoardEdges({ data, width, height }) {
         }
         if (edge) points.push({ x: (x + .5) * stride, y: (y + .5) * stride });
       }
-      if (touchesBoundary || queue.length < light.length * .035 || points.length < 12) continue;
+      if (touchesBoundary || queue.length < light.length * minimumFraction || points.length < 12) continue;
       const fit = boardRectangle(points);
       if (Math.min(fit.width, fit.height) < 14 || queue.length * stride ** 2 / fit.area < .78) continue;
       if (!best || fit.area > best.area) best = fit;

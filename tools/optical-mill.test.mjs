@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import { parseGcode } from '../src/gcodePreview.js';
+import { planOpticalSweep } from '../src/opticalSweep.js';
 import { detectBoardEdges, boardRectangle, matchBoardEdges } from '../src/opticalBoardEdges.js';
 import { fitOpticalAlignment, opticalPoint, opticalCameraOffset, opticalCutPaths, inspectionSamples, inspectGroove,
   opticalSections, makeOpticalProgram, opticalFrame, sameOpticalFrame } from '../src/opticalMillModel.js';
 
 const source = parseGcode('G21 G90 G54\nG0 Z5\nG0 X10 Y10\nG1 Z-.08 F30\nG1 X14 Y10 F90\nG0 Z5\nM2');
 const { paths, skipped } = opticalCutPaths(source, 0);
+const scanBounds = { x: { min: 0, max: 100 }, y: { min: 0, max: 100 } };
+const scanArea = { minX: 20, minY: 20, maxX: 52, maxY: 45 };
+const scan = planOpticalSweep(scanArea, { width: 640, height: 360 }, 20, { x: 2, y: 1 }, scanBounds, 45);
+assert.equal(scan.stops.length, 12);
+assert.ok(scan.stops[4].x > scan.stops[5].x && scan.stops[4].y === scan.stops[5].y);
+assert.throws(() => planOpticalSweep(scanArea, { width: 640, height: 360 }, 20, { x: 50, y: 1 }, scanBounds), /outside homed travel/);
+const fullTravel = { x: { min: 0, max: 290 }, y: { min: 0, max: 173 } };
+const fullScan = planOpticalSweep({ minX: 2, minY: 2, maxX: 288, maxY: 171 },
+  { width: 640, height: 360 }, 60, { x: 0, y: 0 }, fullTravel);
+assert.ok(fullScan.stops.length > 180, 'Support a full-bed scan with the default camera calibration.');
 assert.equal(skipped, 0);
 assert.equal(paths.length, 1);
 const mixedProgram = parseGcode('G21 G90 G54\nG0 Z5\nG0 X9 Y9\nG1 Z-.3 F30\nG4 P.1\nG0 Z5\nG0 X10 Y10\nG1 Z-.08 F30\nG4 P.1\nG1 X14 Y10 F90\nG0 Z5\nM2');

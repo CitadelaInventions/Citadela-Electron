@@ -312,6 +312,7 @@ try {
   assert.equal(await pcbCanvas.getAttribute('data-grid-mm'), '2.5');
   assert.equal(await pcbCanvas.getAttribute('data-bare'), 'true');
   await page.locator('#pcbView2d').click();
+  await cnc.getByText('Advanced Values', { exact: true }).click();
   await cnc.getByLabel('Bit name').fill('Test V bit');
   await cnc.getByRole('button', { name: 'Preview toolpath' }).click();
   await page.waitForFunction(() => document.querySelector('.stage')?.dataset.view === 'cnc');

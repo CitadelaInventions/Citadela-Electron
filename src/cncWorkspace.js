@@ -9,12 +9,14 @@ import { createCncToolChange } from './cncToolChange.js';
 import { createCncSurfaceProbe } from './cncSurfaceProbe.js';
 import { createCncMacros } from './cncMacros.js';
 import { createCncAi } from './cncAi.js';
+import { addAdvancedValues } from './cncFormControls.js';
 
 const STORAGE_KEY = 'citadela-cnc-tool-settings';
 
 export function createCncWorkspace({ getDocument, openPreview, save }) {
   const element = (id) => document.getElementById(id);
   const form = element('pcbMillingSettings');
+  addAdvancedValues(form, ['name', 'stepDown', 'stepover', 'feed', 'plunge', 'spindle', 'mirrorBack']);
   const previewExport = element('cncExportJob');
   const setupExport = element('pcbExportGcode');
   const play = element('cncSimulate');
@@ -44,6 +46,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let sequence;
   let aiProgramKey;
   const activeWorkSystem = () => /^G5[4-9]$/.test(liveState?.workSystem ?? '') ? liveState.workSystem : null;
+  const spindleLimit = (state) => Number(state?.settings?.find(([key]) => key === '30')?.[1]) || 0;
   const jobWorkSystem = () => source?.workSystem ?? source?.optical?.frame?.workSystem ?? program?.workSystem;
   const command = (action, data) => window.cncMachine?.command(action, data);
   const surface = createCncSurfaceProbe({ command, show: (drawing) => getScene().setMeasuredSurface(drawing), fit: () => getScene().fit() });
@@ -53,8 +56,9 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   const machine = createCncMachinePanel({
     onLiveState: (state) => {
       const previousOffset = activeWorkSystem();
+      const previousSpindleLimit = spindleLimit(liveState);
       liveState = state;
-      if (previousOffset !== activeWorkSystem()) {
+      if (previousOffset !== activeWorkSystem() || previousSpindleLimit !== spindleLimit(state)) {
         element('cncJobCheckStatus').textContent = '';
         refreshBoard();
       }
@@ -108,6 +112,11 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
         : input.type === 'checkbox' ? input.checked : input.value];
     }));
     if (resolveWorkSystem && values.workSystem === 'active') values.workSystem = activeWorkSystem() ?? 'G54';
+    if (resolveWorkSystem) {
+      values.stepDown = Math.min(values.stepDown, values.depth);
+      const maximumRpm = spindleLimit(liveState);
+      if (maximumRpm > 0) values.spindle = Math.min(values.spindle, maximumRpm);
+    }
     return values;
   }
 
@@ -323,7 +332,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       generated = Object.assign(job, { key: signature() });
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(readSettings(false))); } catch { /* preview still works */ }
       refreshBoard();
-      output.textContent = `${job.contourCount} contours · ${job.diameter.toFixed(3)} mm cut width${warned}`;
+      output.textContent = `${job.contourCount} contours · ${job.diameter.toFixed(3)} mm cut width · ${activeSettings.spindle} RPM${warned}`;
       element('cncJobNotice').textContent = job.skipped ? `${job.skipped} isolation regions are too narrow for this bit.` : '';
       openPreview();
     } catch (error) {

@@ -86,7 +86,7 @@ async function runCncMotion(action, request, live, io) {
   }
   if (action === 'ai-motion') {
     let current = await io.wait();
-    if (!sameWorkspace(request.workspace, verifiedWorkspace({ ...current, busy: false }))) {
+    if (!sameWorkspace(request.workspace, verifiedWorkspace({ ...current, busy: false }, workSystem))) {
       throw new Error('The machine position or homed workspace changed. Generate a new plan.');
     }
     for (const { target, feed } of request.moves) {

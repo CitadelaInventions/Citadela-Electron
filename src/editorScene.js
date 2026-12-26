@@ -22,6 +22,8 @@ import { scatteringTime } from './electronScattering.js';
 import { signalPreviewSpeed } from './signalFlow.js';
 import { UNO_BOARD } from './arduinoUno.js';
 import { workspaceColor } from './appearance.js';
+import { connectPackageLeads, sizeSimulationPackage } from './simulationPackages.js';
+import { createRfVisuals } from './rfVisuals.js';
 
 const PIN_Z = 0.55;
 const WIRE_Z = 0.16;
@@ -769,6 +771,25 @@ function modelFor(component) {
     conceptualModel.add(child);
   }
   const realisticModel = physicalComponentModel(component);
+  const packageSize = sizeSimulationPackage(realisticModel, component, definition);
+  const packageLeads = packageSize ? connectPackageLeads(realisticModel, definition) : null;
+  if (packageLeads) { packageLeads.visible = false; group.add(packageLeads); }
+  if (packageSize) {
+    const skirt = new THREE.CircleGeometry(1, 38);
+    const positions = skirt.attributes.position;
+    const alpha = new Float32Array(positions.count * 4);
+    alpha.set([.17, .24, .26, .48]);
+    for (let vertex = 1; vertex < positions.count; vertex += 1) alpha.set([.17, .24, .26, 0], vertex * 4);
+    skirt.setAttribute('color', new THREE.BufferAttribute(alpha, 4));
+    const shadow = new THREE.Mesh(skirt, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false, opacity: .46,
+    }));
+    shadow.scale.set(packageSize[0] * .068, packageSize[1] * .068, 1);
+    shadow.position.set(.13, -.09, .035);
+    shadow.renderOrder = -1;
+    group.add(shadow);
+    group.userData.packageShadow = shadow;
+  }
   if (type === 'arduino_uno') logicMaterials.push(...realisticModel.userData.unoIndicators);
   realisticModel.visible = false;
   group.add(conceptualModel, realisticModel);
@@ -840,6 +861,7 @@ function modelFor(component) {
   group.userData.component = component;
   group.userData.conceptualModel = conceptualModel;
   group.userData.realisticModel = realisticModel;
+  group.userData.packageLeads = packageLeads;
   group.userData.hardwareInterior = hardwareInterior;
   function modelPickables(model) {
     const pickables = [];
@@ -951,7 +973,7 @@ export function createEditorScene(container) {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.08;
   renderer.setClearColor(0xeaf4f5, 1);
 
   const scene = new THREE.Scene();
@@ -965,13 +987,14 @@ export function createEditorScene(container) {
   controls.maxPolarAngle = Math.PI * 0.84;
   controls.target.set(0, 0, 0);
 
-  scene.add(new THREE.AmbientLight(0xb2c9db, 1.7));
-  const key = new THREE.DirectionalLight(0xffffff, 3.4);
+  scene.add(new THREE.HemisphereLight(0xe4f6ff, 0x6a6270, 2));
+  const key = new THREE.DirectionalLight(0xffefd7, 3.1);
   key.position.set(-4, 7, 9);
   scene.add(key);
-  const fill = new THREE.PointLight(0x63cef2, 18, 19);
+  const fill = new THREE.PointLight(0x93d7f0, 11, 19);
   fill.position.set(6, 3, 7);
   scene.add(fill);
+  const rfVisuals = createRfVisuals(scene);
 
   const board = new THREE.Group();
   scene.add(board);
@@ -989,6 +1012,7 @@ export function createEditorScene(container) {
       disposeContents(placementLayer);
       placementSource = part;
       const ghost = physicalComponentModel(part, false);
+      sizeSimulationPackage(ghost, part, definitionFor(part.type));
       ghost.traverse((object) => {
         if (!object.material) return;
         for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
@@ -1255,6 +1279,8 @@ export function createEditorScene(container) {
         (group === inspectedGroup && !getComponentDefinition(group.userData.type)?.hardware);
       group.userData.conceptualModel.visible = cutaway;
       group.userData.realisticModel.visible = !cutaway;
+      if (group.userData.packageLeads) group.userData.packageLeads.visible = !cutaway;
+      if (group.userData.packageShadow) group.userData.packageShadow.visible = !cutaway;
       bodyPickables.push(...(cutaway ?
         group.userData.conceptualPickables : group.userData.realisticPickables));
     }
@@ -1764,7 +1790,9 @@ export function createEditorScene(container) {
       electronMicroscope.setTint(tint);
     }
     controls.update();
-    magneticField.update(performance.now());
+    const now = performance.now();
+    magneticField.update(now);
+    rfVisuals.update(analysis?.rf, componentObjects, now);
     renderer.render(scene, camera);
   }
 
@@ -1773,6 +1801,7 @@ export function createEditorScene(container) {
     controls.dispose();
     disposeContents(wirePreview);
     magneticField.dispose();
+    rfVisuals.dispose();
     electronFlow.dispose();
     componentFlow.dispose();
     signalPulses.dispose();

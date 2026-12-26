@@ -286,6 +286,16 @@ function hardwarePackage(group, part, definition) {
     }
     const ceramicFace = box(group, 1.02, .86, .12, 0, 0, .63, 0xf6f5e9, { emissive: 0x518dd4, emissiveIntensity: 0 });
     group.userData.powerIndicator = ceramicFace.material;
+  } else if (type === 'rf_receiver' || type === 'rf_transmitter') {
+    box(group, 1.15, .76, .082, 0, 0, .39, 0x236756, { roughness: .61 });
+    box(group, .31, .29, .075, -.26, 0, .464, CASE);
+    box(group, .21, .22, .08, .03, -.13, .465, STEEL, { metalness: .7 });
+    for (let index = 0; index < 5; index += 1) {
+      box(group, .027, .49, .008, .22 + index * .06, 0, .438, COPPER, { metalness: .65 });
+    }
+    group.userData.rfIndicator = box(group, .077, .051, .022, -.43, .23, .448,
+      0x30a8ca, { emissive: 0x33b8ee, emissiveIntensity: 0 }).material;
+    text(group, definition.symbol, -.19, -.26, .44, .44, .11);
   } else if (type === 'rf_antenna') {
     const flexible = record?.package === 'Flexible PCB';
     box(group, 1.10, .61, flexible ? .055 : .19, 0, 0, .48, flexible ? 0xb28343 : 0xe2d6bc);
@@ -363,6 +373,18 @@ export function physicalComponentModel(component, useCad = true) {
     const height = type === 'flex_sensor' ? .26 : .48;
     box(group, 1.14, height, .04, 0, 0, .43, 0x352f24, {}, .09);
     box(group, .91, height * .63, .014, 0, 0, .46, 0x9b7c42, {}, .07);
+  } else if (definition?.category === 'Integrated circuits') {
+    const bodyLength = Math.max(.9, ...pins.map((pin) => Math.abs(pin.y) * 2 + .26));
+    box(group, 1.16, bodyLength, .31, 0, 0, .54, 0x262b2f, { roughness: .48 }, .043);
+    cylinder(group, .062, .009, -.43, bodyLength / 2 - .14, .697, 0x777e81, 'z');
+    for (const pin of pins) {
+      const direction = Math.sign(pin.x);
+      box(group, .23, .065, .036, direction * .64, pin.y, .51,
+        STEEL, { metalness: .80, roughness: .28 }, .015).userData.previewLead = true;
+      box(group, .046, .063, .167, direction * .755, pin.y, .43,
+        STEEL, { metalness: .80, roughness: .28 }, .014).userData.previewLead = true;
+    }
+    text(group, definition.symbol, 0, .03, .698, .94, .18, '#b9c4c6');
   } else if (definition?.hardware) {
     hardwarePackage(group, component, definition);
   } else if (type === 'resistor') {

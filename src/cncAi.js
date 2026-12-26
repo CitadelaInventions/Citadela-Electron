@@ -1,3 +1,5 @@
+import { addAdvancedValues } from './cncFormControls.js';
+
 export function createCncAi({ command, showPath, getPrograms, runProgram }) {
   const field = (name) => document.getElementById(`cncAi${name}`);
   const form = field('Form');
@@ -14,6 +16,9 @@ export function createCncAi({ command, showPath, getPrograms, runProgram }) {
   let shownProgram;
   const stage = field('Stage');
   const programText = field('ProgramText');
+  const advanced = addAdvancedValues(form, ['safe', 'xyFeed', 'zFeed']);
+  const edited = new Set();
+  form.addEventListener('input', ({ target }) => { if (target.name && target.name !== 'prompt') edited.add(target.name); });
 
   function log(message) {
     field('Activity').hidden = false;
@@ -37,15 +42,21 @@ export function createCncAi({ command, showPath, getPrograms, runProgram }) {
     const connected = Boolean(state?.connected);
     const idle = connected && !state.busy && state.state === 'Idle';
     const homed = Boolean(connected && state.homed && !state.positionUnverified);
-    const ready = homed && idle && state.workSystem === 'G54' && state.work && state.machine && state.workArea?.z &&
+    const workSystem = state?.workSystem;
+    field('SafeLabel').textContent = `Safe ${workSystem ?? 'work'} Z (mm)`;
+    if (state?.work && state.workArea?.z && !edited.has('safe') && !advanced.open && !waiting && !running) {
+      const auto = Math.min(state.workArea.z.max, Math.max(state.work.z, state.workArea.z.min, 5));
+      form.elements.safe.value = auto.toFixed(3);
+    }
+    const ready = homed && idle && /^G5[4-9]$/.test(workSystem ?? '') && state.work && state.machine && state.workArea?.z &&
       state.spindle === 0 && !state.probeTriggered && !locked;
     field('Homing').textContent = !connected ? 'Connect the controller in Machine.'
-      : !homed ? 'Homing required.' : ready ? 'Homing verified · G54 ready.'
+      : !homed ? 'Homing required.' : ready ? `Homing verified · ${workSystem} ready.`
         : state.spindle !== 0 || state.probeTriggered ? 'Homing verified · stop the spindle and release the probe.'
-          : 'Homing verified · waiting for idle G54 and valid travel bounds.';
+          : 'Homing verified · waiting for an idle fixture and valid travel bounds.';
     field('Home').disabled = unavailable || waiting || running || !connected || state.busy || !['Idle', 'Alarm'].includes(state.state);
     field('Refresh').disabled = !connected;
-    if (review && !running && (!homed || review.connectionId !== state.connectionId || review.homeId !== state.homeId ||
+    if (review && !running && (!homed || review.connectionId !== state.connectionId || review.homeId !== state.homeId || review.workSystem !== workSystem ||
       (state.work && ['x', 'y', 'z'].some((axis) => Math.abs(state.work[axis] - review.start[axis]) > .005)))) {
       clearPlan();
       answer.textContent = 'The machine setup changed. Preview a new plan.';
@@ -61,7 +72,6 @@ export function createCncAi({ command, showPath, getPrograms, runProgram }) {
         stopped: 'Controller stopped', failed: 'The controller reported a fault' }[job.phase];
       log(`${label}${job.message ? ` · ${job.message}` : ''}.`);
     }
-    for (const input of form.querySelectorAll('input, textarea')) input.disabled = waiting || running;
   }
   async function act(action, request) {
     error.textContent = '';
@@ -85,14 +95,15 @@ export function createCncAi({ command, showPath, getPrograms, runProgram }) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (field('Prepare').disabled) return;
-    const { prompt, safe, xyFeed, zFeed } = Object.fromEntries(new FormData(form));
-    const { connectionId, homeId } = live;
+    const request = Object.fromEntries(new FormData(form));
+    const { prompt, safe, xyFeed, zFeed } = request;
+    const { connectionId, homeId, workSystem } = live;
     const programs = getPrograms();
     clearPlan();
     waiting = true;
     runningKey = lastPhase = null;
     field('ActivityLog').replaceChildren();
-    log(`Verified homing and idle G54 at X ${live.work.x.toFixed(3)}, Y ${live.work.y.toFixed(3)}, Z ${live.work.z.toFixed(3)} mm.`);
+    log(`Verified homing and idle ${workSystem} at X ${live.work.x.toFixed(3)}, Y ${live.work.y.toFixed(3)}, Z ${live.work.z.toFixed(3)} mm.`);
     log(`Asked Qwen 4B to interpret the request with ${programs.length} available program${programs.length === 1 ? '' : 's'} and the homed workspace.`);
     answer.textContent = 'Qwen 4B is preparing a preview…';
     paint(live, locked);
@@ -101,8 +112,8 @@ export function createCncAi({ command, showPath, getPrograms, runProgram }) {
     answer.textContent = result?.answer || '';
     if (result?.answer) log(`Model interpretation · ${result.answer}`);
     if (!result && error.textContent) log(error.textContent);
-    if (result?.token) {
-      review = { ...result, connectionId, homeId };
+    if (result?.token && Object.entries(request).every(([name, value]) => form.elements[name].value === value)) {
+      review = { ...result, connectionId, homeId, workSystem };
       for (const check of result.checks ?? []) log(check);
       log('Waiting for operator confirmation.');
       if (result.program) {
@@ -132,7 +143,7 @@ export function createCncAi({ command, showPath, getPrograms, runProgram }) {
     if (result?.started) { runningKey = result.key; review = null; }
     else clearPlan();
     answer.textContent = result?.canceled ? 'Motion canceled.' : result?.position
-      ? `Complete · G54 X ${result.position.x.toFixed(3)} · Y ${result.position.y.toFixed(3)} · Z ${result.position.z.toFixed(3)} mm`
+      ? `Complete · ${live?.workSystem ?? 'Work'} X ${result.position.x.toFixed(3)} · Y ${result.position.y.toFixed(3)} · Z ${result.position.z.toFixed(3)} mm`
       : result?.started ? `Reviewed ${currentReview.program.name} · see live progress above.` : '';
     if (answer.textContent) log(answer.textContent);
     else if (error.textContent) log(error.textContent);

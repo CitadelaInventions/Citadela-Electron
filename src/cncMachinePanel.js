@@ -87,6 +87,9 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
   function currentJogBlock() {
     if (!live.connected) return 'Connect a CNC controller to jog.';
     if (live.state !== 'Idle' || live.busy) return 'Wait for Idle before jogging.';
+    if (live.positionUnverified || (live.softLimits !== null && (!live.homed || !live.workArea))) {
+      return 'Home the machine to verify the jogging limits.';
+    }
     if (!isWorkSystem(live.workSystem) || !live.work) return 'Workspace jogging requires a live work position.';
     const minimumZ = jogClearance();
     if (!Number.isFinite(minimumZ)) return 'Enter a valid surface Z and clearance.';
@@ -95,7 +98,8 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
   }
 
   function canStep() {
-    return live.connected && !live.busy && !live.job?.active && live.state === 'Idle' && !stepPending;
+    return live.connected && !live.busy && !live.job?.active && live.state === 'Idle' && !stepPending &&
+      !live.positionUnverified && (live.softLimits === null || Boolean(live.homed && live.workArea && live.work));
   }
 
   function paintJog() {
@@ -183,7 +187,8 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
     const sizes = live.travel && ['x', 'y', 'z'].map((axis) => live.travel[axis]);
     node('cncSoftLimitState').textContent = `Firmware soft limits ($20) · ${live.softLimits == null ? '—' : live.softLimits ? 'On' : 'Off'}` +
       (sizes?.every(Number.isFinite) ? ` · XYZ travel ${sizes.join(' × ')} mm` : '') +
-      (live.softLimits && !live.workArea ? ' · Home in Citadela to show work bounds.' : '');
+      (live.homed && live.workArea ? ' · Citadela jog bounds active.'
+        : live.connected ? ' · Home in Citadela to enable bounded jogging.' : '');
     const activePosition = live.work ?? live.machine;
     for (const axis of ['x', 'y', 'z']) node(`cncDro-${axis}`).textContent = activePosition?.[axis].toFixed(3) ?? '—';
     const frame = live.work ? (live.workSystem || 'Work') : live.machine ? 'Machine' : 'Live machine';

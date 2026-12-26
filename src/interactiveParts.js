@@ -1,4 +1,5 @@
 import { educationChips, educationChipBranches, educationChipState, isEducationChip } from './educationChips.js';
+import { logicIcDefinitions, logicIcInfo, logicIcBranches, logicIcState } from './logicIcCatalog.js';
 
 const pins = (left, right) => [left, right].flatMap((side, index) => side.map(([id, label], row) =>
   ({ id, label, x: index ? .65 : -.65, y: (side.length - 1 - row * 2) * .19 })));
@@ -60,6 +61,7 @@ export const interactiveParts = [
     { closed: false }, [toggle('closed', 'Close both poles')],
     'The lever closes or opens two independent circuits together.'),
   ...educationChips,
+  ...logicIcDefinitions,
 ];
 
 const bounded = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -82,6 +84,8 @@ function infraredLow(seconds, command) {
 }
 
 export function interactiveBranches(type, p, differential, time, state = {}) {
+  const chip = logicIcInfo(type);
+  if (chip) return logicIcBranches(chip, differential, state);
   if (isEducationChip(type)) return educationChipBranches(type, differential, state);
   const switchR = (on) => on ? .05 : 1e10;
   if (type === 'flex_sensor') return [['a', 'b', 10000 + bounded(p.angleDegrees, 0, 180) * 167]];
@@ -119,6 +123,8 @@ export function interactiveBranches(type, p, differential, time, state = {}) {
 }
 
 export function updateInteractiveState(type, p, differential, time, previous = {}) {
+  const chip = logicIcInfo(type);
+  if (chip) return logicIcState(chip, differential, previous);
   if (isEducationChip(type)) return educationChipState(type, differential, previous);
   if (type === 'ir_receiver') return p.transmit ? { irAt: previous.irAt ?? time } : {};
   if (!sonar(type) || differential('vcc', 'gnd') < 4) return {};

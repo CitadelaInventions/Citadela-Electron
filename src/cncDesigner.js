@@ -1,4 +1,5 @@
 import { DEFAULT_STOCK, designGeometry, planCncDesign } from './cncDesignModel.js';
+import { addAdvancedValues } from './cncFormControls.js';
 import { svgArtworkPaths, traceImage, traceText } from './cncArtwork.js';
 import { createCncDesignView3d } from './cncDesignView3d.js';
 import { effectiveCutDiameter } from './pcbMilling.js';
@@ -109,6 +110,7 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem
   const svg = lookup('cncDesignPlan');
   const perspective = lookup('cncDesignPerspective');
   const stockForm = lookup('cncDesignStock');
+  addAdvancedValues(stockForm, ['stepDown', 'feed', 'plunge', 'spindle']);
   const itemForm = lookup('cncDesignItem');
   const itemPicker = lookup('cncDesignItems');
   const shapePicker = lookup('cncDesignShape');

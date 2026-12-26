@@ -1,5 +1,6 @@
 import { createComponent, getComponentDefinition } from './componentCatalog.js';
 import { isEducationChip } from './educationChips.js';
+import { logicIcInfo } from './logicIcCatalog.js';
 
 const directions = {
   vsource: 'Connect the load between positive and negative. Use the negative terminal as the return reference.',
@@ -66,6 +67,8 @@ const directions = {
   darlington_npn: 'Use a base resistor and place the load on the collector. The model shows the larger current gain of the Darlington pair.',
   connector: 'Wire each signal to its own contact. This example measures the voltage at one contact. Consult the part drawing for the package pinout.',
   rf_antenna: 'Identify the RF feed and reference return. Select a catalog part and use the datasheet for operating bands and board clearance.',
+  rf_transmitter: 'Drive Data in high to send a burst. The receiver drives its output high when it detects the same channel.',
+  rf_receiver: 'Enable the transmitter and check the receiver output. The parts need matching channel frequencies and power on both sides.',
   peltier: 'Vary the DC drive and compare the estimated heat pumping. Reversing the voltage swaps the marked face between cold and hot.',
   segment_display: 'Each segment has its own LED junction. Drive A through a resistor and use COM for the shared return on a common-cathode display.',
   i2c_screen: 'Power the screen and connect SDA and SCL to the host bus. The example shows the screen’s supply state and its four wiring connections.',
@@ -107,7 +110,19 @@ function build(type, overrides) {
   };
   let controls = [];
   let guide = definition.guide || directions[type] || directions[model];
-  if (isEducationChip(type)) {
+  const logic = logicIcInfo(type);
+  if (logic) {
+    const power = source(5, 'logic-supply', -4.5, 0);
+    connect(power, 'p', target, 'vcc');
+    ground(target, 'gnd');
+    const driver = add('logic_input', 'driver', 'Logic input', -3.1, 2.2, { value: false });
+    connect(driver, 'out', target, logic.input);
+    for (const pin of logic.high) connect(power, 'p', target, pin);
+    const consumer = load('output-load', 4.1, -.4, 10000);
+    connect(target, logic.output, consumer, 'a');
+    ground(consumer, 'b');
+    controls = [toggle(driver, 'value', 'Drive input high')];
+  } else if (isEducationChip(type)) {
     const power = source(5, 'supply', -4.6, -.5);
     connect(power, 'p', target, 'vcc');
     ground(target, 'gnd');
@@ -284,7 +299,18 @@ function build(type, overrides) {
     connect(resistor, 'b', target, target.params.commonAnode ? 'com' : 'a');
     ground(target, target.params.commonAnode ? 'a' : 'com');
     controls = [drive(power)];
-  } else if (model === 'connector' || model === 'rf_antenna') {
+  } else if (['rf_transmitter', 'rf_receiver', 'rf_antenna'].includes(model)) {
+    const power = source(5, 'radio-supply', -4, -2.7);
+    const tx = model === 'rf_receiver' ? add('rf_transmitter', 'radio-tx', 'RF transmitter', -3, 0, {}) : target;
+    const rx = model === 'rf_receiver' ? target : add('rf_receiver', 'radio-rx', 'RF receiver', 3.3, 0, {});
+    const driver = add('logic_input', 'radio-data', 'Transmit', -4.4, 2, { value: false });
+    const meter = add('voltmeter', 'radio-meter', 'Received voltage', 4.7, 2.2, {});
+    if (model !== 'rf_antenna') connect(power, 'p', tx, 'vcc');
+    connect(power, 'p', rx, 'vcc');
+    connect(driver, 'out', tx, model === 'rf_antenna' ? 'feed' : 'data'); ground(tx, 'gnd');
+    ground(rx, 'gnd'); connect(rx, 'out', meter, 'a'); ground(meter, 'b');
+    controls = [toggle(driver, 'value', 'Transmit RF signal')];
+  } else if (model === 'connector') {
     const power = source(1);
     const meter = add('voltmeter', 'contact-meter', 'Contact voltage', 3.4, 0, {});
     const [pin, reference] = definition.pins;

@@ -1,4 +1,5 @@
 import { parseGcode } from './gcodePreview.js';
+import { planOpticalSweep } from './opticalSweep.js';
 import { boardRectangle, detectBoardEdges, matchBoardEdges } from './opticalBoardEdges.js';
 import { fitOpticalAlignment, unchangedAlignment, opticalPoint, opticalCameraOffset, opticalCutPaths, opticalFrame,
   sameOpticalFrame, inspectionSamples, inspectGroove, opticalSections, makeOpticalProgram } from './opticalMillModel.js';
@@ -22,7 +23,8 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   const axisJog = [...document.querySelectorAll('[data-optical-jog]')];
   const keepDisabled = ['CameraToggle', 'UseLoaded', 'File', 'Center', 'PickA', 'PickB', 'CaptureA', 'CaptureB', 'Align',
     'UseWorkSystem', 'JogCursor', 'Test', 'Start', 'Repair', 'Mill', 'DetectEdges', 'NextCorner', 'AcceptEdges',
-    'EdgeX', 'EdgeY', 'EdgeAngle', 'StockW', 'StockH', 'StockX', 'StockY'].map(id);
+    'EdgeX', 'EdgeY', 'EdgeAngle', 'StockW', 'StockH', 'StockX', 'StockY', 'Sweep', 'SweepBounds', 'CurrentScanZ',
+    'SweepMinX', 'SweepMinY', 'SweepMaxX', 'SweepMaxY'].map(id);
   let state, stream, cameraAttempt = 0, visible = false, drawing, alignment, frame, pick = null, target = null;
   let alignedView = false, clipDot, cameraDot;
   let crosshair = { x: .5, y: .5 };
@@ -132,7 +134,11 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
       ? `This file uses ${drawing.workSystem}. Detect the board edges or capture reference marks to align it in the active work offset.` : '';
     const alignedSystem = frame?.workSystem ?? activeSystem;
     id('PlanAligned').textContent = alignedSystem ? `Aligned ${alignedSystem}` : 'Aligned workspace';
-    id('DetectEdges').disabled ||= !drawing || !ready || !stream;
+    id('DetectEdges').disabled ||= !ready;
+    id('Sweep').disabled ||= !ready;
+    id('SweepBounds').disabled ||= !ready;
+    id('CurrentScanZ').disabled ||= !ready;
+    id('DetectEdges').title = ready ? '' : 'Connect an idle, homed controller and stop the spindle.';
     id('NextCorner').disabled ||= !detected;
     id('AcceptEdges').disabled ||= !ready || !proposed || !sameOpticalFrame(detected?.frame, opticalFrame(state));
     id('EdgeStatus').textContent = edgeError || (detected
@@ -164,11 +170,11 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   function renderPlan() {
     map.replaceChildren();
     clipDot = cameraDot = null;
-    if (!drawing) { map.setAttribute('viewBox', '0 0 160 80'); return; }
+    if (!drawing && (!detected || !alignedView)) { map.setAttribute('viewBox', '0 0 160 80'); return; }
     const transform = proposed?.alignment ?? alignment;
     const aligned = alignedView && transform;
     const planTransform = aligned ? (point) => opticalPoint(transform, point) : (point) => point;
-    const outline = (proposed?.stock.corners ?? acceptedStock ?? drawing.outline).map(planTransform);
+    const outline = (proposed?.stock.corners ?? acceptedStock ?? drawing?.outline ?? []).map(planTransform);
     const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
     const addToBounds = ({ x, y }) => {
       bounds.minX = Math.min(bounds.minX, x); bounds.maxX = Math.max(bounds.maxX, x);
@@ -177,7 +183,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     for (const point of outline) addToBounds(point);
     const observed = alignedView ? detected?.rectangle.corners : null;
     for (const point of observed ?? []) addToBounds(point);
-    const paths = drawing.paths.map(({ points }) => points.map((point) => {
+    const paths = (drawing?.paths ?? []).map(({ points }) => points.map((point) => {
       const world = planTransform(point);
       addToBounds(world);
       return world;
@@ -226,7 +232,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
       cross.moveTo(x, y + sign * 5); cross.lineTo(x, y + sign * arm);
     }
     cross.stroke();
-    if (detected && state?.work && Math.hypot(state.work.x - detected.work.x, state.work.y - detected.work.y) < .02) {
+    if (detected?.image && state?.work && Math.hypot(state.work.x - detected.work.x, state.work.y - detected.work.y) < .02) {
       cross.strokeStyle = '#ffbf69';
       cross.beginPath();
       for (const [index, point] of detected.image.corners.entries()) {
@@ -248,9 +254,15 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   }
 
   function importProgram({ file, program, surface, outline }) {
+    const measured = detected;
     drawing = { file, ...opticalCutPaths(program, surface), outline: Array.isArray(outline) ? outline : [], workSystem: program.workSystem };
     alignedView = false;
     clearAlignment();
+    if (measured && sameOpticalFrame(measured.frame, opticalFrame(state))) {
+      detected = measured;
+      frame = measured.frame;
+      proposeEdges();
+    }
     reference.forEach((mark) => { mark.x.value = mark.y.value = ''; });
     const count = drawing.paths.length;
     id('Source').textContent = `${file} · ${count} passes${drawing.skipped ? ` · ${drawing.skipped} ramp or drill moves skipped` : ''}`;
@@ -364,6 +376,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   }
 
   function programmedStock() {
+    if (!drawing) throw new Error('Board corners detected. Load an isolation program to preview the alignment.');
     if (drawing.outline.length >= 4) {
       const fit = boardRectangle(drawing.outline);
       const area = Math.abs(drawing.outline.reduce((sum, p, i, all) => {
@@ -406,14 +419,15 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     void withOperation(async (token) => {
       clearAlignment();
       const initial = await command('snapshot');
-      const edgeFrame = checkIdle(initial, setup);
+      const edgeFrame = checkIdle(initial);
+      if (!stream) await startCamera();
       if (!stream || ![setup.offsetX, setup.offsetY, setup.angle, setup.pixelsPerMm].every(Number.isFinite) || setup.pixelsPerMm <= 0) {
         throw new Error('Start the camera and verify its calibration.');
       }
       await waitForCameraFrame();
       if (token.cancelled || !stream) return;
       const current = await command('snapshot');
-      if (!sameOpticalFrame(edgeFrame, checkIdle(current, setup)) ||
+      if (!sameOpticalFrame(edgeFrame, checkIdle(current)) ||
           Math.hypot(current.work.x - initial.work.x, current.work.y - initial.work.y) > .005) {
         throw new Error('The board image moved. Stop the machine and detect the edges again.');
       }
@@ -427,16 +441,78 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
         const offset = opticalCameraOffset(setup, { x: point.x / pixels.width, y: point.y / pixels.height }, pixels.width, pixels.height);
         return { x: current.work.x + offset.x, y: current.work.y + offset.y };
       }));
-      detected = { image, rectangle, frame: edgeFrame, work: { ...current.work } };
-      frame = edgeFrame;
-      corner = 0;
-      for (const name of ['EdgeX', 'EdgeY', 'EdgeAngle']) id(name).value = '0';
-      proposeEdges();
-      if (!proposed && !edgeError.startsWith('Enter')) {
-        corner = 1;
-        proposeEdges();
-      }
+      acceptDetection({ image, rectangle, frame: edgeFrame, work: { ...current.work } });
       report('Detected board edges. Review the overlay before applying the alignment.');
+    });
+  });
+
+  function acceptDetection(result) {
+    detected = result;
+    frame = result.frame;
+    corner = 0;
+    for (const name of ['EdgeX', 'EdgeY', 'EdgeAngle']) id(name).value = '0';
+    proposeEdges();
+    if (drawing && !proposed && edgeError.startsWith('Detected size')) { corner = 1; proposeEdges(); }
+  }
+
+  id('CurrentScanZ').addEventListener('click', () => {
+    if (!Number.isFinite(state?.work?.z)) return;
+    form.elements.scanZ.value = coord(state.work.z);
+    form.elements.scanZ.dispatchEvent(new Event('change', { bubbles: true }));
+    report(`Camera travel set to work Z ${coord(state.work.z)} mm. Confirm clearance before scanning.`);
+  });
+  const sweepFields = { minX: 'SweepMinX', minY: 'SweepMinY', maxX: 'SweepMaxX', maxY: 'SweepMaxY' };
+  id('SweepBounds').addEventListener('click', () => {
+    if (!state?.workArea?.x || !state.workArea.y) return;
+    const setup = fields();
+    const inset = Math.min(20, Math.min(overlay.width, overlay.height) / Math.max(1, setup.pixelsPerMm) / 4);
+    const region = { minX: state.workArea.x.min + setup.offsetX + inset, maxX: state.workArea.x.max + setup.offsetX - inset,
+      minY: state.workArea.y.min + setup.offsetY + inset, maxY: state.workArea.y.max + setup.offsetY - inset };
+    for (const [key, name] of Object.entries(sweepFields)) id(name).value = coord(region[key]);
+  });
+  id('Sweep').addEventListener('click', () => {
+    const setup = fields();
+    void withOperation(async (token) => {
+      const initial = await command('snapshot');
+      const sweepFrame = checkIdle(initial);
+      if (!stream) await startCamera();
+      if (!stream || token.cancelled) return;
+      if (!Number.isFinite(setup.scanZ) || Math.abs(initial.work.z - setup.scanZ) > .02) {
+        throw new Error('Jog Z to a height that clears the board and clamps, then choose Use current Z for camera travel.');
+      }
+      const region = Object.fromEntries(Object.entries(sweepFields).map(([key, name]) => [key, id(name).valueAsNumber]));
+      const image = { width: video.videoWidth, height: video.videoHeight };
+      const offsetAt = (x, y) => opticalCameraOffset(setup, { x, y }, image.width, image.height);
+      const settings = planOpticalSweep(region, image, setup.pixelsPerMm, offsetAt(.5, .5), initial.workArea, setup.angle);
+      const frames = settings.stops.length;
+      const settling = Math.ceil(frames * setup.settle / 60000);
+      const duration = frames > 100 && settling > 0 ? ` Allow at least ${settling} min for camera settling, plus travel time.` : '';
+      if (!window.confirm(`Capture ${frames} images at ${sweepFrame.workSystem} Z ${coord(setup.scanZ)} mm?${duration} Verify cutter, camera and clamp clearance before the machine moves.`)) return;
+      clearAlignment();
+      pixels.width = settings.width;
+      pixels.height = settings.height;
+      const origin = offsetAt(0, 0), right = offsetAt(1, 0), bottom = offsetAt(0, 1);
+      const scale = settings.pixelsPerMm;
+      for (const [index, stop] of settings.stops.entries()) {
+        report(`Scanning workspace · ${index + 1} of ${settings.stops.length} images`);
+        await move(token, moveRequest(stop, setup, sweepFrame));
+        await delay(setup.settle);
+        await waitForCameraFrame();
+        if (token.cancelled || !stream) return;
+        const current = await command('snapshot');
+        if (!sameOpticalFrame(sweepFrame, checkIdle(current, setup))) throw new Error('The active work offset changed during the workspace scan.');
+        camera.setTransform((right.x - origin.x) * scale / image.width, (origin.y - right.y) * scale / image.width,
+          (bottom.x - origin.x) * scale / image.height, (origin.y - bottom.y) * scale / image.height,
+          (current.work.x + origin.x - region.minX) * scale, (region.maxY - current.work.y - origin.y) * scale);
+        camera.drawImage(video, 0, 0);
+      }
+      camera.resetTransform();
+      try {
+        const found = detectBoardEdges(camera.getImageData(0, 0, pixels.width, pixels.height), { mosaic: true });
+        const corners = found.corners.map(({ x, y }) => ({ x: region.minX + x / scale, y: region.maxY - y / scale }));
+        acceptDetection({ rectangle: boardRectangle(corners), frame: sweepFrame });
+        report('Workspace scan found the board corners. Review the detected outline.');
+      } catch (error) { edgeError = unroll(error); throw error; }
     });
   });
   id('NextCorner').addEventListener('click', () => { corner = (corner + 1) % 4; proposeEdges(); });

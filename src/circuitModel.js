@@ -3,6 +3,7 @@ import { UNO_ALIASES, UNO_IO_PINS, UNO_PINS } from './arduinoUno.js';
 import { MIN_SOLVER_STEP_SECONDS } from './timePhysics.js';
 import { segmentPins } from './hardwareDefinitions.js';
 import { interactiveBranches, updateInteractiveState } from './interactiveParts.js';
+import { advanceRf } from './rfNetwork.js';
 
 const OPEN_RESISTANCE = 1e10;
 const GMIN = 1e-10;
@@ -363,6 +364,15 @@ function stampComponents(system, topo, guess, state, dt, rate, bootstrap = false
       }
       case 'connector':
       case 'rf_antenna': break;
+      case 'rf_transmitter':
+      case 'rf_receiver': {
+        conductance(node(component, 'vcc'), node(component, 'gnd'), 1 / 500);
+        const receiver = state.rf?.receivers?.[component.id];
+        if (receiver?.powered) {
+          conductance(node(component, 'out'), node(component, receiver.high ? 'vcc' : 'gnd'), 1 / 80);
+        }
+        break;
+      }
       case 'aux_switched':
         if (!p.plugged) for (const pin of ['tip', 'ring']) {
           conductance(node(component, pin), node(component, `${pin}_nc`), 50);
@@ -812,8 +822,22 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
         });
         break;
       }
-      case 'connector':
-      case 'rf_antenna': record(component, 0, 0, 0); break;
+      case 'connector': record(component, 0, 0, 0); break;
+      case 'rf_antenna': record(component, v(component, 'feed') - v(component, 'gnd'), 0, 0,
+        { transmitting: Boolean(oldState.rf?.transmitters?.[component.id]?.high) }); break;
+      case 'rf_transmitter':
+      case 'rf_receiver': {
+        const supply = v(component, 'vcc') - v(component, 'gnd');
+        const link = oldState.rf?.receivers?.[component.id];
+        const out = v(component, 'out') - v(component, 'gnd');
+        const outputCurrent = link?.powered ? (out - (link.high ? supply : 0)) / 80 : 0;
+        const supplyCurrent = supply / 500 - (link?.high ? outputCurrent : 0);
+        pair(component, 'vcc', 'gnd', supply / 500);
+        if (link?.powered) pair(component, 'out', link.high ? 'vcc' : 'gnd', outputCurrent);
+        record(component, link ? out : supply, supplyCurrent, supply * supplyCurrent,
+          link ?? { transmitting: Boolean(oldState.rf?.transmitters?.[component.id]?.high) });
+        break;
+      }
       case 'aux_switched': {
         let total = 0;
         let power = 0;
@@ -1358,6 +1382,7 @@ export function analyzeCircuit(document, dt = 1 / 60, previousState = null, unoO
     }
   }
   const oldState = { ...previousState, unoOutputs, servoPulses };
+  oldState.rf = advanceRf(topo.components, paramsOf, oldState);
   const rate = derivative(oldState, timeStep, integrate && !sampleOnly);
   if (!topo.nodes.length) return {
     nodeVoltages: {}, pinNodes: {}, pinCurrents: {}, wireCurrents: {},
@@ -1390,7 +1415,7 @@ export function analyzeCircuit(document, dt = 1 / 60, previousState = null, unoO
     'photodiode', 'rgb_led', 'npn', 'pnp', 'nmos', 'pmos', 'thermocouple',
     'solar_cell', 'varistor', 'phototransistor', 'bridge_rectifier',
     'and', 'or', 'not', 'nand', 'nor', 'xor', 'xnor', 'comparator', 'opamp', 'relay',
-    'arduino_uno', 'arduino_nano', 'servo', 'touch_sensor', 'segment_display', 'interactive_part',
+    'arduino_uno', 'arduino_nano', 'servo', 'touch_sensor', 'segment_display', 'interactive_part', 'rf_receiver',
   ].includes(electricalModelOf(component)));
   let converged = !nonlinear;
   let solved = null;
@@ -1434,7 +1459,8 @@ export function analyzeCircuit(document, dt = 1 / 60, previousState = null, unoO
       motorCurrents: oldState.motorCurrents,
     };
   }
-  return { nodeVoltages, pinNodes: topo.pinNodes, ...measured, warnings: [...new Set(topo.warnings)], converged };
+  measured.state.rf = oldState.rf;
+  return { nodeVoltages, pinNodes: topo.pinNodes, ...measured, rf: oldState.rf, warnings: [...new Set(topo.warnings)], converged };
 }
 
 export function createDefaultCircuit() {

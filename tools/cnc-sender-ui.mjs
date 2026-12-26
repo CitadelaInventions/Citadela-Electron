@@ -180,6 +180,8 @@ export async function checkCncSender(page, app, profile) {
     await machinePanel.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('cncDroFrame').textContent === 'G54 · mm' && !document.getElementById('cncHome').disabled);
     await page.getByRole('tab', { name: 'CNC AI' }).click();
+    await page.locator('#cncAiPanel textarea[name="prompt"]').pressSequentially('Move X20');
+    assert.equal(await page.locator('#cncAiPanel textarea[name="prompt"]').inputValue(), 'Move X20');
     assert.equal(await page.locator('#cncAiPrepare').isDisabled(), true);
     assert.match(await page.locator('#cncAiHoming').textContent(), /Homing required/);
     await assert.rejects(page.evaluate(() => window.cncMachine.command('ai-prepare', { prompt: 'Move X20', safe: 5, xyFeed: 200, zFeed: 60 })), /Home the connected machine/);
@@ -187,9 +189,30 @@ export async function checkCncSender(page, app, profile) {
     await page.getByRole('tab', { name: 'Machine' }).click();
     const keyboard = machinePanel.getByRole('button', { name: 'Keyboard jog' });
     const up = machinePanel.getByRole('button', { name: 'Jog Y positive' });
+    assert.equal(await up.isDisabled(), true);
+    await machinePanel.getByRole('button', { name: 'Home machine' }).click();
+    await page.waitForFunction(() => !document.getElementById('cncMinPos').disabled);
+    x = y = 6;
+    machineZ = 3;
+    await page.waitForFunction(() => document.getElementById('cncDro-y').textContent === '6.000');
+    const beforeLimit = received.length;
+    await assert.rejects(page.evaluate(() => window.cncMachine.command('jog', {
+      mode: 'work', x: 100, y: 6, minimumZ: 2, feed: 120,
+    })), /outside the verified travel/);
+    x = 80;
+    await page.waitForFunction(() => document.getElementById('cncDro-x').textContent === '80.000');
+    await assert.rejects(page.evaluate(() => window.cncMachine.command('jog', {
+      mode: 'step', axis: 'x', distance: 5, feed: 120,
+    })), /outside the verified travel/);
+    assert.ok(!received.slice(beforeLimit).some((block) => block.startsWith('$J=')));
+    x = 6;
+    await page.waitForFunction(() => document.getElementById('cncDro-x').textContent === '6.000');
     for (const [label, value] of [['XY step (mm)', '1.75'], ['Z step (mm)', '.2'],
       ['XY feed (mm/min)', '420'], ['Z feed (mm/min)', '65']]) {
-      await machinePanel.getByLabel(label, { exact: true }).fill(value);
+      const input = machinePanel.getByLabel(label, { exact: true });
+      await input.fill('');
+      await input.pressSequentially(value);
+      assert.equal(Number(await input.inputValue()), Number(value));
     }
     async function waitForStep(command) {
       await page.waitForFunction((text) => document.getElementById('cncConsoleLog').textContent.includes(text), command);
@@ -390,7 +413,7 @@ export async function checkCncSender(page, app, profile) {
     const stale = await page.evaluate(() => window.cncMachine.command('ai-prepare', { prompt: 'Move X20 Y15', safe: 5, xyFeed: 200, zFeed: 60 }));
     x += 2;
     await page.waitForFunction((position) => Number(document.getElementById('cncDro-x').textContent) === position, x);
-    await assert.rejects(page.evaluate((token) => window.cncMachine.command('ai-run', { token }), stale.token), /setup changed/);
+    await assert.rejects(page.evaluate((token) => window.cncMachine.command('ai-run', { token }), stale.token), /(?:setup|machine or work offset) changed/);
     assert.equal(received.length, commandsBefore);
     await ai.getByLabel('Request').fill('Move to X900');
     await ai.getByRole('button', { name: 'Preview AI plan' }).click();

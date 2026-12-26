@@ -54,12 +54,15 @@ export async function checkOpticalMillUi(page) {
       const draw = source.getContext('2d');
       let cut = true;
       let board = false;
+      let sweep = false;
       const paint = () => {
         draw.fillStyle = board ? '#292929' : '#b6b6b6';
         draw.fillRect(0, 0, 640, 360);
         if (board) {
           draw.fillStyle = '#d7a24a';
-          draw.fillRect(100, 150, 240, 120);
+          const work = window.opticalMockState?.work;
+          if (sweep && work) draw.fillRect(320 + (58 - work.x) * 60, 180 + (work.y - 57) * 60, 480, 240);
+          else draw.fillRect(100, 150, 240, 120);
         } else if (cut) {
           draw.fillStyle = '#383838';
           draw.fillRect(0, 173, 640, 14);
@@ -67,6 +70,7 @@ export async function checkOpticalMillUi(page) {
       };
       window.opticalMockUncut = () => { cut = false; paint(); };
       window.opticalMockBoard = () => { board = true; paint(); };
+      window.opticalMockSweep = () => { board = sweep = true; paint(); };
       navigator.mediaDevices.getUserMedia = async () => {
         paint();
         const timer = setInterval(paint, 100);
@@ -142,7 +146,8 @@ export async function checkOpticalMillUi(page) {
     for (const [field, value] of Object.entries({ StockW: '4', StockH: '2', StockX: '10', StockY: '9' })) {
       await page.locator(`#optical${field}`).fill(value);
     }
-    await optical.getByRole('button', { name: 'Detect board edges' }).click();
+    assert.ok(await optical.getByText('Scan workspace for board corners', { exact: true }).first().isVisible());
+    await optical.getByRole('button', { name: 'Automatic Board Placement Detection' }).click();
     await page.waitForSelector('#opticalPlan .optical-detected-edge', { timeout: 10000 })
       .catch(async () => { throw new Error(await page.locator('#opticalStatus').textContent()); });
     await page.locator('#opticalEdgeX').fill('.15');
@@ -156,6 +161,19 @@ export async function checkOpticalMillUi(page) {
     assert.equal(workSystem, 'G55');
     assert.equal(lines.filter((line) => line === 'G21G90G17G94G55G0').length, 2);
     assert.ok(lines.every((line) => !/^N\d+M(?:2|30)$/.test(line)));
+    await tab.click();
+    await page.evaluate(() => window.opticalMockSweep());
+    await optical.getByText('Scan workspace for board corners', { exact: true }).first().click();
+    await optical.getByRole('button', { name: 'Use current Z for camera travel' }).click();
+    for (const [field, value] of Object.entries({ MinX: '54', MinY: '50', MaxX: '70', MaxY: '60' })) {
+      await page.locator(`#opticalSweep${field}`).fill(value);
+    }
+    const scanStart = lines.length;
+    await optical.getByRole('button', { name: 'Scan workspace for board corners' }).click();
+    await page.waitForFunction(() => document.getElementById('opticalStatus').textContent.startsWith('Workspace scan found'), null, { timeout: 20000 })
+      .catch(async () => { throw new Error(await page.locator('#opticalStatus').textContent()); });
+    assert.equal(lines.slice(scanStart).filter((line) => /^\$J=G21 G90 G53 X/.test(line)).length, 6);
+    assert.ok(lines.slice(scanStart).every((line) => !/^(?:N\d+)?M[34]S/.test(line)));
   } finally {
     page.off('dialog', accept);
     await page.evaluate(() => {

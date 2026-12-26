@@ -1416,3 +1416,7 @@ body[data-startup="revealing"] .app-shell { animation: citadela-workspace-in 230
 .catalog-reference-photo { width: clamp(56px, 17%, 100px); flex: none; display: grid; gap: .3rem; text-align: center; }
 .catalog-reference-photo img { width: 100%; aspect-ratio: 1.27; object-fit: contain; border-radius: .45rem; background: #e7f2ef; }
 .catalog-reference-photo small { color: var(--muted); font-size: .6rem; }
+.cnc-advanced { border: 1px solid var(--line); border-radius: 7px; padding: 8px; }
+.cnc-advanced > summary { cursor: pointer; font-size: .75rem; font-weight: 650; color: var(--brand-dark); }
+.cnc-advanced .cnc-setup { margin: 8px 0 0; }
+input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }

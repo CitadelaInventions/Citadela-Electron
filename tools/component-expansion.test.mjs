@@ -6,6 +6,9 @@ import { hardwareDefinitions } from '../src/hardwareDefinitions.js';
 import { interactiveParts, interactiveBranches, updateInteractiveState } from '../src/interactiveParts.js';
 import { catalogLabOptions, createExampleCircuit } from '../src/examples.js';
 import { educationChipBranches, educationChipState } from '../src/educationChips.js';
+import { logicIcDefinitions } from '../src/logicIcCatalog.js';
+import { freeSpaceLink } from '../src/rfNetwork.js';
+import { nominalPackageMm } from '../src/simulationPackages.js';
 
 const wire = (id, fromId, fromPin, toId, toPin) => ({ id,
   from: { componentId: fromId, pin: fromPin },
@@ -28,6 +31,36 @@ const powered = (type, params = {}, volts = 5) => {
 
 assert.equal(COMPONENT_LIST.length, 72 + hardwareDefinitions.length + interactiveParts.length);
 assert.equal(new Set(COMPONENT_LIST.map(({ type }) => type)).size, COMPONENT_LIST.length);
+assert.equal(logicIcDefinitions.length, 97);
+const def = (type) => COMPONENT_LIST.find((part) => part.type === type);
+assert.ok(nominalPackageMm({ type: 'ultrasonic_hcsr04' }, def('ultrasonic_hcsr04'))[0] >
+  5 * nominalPackageMm({ type: 'resistor' }, def('resistor'))[0]);
+const rfLink = freeSpaceLink(3, 433.92, 0);
+assert.ok(rfLink.delay > 9e-9 && rfLink.delay < 11e-9);
+assert.ok(freeSpaceLink(6, 433.92, 0).powerDbm < rfLink.powerDbm - 6);
+const rfSource = part('vsource', 'power', { voltage: 5, currentLimit: 2 });
+const rfData = part('logic_input', 'data', { value: true });
+const rfTx = part('rf_transmitter', 'tx');
+const rfRx = part('rf_receiver', 'rx');
+rfRx.x = 35;
+const rfGround = part('ground', 'ground');
+const rfCircuit = { components: [rfSource, rfData, rfTx, rfRx, rfGround], wires: [
+  wire('rf1', 'power', 'p', 'tx', 'vcc'), wire('rf2', 'power', 'p', 'rx', 'vcc'),
+  wire('rf3', 'ground', 'g', 'power', 'n'), wire('rf4', 'ground', 'g', 'tx', 'gnd'),
+  wire('rf5', 'ground', 'g', 'rx', 'gnd'), wire('rf6', 'data', 'out', 'tx', 'data'),
+] };
+let rfState;
+function radioStep() {
+  const result = analyzeCircuit(rfCircuit, .001, rfState);
+  rfState = result.state;
+  assert.ok(result.converged);
+  return result;
+}
+radioStep();
+assert.equal(radioStep().rf.receivers.rx.high, false, 'A remote receiver cannot observe a newly transmitted edge immediately.');
+assert.ok(radioStep().componentReadouts.rx.voltage > 4.5);
+rfRx.params.frequencyMHz = 470;
+assert.ok(radioStep().componentReadouts.rx.voltage < .01);
 for (const definition of COMPONENT_LIST) {
   assert.ok(definition.pins.length >= 1, `${definition.type} has no pins`);
   assert.ok(createComponent(definition.type, 0, 0, definition.type).params,

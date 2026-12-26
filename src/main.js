@@ -1,4 +1,5 @@
 import { COMPONENT_LIST, createComponent, getComponentDefinition } from './componentCatalog.js';
+import { installNumericKeyboard } from './cncFormControls.js';
 import { componentBehavior, componentBehaviorReadings } from './componentBehavior.js';
 import { terminalName } from './terminalNames.js';
 import { installTutorials } from './tutorials.js';
@@ -63,6 +64,7 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const viewport = $('viewport');
+installNumericKeyboard(document);
 const catalogExamples = document.createElement('optgroup');
 catalogExamples.label = 'Catalog labs';
 for (const { key, title } of catalogLabOptions) catalogExamples.append(new Option(title, key));
@@ -121,7 +123,8 @@ const units = {
   leakageResistance: 'Ω', baseResistance: 'Ω', saturationResistance: 'Ω',
   inputResistance: 'Ω', shuntResistance: 'Ω', coilResistance: 'Ω',
   contactResistance: 'Ω', outputResistance: 'Ω', capacitance: 'F', inductance: 'H',
-  frequency: 'Hz', pwmFrequency: 'Hz', gateLeakage: 'S', thermalResistance: '°C/W',
+  frequency: 'Hz', frequencyMHz: 'MHz', transmitDbm: 'dBm', sensitivityDbm: 'dBm',
+  pwmFrequency: 'Hz', gateLeakage: 'S', thermalResistance: '°C/W',
   thermalCapacity: 'J/°C', ambientTemperature: '°C', capacityAh: 'Ah',
   resistanceAt25: 'Ω', sensedTemperature: '°C', darkResistance: 'Ω',
   lightResistance: 'Ω', windingResistance: 'Ω', backEmfConstant: 'V·s/rad',
@@ -3217,6 +3220,8 @@ $('toggleSimulation').addEventListener('click', () => {
   publishSimulationFrame(true);
 });
 window.addEventListener('keydown', (event) => {
+  if (event.defaultPrevented || event.isComposing ||
+      event.target.closest?.('input, textarea, select, [contenteditable], [role="textbox"]')) return;
   if ($('workspaceOptions').open || $('cncImageDialog').open) return;
   if (activeTab === 'designer') { cncDesigner?.keyboard(event); return; }
   if (activeTab === 'cnc' || activeTab === 'optical') return;

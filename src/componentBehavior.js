@@ -74,7 +74,9 @@ const profiles = {
   cooling_fan: ['motor', 'Winding current creates torque that spins the fan. Rotor speed and load affect the current.'],
   darlington_npn: ['channel', 'A small base current controls a larger collector current through the high-gain transistor model.'],
   connector: ['port', 'Each contact is a separate connection for wiring to another circuit or cable. Check the datasheet before assigning physical pad numbers.'],
-  rf_antenna: ['port', 'Connect the antenna feed and return according to the datasheet. The terminals represent the interface used by the RF circuit.'],
+  rf_antenna: ['port', 'A high level across the feed and return radiates a simplified burst at the configured frequency.'],
+  rf_transmitter: ['port', 'Power the radio and drive Data in high to transmit an on-off keyed carrier.'],
+  rf_receiver: ['port', 'The powered receiver drives Data out high when a carrier on its channel arrives above its programmed sensitivity.'],
   peltier: ['heat', 'DC current transports heat between the ceramic faces. Reversing the direction of current swaps the hot and cold sides.'],
   segment_display: ['emission', 'Individual LED junctions light the segments and decimal point. The selected display model sets the polarity of the common terminal.'],
   i2c_screen: ['board', 'The supply powers the display module, and SDA and SCL carry its two-wire interface. The circuit shows the display’s supply state.'],
@@ -152,6 +154,13 @@ export function componentBehaviorReadings(part, readout,
   const heat = measured('Power', power, 'W');
   const modeText = modeLabel[mode] ?? mode;
   const p = part.params || {};
+  if (part.type === 'rf_receiver') return [
+    !readout.powered ? 'Unpowered' : readout.high ? 'Receiving · HIGH out' : 'Listening · LOW out',
+    v('Data out'), fixed('Signal', readout.powerDbm, ' dBm'), measured('Propagation delay', readout.delay, 's'),
+  ].filter(Boolean);
+  if (part.type === 'rf_antenna' || part.type === 'rf_transmitter') return [
+    readout.transmitting ? 'Transmitting' : 'Carrier off', `${p.frequencyMHz ?? 433.92} MHz`, v(),
+  ].filter(Boolean);
   if (getComponentDefinition(part.type)?.electricalModel === 'interactive_part') {
     return [v('Signal / terminal voltage'), i(), measured('Distance', readout.distanceCm, 'cm'),
       measured('Temperature', readout.temperatureC, '°C'), readout.echoHigh ? 'Echo high' : ''].filter(Boolean);

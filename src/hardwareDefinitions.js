@@ -77,7 +77,12 @@ export const hardwareDefinitions = [
   part('aux_trs_switched', 'AUX 3.5 mm five-terminal switched jack', 'Connectors', 'AUX', [
     ['tip', 'Tip'], ['ring', 'Ring'], ['sleeve', 'Sleeve'], ['tip_nc', 'Tip normal'], ['ring_nc', 'Ring normal'],
   ], { plugged: false }, { electricalModel: 'aux_switched', visualModel: 'connector', catalogGroup: 'aux_trrs' }),
-  part('rf_antenna', 'RF antenna', 'RF & wireless', 'ANT', [['feed', 'RF feed'], ['gnd', 'RF return']], {}),
+  part('rf_antenna', 'RF antenna', 'RF & wireless', 'ANT', [['feed', 'RF feed'], ['gnd', 'RF return']],
+    { frequencyMHz: 433.92, transmitDbm: 0 }),
+  part('rf_transmitter', 'Digital RF transmitter (OOK)', 'RF & wireless', 'RF TX',
+    [['vcc', 'VCC'], ['gnd', 'Ground'], ['data', 'Data in']], { frequencyMHz: 433.92, transmitDbm: 10 }),
+  part('rf_receiver', 'Digital RF receiver (OOK)', 'RF & wireless', 'RF RX',
+    [['vcc', 'VCC'], ['gnd', 'Ground'], ['out', 'Data out']], { frequencyMHz: 433.92, sensitivityDbm: -95 }),
   part('peltier', 'Peltier module', 'Loads', 'TEC', [['a', 'Positive'], ['b', 'Negative']],
     { resistance: 2, maxHeatPumped: 50, ratedCurrent: 6, maxDeltaTemperature: 65 }),
   part('segment_display', 'LED display (7 segments + decimal)', 'Displays', '7+DP',

@@ -143,7 +143,7 @@
               <div class="optical-layout">
                 <div class="optical-workspaces">
                   <section class="optical-card" aria-label="Live inspection camera">
-                    <header><h2>Camera</h2><button id="opticalCenter" class="pcb-tool" type="button">Center crosshair</button></header>
+                    <header><h2>Camera</h2><button id="opticalDetectEdges" class="pcb-tool pcb-route-tool" type="button">Automatic Board Placement Detection</button><button id="opticalCenter" class="pcb-tool" type="button">Center crosshair</button></header>
                     <div id="opticalViewfinder" class="optical-viewfinder">
                       <video id="opticalVideo" playsinline muted></video>
                       <p id="opticalCameraEmpty">Start the camera to see the board.</p>
@@ -175,7 +175,19 @@
                   </section>
                   <details class="optical-card" open>
                     <summary>Board alignment</summary>
-                    <div class="optical-actions"><button id="opticalDetectEdges" class="pcb-tool pcb-route-tool" type="button">Detect board edges</button><button id="opticalNextCorner" class="pcb-tool" type="button">Rotate reference corner</button><button id="opticalAcceptEdges" class="pcb-tool pcb-route-tool" type="button">Use reviewed outline</button></div>
+                    <div class="optical-actions"><button id="opticalNextCorner" class="pcb-tool" type="button">Rotate reference corner</button><button id="opticalAcceptEdges" class="pcb-tool pcb-route-tool" type="button">Use reviewed outline</button></div>
+                    <details>
+                      <summary>Scan workspace for board corners</summary>
+                      <button id="opticalSweepBounds" class="pcb-tool" type="button">Use homed travel</button>
+                      <button id="opticalCurrentScanZ" class="pcb-tool" type="button">Use current Z for camera travel</button>
+                      <div class="optical-edge-fields">
+                        <label>Min X (mm)<input id="opticalSweepMinX" type="number" step="any"></label>
+                        <label>Min Y (mm)<input id="opticalSweepMinY" type="number" step="any"></label>
+                        <label>Max X (mm)<input id="opticalSweepMaxX" type="number" step="any"></label>
+                        <label>Max Y (mm)<input id="opticalSweepMaxY" type="number" step="any"></label>
+                      </div>
+                      <button id="opticalSweep" class="pcb-tool pcb-route-tool" type="button">Scan workspace for board corners</button>
+                    </details>
                     <p id="opticalEdgeStatus" class="cnc-status" role="status">Fit all four edges in the camera view. Use a plain, contrasting background.</p>
                     <div class="optical-edge-fields">
                       <label>Adjust X (mm)<input id="opticalEdgeX" type="number" step=".05" value="0"></label>
@@ -209,7 +221,7 @@
                     <button id="opticalJogCursor" class="pcb-tool" type="button">Jog camera to cursor</button>
                   </details>
                   <details class="optical-card">
-                    <summary>Calibration &amp; cut settings</summary>
+                    <summary>Advanced Values · Camera calibration and cut settings</summary>
                     <form id="opticalSettings" class="optical-settings">
                       <label>Camera offset X (mm)<input name="offsetX" type="number" value="0" step="any" min="-500" max="500" required></label>
                       <label>Camera offset Y (mm)<input name="offsetY" type="number" value="0" step="any" min="-500" max="500" required></label>
@@ -622,7 +634,7 @@
                 </div>
                 <form id="cncAiForm" class="cnc-setup">
                   <label class="cnc-full">Request<textarea name="prompt" rows="3" maxlength="600" placeholder="Run the loaded program or name a saved block macro" required></textarea></label>
-                  <label>Safe G54 Z (mm)<input type="number" name="safe" value="5" step=".001" required /></label>
+                  <label><span id="cncAiSafeLabel">Safe work Z (mm)</span><input type="number" name="safe" value="5" step=".001" required /></label>
                   <label>XY feed (mm/min)<input type="number" name="xyFeed" value="200" min="1" max="1500" step="any" required /></label>
                   <label>Z feed (mm/min)<input type="number" name="zFeed" value="60" min="1" max="500" step="any" required /></label>
                   <button id="cncAiPrepare" class="pcb-tool" type="submit" disabled>Preview AI plan</button>

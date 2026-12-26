@@ -807,7 +807,12 @@ async function prepareCncAiReview(request) {
   const prompt = typeof request?.prompt === 'string' ? request.prompt.trim() : '';
   if (!prompt || prompt.length > 600) throw new Error('Enter a CNC request of up to 600 characters.');
   const settings = planSettings(request);
-  const workspace = verifiedWorkspace(await cncController.command('snapshot'));
+  const live = await cncController.command('snapshot');
+  if (!/^G5[4-9]$/.test(live.workSystem ?? '')) throw new Error('Select a live CNC work offset from G54 to G59.');
+  const workspace = verifiedWorkspace(live, live.workSystem);
+  if ([...prompt.matchAll(/\bG5[4-9]\b/gi)].some(([named]) => named.toUpperCase() !== workspace.workSystem)) {
+    throw new Error(`The request names a different work offset. The controller is using ${workspace.workSystem}.`);
+  }
   const programs = reviewPrograms(request?.programs);
   cncAiPreparing = true;
   try {
@@ -831,25 +836,25 @@ async function prepareCncAiReview(request) {
     if (proposal?.programId != null) {
       const selected = programs.get(proposal.programId);
       if (!selected) throw new Error('The model must choose one of the available saved programs.');
-      for (const stage of selected.stages) prepareJob(stage.text);
+      for (const stage of selected.stages) prepareJob(stage.text, workspace.workSystem);
       const { program } = await cncController.checkReviewedProgram(selected.stages[0].text, workspace, selected.kind === 'macro');
-      if (!sameWorkspace(workspace, verifiedWorkspace(await cncController.command('snapshot')))) throw new Error('The CNC setup changed. Preview the program again.');
+      if (!sameWorkspace(workspace, verifiedWorkspace(await cncController.command('snapshot'), workspace.workSystem))) throw new Error('The CNC setup changed. Preview the program again.');
       const token = randomUUID();
       cncAiReview = { token, workspace, selected, expires: Date.now() + 180_000 };
       const sampled = program?.moves.filter((_, index, moves) => index % Math.ceil(moves.length / 1200) === 0 || index === moves.length - 1);
       return { token, answer: `Selected ${selected.name} for review.`, start: workspace.work, path: sampled?.map(({ to }) => to) ?? [], program: selected,
         checks: [`Selected ${selected.name} from the available ${selected.kind === 'macro' ? 'block macros' : 'loaded file'}.`,
-          `Checked G-code syntax for ${selected.stages.length} operation${selected.stages.length === 1 ? '' : 's'} and the first operation’s G54 travel bounds.`] };
+          `Checked G-code syntax for ${selected.stages.length} operation${selected.stages.length === 1 ? '' : 's'} and the first operation’s ${workspace.workSystem} travel bounds.`] };
     }
     const moves = compileAiMotion(proposal, settings, workspace);
     if (!moves.length) return { answer: answer || 'No motion was proposed.' };
-    if (!sameWorkspace(workspace, verifiedWorkspace(await cncController.command('snapshot')))) {
+    if (!sameWorkspace(workspace, verifiedWorkspace(await cncController.command('snapshot'), workspace.workSystem))) {
       throw new Error('The machine moved or the work setup changed. Generate a new plan.');
     }
     const token = randomUUID();
     cncAiReview = { token, proposal, settings, workspace, moves, expires: Date.now() + 180_000 };
     return { token, answer, start: workspace.work, path: moves.map(({ position }) => position), gcode: moves.map(({ code }) => code).join('\n'),
-      checks: ['Checked the proposed path against the live G54 reference and homed XYZ travel bounds.', 'Prepared clearance and positioning moves at the selected feeds.'] };
+      checks: [`Checked the proposed path against the live ${workspace.workSystem} reference and homed XYZ travel bounds.`, 'Prepared clearance and positioning moves at the selected feeds.'] };
   } finally { cncAiPreparing = false; }
 }
 
@@ -857,12 +862,12 @@ async function runCncAiReview(token, key) {
   const review = cncAiReview;
   if (!review || token !== review.token || Date.now() >= review.expires) throw new Error('Generate a fresh AI plan before running motion.');
   cncAiReview = null;
-  if (!sameWorkspace(review.workspace, verifiedWorkspace(await cncController.command('snapshot')))) {
-    throw new Error('The machine or G54 setup changed. Generate a new plan.');
+  if (!sameWorkspace(review.workspace, verifiedWorkspace(await cncController.command('snapshot'), review.workspace.workSystem))) {
+    throw new Error('The machine or work offset changed. Generate a new plan.');
   }
   const { response } = await dialog.showMessageBox(window, {
     type: 'warning', title: 'Run reviewed CNC motion', message: review.selected ? `Run ${review.selected.name}?` : 'Run the reviewed positioning moves?',
-    detail: review.selected ? `Run the ${review.selected.stages.length} reviewed operation(s) on the connected controller in G54. Verify the work zero, cutter and stock. Use Stop on the CNC tab to interrupt the program.`
+    detail: review.selected ? `Run the ${review.selected.stages.length} reviewed operation(s) on the connected controller in ${review.workspace.workSystem}. Verify the work zero, cutter and stock. Use Stop on the CNC tab to interrupt the program.`
       : `Keep the spindle off and verify the tool path clears the stock and clamps.\n\n${review.moves.map(({ code }) => code).join('\n')}`,
     buttons: ['Cancel', 'Run motion'], defaultId: 0, cancelId: 0,
   });
@@ -873,7 +878,7 @@ async function runCncAiReview(token, key) {
     const stage = selected.stages[0];
     const { work, machine, connectionId } = workspace;
     const setup = selected.stages.length > 1 ? { id: connectionId, x: machine.x - work.x, y: machine.y - work.y,
-      z: machine.z - work.z, clearance: stage.startZ } : undefined;
+      z: machine.z - work.z, workSystem: workspace.workSystem, clearance: stage.startZ } : undefined;
     await cncController.command('start-reviewed-program', { key, text: stage.text, start: work, setup, workspace, stationary: selected.kind === 'macro' });
     if (selected.stages.length > 1) cncAiSequence = { token, selected, key, workspace, index: 0 };
     return { started: true };
@@ -888,13 +893,13 @@ async function continueCncAiSequence({ token, key, setup }) {
     throw new Error('The previous reviewed operation must finish before continuing.');
   }
   const { workspace: original, selected } = session;
-  const workspace = verifiedWorkspace(live);
+  const workspace = verifiedWorkspace(live, original.workSystem);
   const stage = selected.stages[session.index + 1];
   if (!stage || !setup || !Number.isFinite(setup.z) || workspace.connectionId !== original.connectionId || workspace.homeId !== original.homeId) {
     throw new Error('The verified tool change or homing was lost.');
   }
   const expected = { id: original.connectionId, x: original.machine.x - original.work.x, y: original.machine.y - original.work.y,
-    z: setup.z, clearance: stage.startZ };
+    z: setup.z, workSystem: original.workSystem, clearance: stage.startZ };
   await cncController.command('start-reviewed-program', { key, text: stage.text, start: workspace.work, workspace, setup: expected });
   session.key = key;
   session.index += 1;

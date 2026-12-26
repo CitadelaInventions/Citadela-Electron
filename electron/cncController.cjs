@@ -424,7 +424,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
 
   async function controlledMotion(c, action, request, live) {
     const workSystem = action === 'optical-step' ? request.frame?.workSystem
-      : action === 'tool-probe' ? request.workSystem ?? 'G54' : 'G54';
+      : action === 'tool-probe' ? request.workSystem ?? 'G54' : action === 'ai-motion' ? request.workspace?.workSystem ?? 'G54' : 'G54';
     if (!validWorkSystem(workSystem) || !live.work || !live.machine || live.workSystem !== workSystem || live.positionUnverified) {
       throw new Error('Motion requires a verified live position in the operation’s work offset.');
     }
@@ -476,8 +476,8 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
 
   async function runAiMotion(proposal, settings, reviewedWorkspace) {
     const live = snapshot();
-    const workspace = verifiedWorkspace(live);
-    if (!sameWorkspace(workspace, reviewedWorkspace)) throw new Error('The machine or G54 setup changed. Generate a new plan.');
+    const workspace = verifiedWorkspace(live, reviewedWorkspace.workSystem ?? 'G54');
+    if (!sameWorkspace(workspace, reviewedWorkspace)) throw new Error('The machine or work offset changed. Generate a new plan.');
     const c = connection;
     if (c.overriding) throw new Error('Wait for the spindle override to finish.');
     // Recompile from the reviewed snapshot so status report rounding cannot silently change a move.
@@ -577,7 +577,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       if (live.state !== 'Idle' || !validWorkSystem(workSystem) || !live.work || positionUnverified) {
         throw new Error('Start requires an idle controller and a live, verified work position.');
       }
-      if ((action === 'start-macro' || action === 'start-reviewed-program') && workSystem !== 'G54') {
+      if (action === 'start-macro' && workSystem !== 'G54') {
         throw new Error('This operation requires G54. Select it in CNC → Machine and verify its work zero.');
       }
       if (request.workSystem && workSystem !== request.workSystem) throw new Error('The active work offset changed. Review the job again.');
@@ -748,6 +748,9 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       return send(c, `${request.mode === 'cw' ? 'M3' : 'M4'} S${request.rpm}`, { motion: true });
     }
     if (action === 'jog') {
+      if (live.positionUnverified || (live.softLimits !== null && (!live.homed || !live.work || !live.workArea))) {
+        throw new Error('Home the machine in Citadela to establish its safe jogging bounds.');
+      }
       if (request.mode === 'work') {
         if (!validWorkSystem(live.workSystem) || !live.work) throw new Error('Workspace jogging requires a live work position.');
         if (!Number.isFinite(request.minimumZ) || live.work.z + .0005 < request.minimumZ) {
@@ -755,9 +758,10 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         }
       }
       const line = jogCommand(request);
-      if (live.softLimits && live.workArea && live.work) {
+      if (live.workArea && live.work) {
         const target = request.mode === 'work' ? { x: fmt(request.x), y: fmt(request.y) }
           : { [request.axis]: live.work[request.axis] + fmt(request.distance) };
+        if (Object.keys(target).some((axis) => !live.workArea[axis])) throw new Error('Firmware travel is missing for the selected jog axis.');
         enforceTravel(target, live.workArea, live.workSystem);
       }
       return send(c, line, { motion: true });
