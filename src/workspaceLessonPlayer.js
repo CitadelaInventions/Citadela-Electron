@@ -103,6 +103,18 @@ const animations = {
     () => frame('Mechanical · transfer full-size profiles', board(enter(gear(218, 91, false, 0), '-61px 0px') +
       enter(gear(314, 97, true, 0), '62px 0px', 320)) + trace('M161 145h210', 'dim', 890)),
   ],
+  engineering: [
+    () => frame('Engineering · dimensioned sketch', trace('M167 65h197v62H167Z') + trace('M167 55h197m-197-5v10m197-10v10', 'dim', 420) +
+      enter(text(238, 49, 'plate_width'), '0px 6px', 850)),
+    () => frame('Engineering · extrude and cut', solid(207, 48, true) + enter(solid(207, 48), '0px 25px', 370) +
+      enter(dot(252, 76, 11, 'bore'), '0px -14px', 980)),
+    () => frame('Engineering · linked configurations', rect(204, 69, 92, 48, 'dim') + enter(rect(204, 69, 158, 48, 'board'), '-22px 0px', 360) +
+      enter(batch(72, 81, 'width = 98 mm'), '-8px 0px', 720)),
+    () => frame('Engineering · assembly mate', solid(188, 48) + enter(solid(264, 53), '72px 11px') +
+      enter(batch(326, 132, 'Interference check'), '0px 7px', 930)),
+    () => frame('Engineering · send profile to CAM', board(trace('M170 61h184v68H170Z', 'cut') + enter(dot(198, 83, 7, 'bore'), '0px 4px', 440)) +
+      enter(batch(295, 139, '1:1 CNC profile'), '0px 9px', 820)),
+  ],
   model: [
     () => frame('3D Modeling · place', enter(solid(222, 48, true), '-49px -20px') + enter(solid(222, 48), '0px -12px', 660)),
     () => frame('3D Modeling · resize a face', solid(192, 49, true) + enter(solid(245, 49), '-53px 0px') +

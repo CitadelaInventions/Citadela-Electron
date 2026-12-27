@@ -13,6 +13,8 @@ const controls = {
     action('opticalAcceptEdges', 'Use outline'), action('opticalStart', 'Inspect'), action('opticalStop', 'Stop')],
   mechanical: [inPane('mechanical', '[data-action="add"]'), inPane('mechanical', '[data-action="mesh"]'),
     inPane('mechanical', '[data-action="remove"]'), inPane('mechanical', '[data-action="send"]', 'Send gears to CNC')],
+  engineering: [inPane('engineering', '[data-eng="sketch"]'), inPane('engineering', '[data-eng="extrude"]'),
+    inPane('engineering', '[data-eng="mate"]'), inPane('engineering', '[data-eng="save"]')],
   model: [inPane('model', '[data-model="catalog"]', 'Shape catalog'), inPane('model', '[data-model="import"]', 'Import model'),
     inPane('model', '[data-model="translate"]'), inPane('model', '[data-model="scale"]'),
     inPane('model', '[data-model="rotate"]'), inPane('model', '[data-model="export"]')],
@@ -21,7 +23,7 @@ const controls = {
     inPane('project', '[data-project="attach"]')],
 };
 const labels = { preview: 'Physics', ide: 'IDE', designer: 'CNC Designer', cnc: 'CNC', optical: 'Optical',
-  mechanical: 'Mechanical', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project' };
+  mechanical: 'Mechanical', engineering: 'Engineering', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project' };
 
 export function createContextToolbar(bar, circuit) {
   const observers = [];

@@ -20,6 +20,7 @@ const { exportAccessDatabase, importAccessDatabase } = require('./accessDatabase
 const { compileUnoSketch } = require('./arduinoCompiler.cjs');
 const { createIde, validBoard } = require('./citadelaIde.cjs');
 const { createEspFirmware, espEmulationConfig } = require('./espFirmware.cjs');
+const { recoveryJournal } = require('./cncRecovery.cjs');
 const { createCncController } = require('./cncController.cjs');
 const { prepareJob } = require('./cncJob.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
@@ -771,6 +772,7 @@ let reopenMain;
 let latestCircuit = null;
 const assetPath = (...parts) => path.join(__dirname, '..', 'assets', ...parts);
 const cncController = createCncController({
+  recoveryStore: recoveryJournal(() => path.join(app.getPath('userData'), 'cnc-recovery.json')),
   listPorts: () => require('serialport').SerialPort.list(),
   makePort: (options) => new (require('serialport').SerialPort)(options),
   makeNetwork: (options) => new CncTcpPort(options),

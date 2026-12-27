@@ -14,6 +14,31 @@ import { readContraInvite } from '../src/accountsStudio.js';
 import { Box3, Quaternion, Vector3 } from 'three';
 import python from '../electron/microPython.cjs';
 
+import { cncYPresentation } from '../src/cnc3018.js';
+import { buildEngineering, engineeringExample, engineeringInterferences, evaluateDimension, normalizeEngineering, sketchDxf } from '../src/engineeringModel.js';
+
+assert.deepEqual(cncYPresentation(155, 10, true), { frame: 33, stock: 0 });
+assert.deepEqual(cncYPresentation(155, 10, false), { frame: 0, stock: -33 });
+assert.equal(evaluateDimension('plate / 2 + 2^3', (name) => ({ plate: 76 })[name]), 46);
+assert.throws(() => evaluateDimension('1/0', () => 0), /finite/);
+const engineering = normalizeEngineering(engineeringExample());
+const mountingPlate = buildEngineering(engineering);
+assert.deepEqual([...mountingPlate.errors], []);
+assert.equal(mountingPlate.parts.length, 1);
+const calculated = 76 * 46 * 8 - Math.PI * 3.25 ** 2 * 8 * 4;
+assert.ok(Math.abs(mountingPlate.parts[0].volume - calculated) < 3, mountingPlate.parts[0].volume);
+assert.match(sketchDxf(mountingPlate.sketches.get('plate')), /LWPOLYLINE/);
+assert.deepEqual(engineeringInterferences(mountingPlate.parts), []);
+engineering.active = 'Wide';
+const wide = buildEngineering(engineering);
+assert.ok(wide.parts[0].volume > mountingPlate.parts[0].volume);
+assert.deepEqual([...wide.errors], []);
+mountingPlate.dispose(); wide.dispose();
+engineering.variables.recursive = 'recursive+1';
+const invalid = buildEngineering(engineering);
+assert.match(invalid.variableErrors.get('recursive'), /Circular/);
+invalid.dispose();
+
 const source = { 'circuits/schematic.json': '{"components":[]}', 'ide/main.py': 'print("hello")',
   'pcb/source/copper.gbr': Uint8Array.of(10, 20, 255), 'cnc/program.nc': 'G21\nG1 X1' };
 const packed = readProject(writeProject('Multidisciplinary test', source));

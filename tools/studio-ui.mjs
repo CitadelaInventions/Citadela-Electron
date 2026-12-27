@@ -40,12 +40,15 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   assert.equal(await page.locator('.view-tabs-group').evaluate((node) => getComputedStyle(node).flexWrap), 'nowrap');
-  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 11);
+  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 12);
   assert.equal(await page.locator('#moreViews').count(), 0);
   assert.equal(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).maxInlineSize), '0px');
   await page.locator('#modelTab').hover();
   await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('#modelTab .view-tab-label')).maxInlineSize) > 25);
-  assert.equal(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).transitionDelay), '0.1s');
+  await page.locator('#openTutorials').hover();
+  assert.ok(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).transitionDelay.includes('0.1s')));
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#modelTab .view-tab-label')).maxInlineSize === '0px');
+  assert.equal(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).transitionDelay.split(', ').every((delay) => delay === '0.1s')), true);
   await page.locator('#schematicTab').click();
   const panelButtons = page.locator('#workspacePanelControls button');
   const workspace = page.locator('.workspace');
@@ -77,8 +80,13 @@ try {
   await page.locator('#cncTab').click();
   const machine = page.locator('#cncMachineModel');
   assert.equal(await machine.getAttribute('aria-pressed'), 'true');
+  const anchor = page.locator('#cncAnchorY');
+  assert.equal(await anchor.getAttribute('aria-pressed'), 'true');
+  await anchor.click();
+  assert.equal(await anchor.getAttribute('aria-pressed'), 'false');
   await machine.click();
   assert.equal(await machine.getAttribute('aria-pressed'), 'false');
+  assert.ok(await anchor.isDisabled());
   await page.getByRole('tab', { name: 'Mechanical', exact: true }).click();
   const top = page.locator('#contextToolbar');
   assert.equal(await page.locator('#openSchemeAssistant').isVisible(), false);
@@ -116,6 +124,20 @@ try {
   assert.equal(await page.locator('.stage').getAttribute('data-view'), 'designer');
   assert.match(await page.locator('#cncDesignStatus').textContent(), /gear profiles added at 1:1/);
   assert.ok(await top.getByRole('button', { name: /Preview toolpath/ }).isVisible());
+  await page.locator('#engineeringTab').click();
+  const engineering = page.locator('#engineeringViewport');
+  await engineering.locator('.engineering-solid canvas').waitFor();
+  assert.equal(await engineering.locator('.engineering-feature[data-error]').count(), 0);
+  const originalMass = await engineering.locator('.engineering-mass').textContent();
+  await engineering.getByLabel('Configuration', { exact: true }).selectOption('Wide');
+  assert.notEqual(await engineering.locator('.engineering-mass').textContent(), originalMass);
+  await engineering.getByRole('button', { name: 'Sketch view', exact: true }).click();
+  assert.ok(await engineering.locator('.engineering-profile').isVisible());
+  await engineering.getByRole('button', { name: 'Sketch', exact: true }).click();
+  assert.equal(await engineering.locator('.engineering-feature').count(), 9);
+  await engineering.getByRole('button', { name: 'Extrude', exact: true }).click();
+  assert.equal(await engineering.locator('.engineering-feature[data-error]').count(), 0);
+  assert.equal(await engineering.locator('.engineering-feature').count(), 10);
   await page.locator('#modelTab').click();
   const model = page.locator('#modelViewport');
   async function placeBox(x) {
@@ -167,7 +189,7 @@ try {
   await page.locator('#openTutorials').click();
   const tutorials = page.getByRole('dialog', { name: 'Tutorials' });
   assert.equal(await tutorials.getByRole('tab', { name: 'Aerodynamics', exact: true }).getAttribute('aria-selected'), 'true');
-  for (const workspace of ['Schematic', 'PCB', 'IDE', 'CNC Designer', 'CNC', 'Optical Inspection', 'Mechanical', '3D Modeling', 'Aerodynamics', 'Project', '3D View']) {
+  for (const workspace of ['Schematic', 'PCB', 'IDE', 'CNC Designer', 'CNC', 'Optical Inspection', 'Mechanical', 'Engineering', '3D Modeling', 'Aerodynamics', 'Project', '3D View']) {
     await tutorials.getByRole('tab', { name: workspace, exact: true }).click();
     assert.ok(await tutorials.locator('.lesson-demo-target').isVisible());
     assert.ok(await tutorials.locator('.lesson-steps button').count() >= 4);
@@ -196,6 +218,7 @@ try {
   await page.locator('#projectAttachments').setInputFiles({ name: 'Front.gbr', mimeType: 'text/plain', buffer: Buffer.from('Gerber test') });
   await page.getByRole('button', { name: 'attachments/Front.gbr', exact: true }).waitFor();
   await page.getByRole('button', { name: 'ide/main.py', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'engineering/model.cieng', exact: true }).waitFor();
   if (port) {
     const project = page.locator('#projectViewport');
     const accounts = page.getByRole('dialog', { name: 'Accounts' });

@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { surfaceMaterial } from './surfaceMaterials.js';
 
+const spindleOffset = 112;
+
+export function cncYPresentation(workY, originY, anchored) {
+  const relative = workY - originY - spindleOffset;
+  return { frame: anchored ? relative : 0, stock: anchored ? 0 : -relative };
+}
+
 export function createCnc3018() {
   const root = new THREE.Group();
   root.name = 'Genmitsu 3018-PRO reference model';
@@ -203,14 +210,15 @@ export function createCnc3018() {
     root.position.set(x, y, surface);
     if (stock) stock.position.add(new THREE.Vector3(dx, dy, dz));
   }
-  function setTip(point) {
-    if (!point) return;
-    const x = point.x - offset.x, y = point.y - offset.y, z = point.z - offset.z;
-    // The bed and stock stay in work coordinates while the machine frame follows the Y-axis motion.
-    const spindleOffset = 112;
-    base.position.y = THREE.MathUtils.clamp(y, -45, 225) - spindleOffset;
+  function setTip(point, anchored = true) {
+    if (!point) return 0;
+    const x = point.x - offset.x, z = point.z - offset.z;
+    const position = cncYPresentation(point.y, offset.y, anchored);
+    base.position.y = position.frame;
+    table.position.y = position.stock;
     carriage.position.x = THREE.MathUtils.clamp(x, -35, 335);
     spindle.position.set(0, spindleOffset, THREE.MathUtils.clamp(z, -30, 90));
+    return position.stock;
   }
   place(null, null, 0);
   setTip({ x: 150, y: 90, z: 6 });

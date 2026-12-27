@@ -45,6 +45,21 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
   let stageIndex = 0;
   let sequence;
   let aiProgramKey;
+  let recoveryReview;
+  let recoveryShown;
+  const recoveryDialog = element('cncRecoveryDialog');
+  const recoveryCheck = element('cncRecoveryConfirm');
+  const recoveryClearance = element('cncRecoveryClearance');
+  const recoveryEnabled = element('cncRecordRecovery');
+  try {
+    recoveryClearance.value = localStorage.getItem('citadela-recovery-z') ?? '3';
+    recoveryEnabled.checked = localStorage.getItem('citadela-record-recovery') !== 'false';
+  } catch {}
+  for (const [input, key] of [[recoveryClearance, 'citadela-recovery-z'], [recoveryEnabled, 'citadela-record-recovery']]) {
+    input.addEventListener('change', () => {
+      if (input.checkValidity()) try { localStorage.setItem(key, input.type === 'checkbox' ? input.checked : input.value); } catch {}
+    });
+  }
   const activeWorkSystem = () => /^G5[4-9]$/.test(liveState?.workSystem ?? '') ? liveState.workSystem : null;
   const spindleLimit = (state) => Number(state?.settings?.find(([key]) => key === '30')?.[1]) || 0;
   const jobWorkSystem = () => source?.workSystem ?? source?.optical?.frame?.workSystem ?? program?.workSystem;
@@ -90,6 +105,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     if (!scene) {
       scene = createCncScene(element('cncViewport'), machine.openMenu);
       scene.setVisible(visible);
+      scene.setAnchorY(anchorY);
       scene.setProgram(null, { surface: previewSurface });
       scene.setMeasuredVisibility(!element('cncSurfacePanel').hidden);
       scene.setAiVisibility(!element('cncAiPanel').hidden);
@@ -98,9 +114,20 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     return scene;
   }
   const modelToggle = element('cncMachineModel');
+  const anchorToggle = element('cncAnchorY');
+  let anchorY = true;
+  try { anchorY = localStorage.getItem('citadela-cnc-anchor-y') !== 'false'; } catch {}
+  anchorToggle.setAttribute('aria-pressed', String(anchorY));
+  anchorToggle.addEventListener('click', () => {
+    anchorY = !anchorY;
+    anchorToggle.setAttribute('aria-pressed', String(anchorY));
+    try { localStorage.setItem('citadela-cnc-anchor-y', String(anchorY)); } catch {}
+    scene?.setAnchorY(anchorY);
+  });
   modelToggle.addEventListener('click', () => {
     const next = modelToggle.getAttribute('aria-pressed') !== 'true';
     modelToggle.setAttribute('aria-pressed', String(next));
+    anchorToggle.disabled = !next;
     scene?.showMachine(next);
   });
   const settings = { ...DEFAULT_MILLING_SETTINGS, workSystem: 'active' };
@@ -202,8 +229,25 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     if (state?.operation === 'ai-motion') status = 'Running reviewed AI motion.';
     if (sequence?.phase === 'tool-change') status = 'Waiting for the next bit and verified work Z.';
     element('cncRunStatus').textContent = status;
+    const record = state?.recovery;
+    const recorded = record?.checkpoint;
+    const eligible = Boolean(source?.text && !source.stages && !source.optical);
+    const statusText = recorded
+      ? `${record.file} · ${record.workSystem} · Last verified cut line ${recorded.lastCut}${recorded.lastCutCommand ? ' (' + recorded.lastCutCommand + ')' : ''} · Retract at line ${recorded.line}${!locked && !state?.homed ? ' · Home the controller to recover.' : !locked && !eligible ? ' · Open the original job file.' : ''}`
+      : controlJob?.recoveryNotice || 'No verified checkpoint saved.';
+    if (element('cncRecoveryStatus').textContent !== statusText) element('cncRecoveryStatus').textContent = statusText;
+    if (recorded && !locked && recoveryShown !== record.savedAt) {
+      element('cncRecoveryPanel').open = true;
+      recoveryShown = record.savedAt;
+    }
+    element('cncReviewRecovery').disabled = !recorded || !eligible || !connectionReady || !state.homed || locked;
+    element('cncDiscardRecovery').disabled = !recorded || locked;
+    recoveryClearance.disabled = !recoveryEnabled.checked || locked;
+    recoveryEnabled.disabled = locked;
     return job;
   }
+
+  recoveryEnabled.addEventListener('change', () => showLive());
 
   function updateLiveJob() {
     if (sequence && (!liveState?.connected || liveState.connectionId !== sequence.id || liveState.positionUnverified)) {
@@ -443,7 +487,11 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       }
       else if (stage.optical) await command('start-optical-job', { key: jobKey, text: stage.text, start: state.work,
         frame: stage.optical.frame, clearance: stage.startZ, spindle: stage.optical.spindle });
-      else await command('start-job', { key: jobKey, text: stage.text, start: state.work, workSystem: state.workSystem, setup });
+      else {
+        if (!setup && recoveryEnabled.checked && !recoveryClearance.checkValidity()) throw new Error('Enter a valid recovery clearance Z.');
+        await command('start-job', { key: jobKey, text: stage.text, start: state.work, workSystem: state.workSystem, setup,
+          ...(!setup && recoveryEnabled.checked && { recovery: { clearance: recoveryClearance.valueAsNumber, file: source.file } }) });
+      }
     } catch (error) {
       liveProgram = null;
       throw error;
@@ -515,6 +563,45 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     }
     try { await runStage(first ?? source, setup); }
     catch (error) { endSequence(error.message.replace(/^Error invoking remote method .*?: Error: /, '')); }
+  });
+  element('cncReviewRecovery').addEventListener('click', async () => {
+    const chosen = source;
+    const out = element('cncRunError');
+    try {
+      const review = await command('review-recovery', { text: chosen.text });
+      if (source !== chosen) throw new Error('The selected file changed. Review recovery again.');
+      recoveryReview = { ...review, source: chosen };
+      recoveryCheck.checked = false;
+      element('cncRecoverJob').disabled = true;
+      const { x, y, z } = review.checkpoint.point;
+      element('cncRecoveryReview').textContent = `Last verified cut line ${review.checkpoint.lastCut}${review.checkpoint.lastCutCommand ? ' (' + review.checkpoint.lastCutCommand + ')' : ''}. Resume after retract line ${review.checkpoint.line} in ${review.workSystem}. The tool will travel at Z ${review.approachZ.toFixed(3)} mm to X ${x.toFixed(3)}, Y ${y.toFixed(3)}, then return to checkpoint Z ${z.toFixed(3)}. ${review.remaining} blocks remain. An interrupted cut after the checkpoint may be repeated.`;
+      out.textContent = '';
+      recoveryDialog.showModal();
+    } catch (error) { out.textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
+  });
+  recoveryCheck.addEventListener('change', () => { element('cncRecoverJob').disabled = !recoveryCheck.checked; });
+  recoveryDialog.addEventListener('close', () => { if (!recoveryDialog.open) recoveryReview = null; });
+  element('cncRecoverJob').addEventListener('click', async () => {
+    if (!recoveryCheck.checked || !recoveryReview || recoveryReview.source !== source || starting) return;
+    const { token, start } = recoveryReview;
+    recoveryDialog.close();
+    starting = true;
+    stop();
+    showLive();
+    try {
+      liveProgram = parseGcode(source.text, { start });
+      jobKey = crypto.randomUUID();
+      await command('run-recovery', { token, key: jobKey });
+      element('cncRunError').textContent = '';
+    } catch (error) {
+      liveProgram = null;
+      element('cncRunError').textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, '');
+    } finally { starting = false; updateLiveJob(); }
+  });
+  element('cncDiscardRecovery').addEventListener('click', async () => {
+    if (!window.confirm('Discard the saved CNC recovery checkpoint?')) return;
+    try { await command('discard-recovery'); }
+    catch (error) { element('cncRunError').textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
   });
   element('cncSelectJobOffset').addEventListener('click', async () => {
     const workSystem = jobWorkSystem();

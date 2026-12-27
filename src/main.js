@@ -20,6 +20,7 @@ import { createUnoFleet } from './unoRuntime.js';
 import { createCitadelaIde } from './citadelaIde.js';
 import { createEspSketchRuntime, parseEspSketch } from './espSketch.js';
 import { createEspFirmwareBench } from './espFirmwareBench.js';
+import { engineeringStorage, normalizeEngineering } from './engineeringModel.js';
 import { createMechanicalStudio } from './mechanicalStudio.js';
 import { createProjectStudio, downloadFile } from './projectStudio.js';
 import { createAccountsStudio } from './accountsStudio.js';
@@ -268,8 +269,8 @@ let thermalState = createThermalState(visualSettings.ambientC);
 let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, engineState = null;
 let activeTab = 'preview';
 const contextToolbar = createContextToolbar($('contextToolbar'), $('circuitToolbar'));
-const additionalViews = { mechanical: 'Mechanical simulation', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files' };
-let mechanicalStudio, modelStudio, loadingModel, projectStudio, accountStudio;
+const additionalViews = { mechanical: 'Mechanical simulation', engineering: 'Engineering CAD', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files' };
+let mechanicalStudio, modelStudio, loadingModel, projectStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft;
 let pcbSelectedId = null;
 let pcb3DNeedsUpdate = false;
 let pcbSelectedTraceId = null;
@@ -581,7 +582,7 @@ function getProjectStudio() {
   const json = (value) => JSON.stringify(value ?? null, null, 2);
   const keys = { circuit: 'circuits/schematic.json', board: 'pcb/board.json', simulation: 'simulation/3d-view.json',
     ide: 'ide/settings.json', cpp: 'ide/Sketch.ino', py: 'ide/main.py', gears: 'mechanical/gear-train.json',
-    model: 'modeling/solids.json', aero: 'aerodynamics/wind-tunnel.json', design: 'cnc/design.json',
+    engineering: 'engineering/model.cieng', model: 'modeling/solids.json', aero: 'aerodynamics/wind-tunnel.json', design: 'cnc/design.json',
     job: 'cnc/program.json', gcode: 'cnc/program.nc' };
   projectStudio = createProjectStudio($('projectViewport'), {
     accounts: getAccounts(),
@@ -594,6 +595,7 @@ function getProjectStudio() {
       return { [keys.circuit]: json(circuit), [keys.board]: json(pcb), [keys.simulation]: json(visualSettings),
         [keys.ide]: json(ideData), [keys.cpp]: source ?? '', [keys.py]: pythonSource ?? '',
         [keys.gears]: json(mechanicalStudio?.snapshot() ?? storedStudio('citadela-mechanical-v1')),
+        [keys.engineering]: json(engineeringStudio?.snapshot() ?? engineeringDraft ?? storedStudio(engineeringStorage)),
         [keys.model]: json(bodies), [keys.aero]: json(air), [keys.design]: json(cncDesigner?.snapshot()),
         ...(job && { [keys.job]: json({ file: job.file, start: job.start }), [keys.gcode]: job.text }) };
     },
@@ -604,6 +606,8 @@ function getProjectStudio() {
       circuit.title ||= title;
       const job = cnc?.prepareProject(files[keys.gcode] ? { ...parse(keys.job), text: strFromU8(files[keys.gcode]) } : null);
       const visuals = normalizeVisualSettings(parse(keys.simulation)), cncDesign = parse(keys.design), gears = parse(keys.gears);
+      const rawEngineering = parse(keys.engineering);
+      const engineering = rawEngineering ? normalizeEngineering(rawEngineering) : null;
       const solids = { bodies: parse(keys.model), air: parse(keys.aero) };
       const sketch = { ...parse(keys.ide), ...(files[keys.cpp] && { source: strFromU8(files[keys.cpp]) }),
         ...(files[keys.py] && { pythonSource: strFromU8(files[keys.py]) }) };
@@ -612,6 +616,10 @@ function getProjectStudio() {
       cancelPendingAction(); restore(circuit); applyVisualSettings(visuals);
       cncDesigner?.loadProject(cncDesign); cnc?.loadProject(job); ide?.loadSketches(sketch);
       getMechanicalStudio().load(gears);
+      engineeringDraft = engineering;
+      if (engineeringStudio) engineeringStudio.load(engineering);
+      else try { localStorage.setItem(engineeringStorage, json(engineering)); } catch {}
+
       if (modelStudio) modelStudio.load(solids);
       else try { localStorage.setItem(modelStorageKey, json(solids)); } catch { /* use the open workspace */ }
       return Object.values(keys);
@@ -634,6 +642,19 @@ function getMechanicalStudio() {
 function showStudio(view) {
   if (view === 'project') getProjectStudio().show();
   if (view === 'mechanical') getMechanicalStudio().refresh();
+  if (view === 'engineering') {
+    if (engineeringStudio) engineeringStudio.show();
+    else {
+      loadingEngineering ??= import('./engineeringStudio.js').then(({ createEngineeringStudio }) => {
+        engineeringStudio = createEngineeringStudio($('engineeringViewport'), engineeringDraft, (profile, name) => {
+          if (!cncDesigner) throw new Error('Open the desktop CNC Designer before transferring a profile.');
+          cncDesigner.importEngineeringProfile(profile, name);
+          switchView('designer');
+        });
+        if (activeTab === 'engineering') { engineeringStudio.show(); contextToolbar.show(activeTab); }
+      }).catch((error) => { loadingEngineering = null; status(error.message, true); });
+    }
+  }
   if (view === 'model' || view === 'aero') {
     if (modelStudio) modelStudio.show();
     else {
@@ -3465,6 +3486,7 @@ window.addEventListener('beforeunload', () => {
   pcb3DView?.dispose();
   cnc?.dispose();
   cncDesigner?.dispose();
+  engineeringStudio?.dispose();
   unsubscribePreview?.();
   unsubscribeSimulation?.();
   unsubscribeObserving?.();

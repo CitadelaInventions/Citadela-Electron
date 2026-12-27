@@ -3,6 +3,8 @@
 const { createJobSender, prepareJob, validWorkSystem } = require('./cncJob.cjs');
 const { runCncMotion } = require('./cncProbing.cjs');
 const { verifiedWorkspace, sameWorkspace, compileAiMotion } = require('./cncAiMotion.cjs');
+const { close, digest, findCheckpoints, restartBlocks } = require('./cncRecovery.cjs');
+const { randomUUID } = require('node:crypto');
 const { isIP } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const AXES = ['x', 'y', 'z'];
@@ -100,19 +102,32 @@ function jogCommand(request) {
   return `$J=G90 G21 X${fmt(request.x)} Y${fmt(request.y)} F${fmt(feed)}`;
 }
 
-function createCncController({ listPorts, makePort, makeNetwork, emit, now = Date.now }) {
+function createCncController({ listPorts, makePort, makeNetwork, emit, now = Date.now, recoveryStore }) {
   let connection = null;
   let closing = false;
   let lastJob = null;
   let connectionId = 0;
   let positionUnverified = false;
+  let recovery;
+  let recoveryLoaded = false;
+  let review;
+  const recoveryInfo = () => {
+    if (!recoveryLoaded) { recovery = recoveryStore?.load(); recoveryLoaded = true; }
+    return recovery;
+  };
+  const saveRecovery = (value) => {
+    if (!value) { recovery = null; recoveryLoaded = true; }
+    recoveryStore?.save(value);
+    recovery = value;
+    recoveryLoaded = true;
+  };
   let sender = { polling: true, interval: REPORT_INTERVAL, single: false, step: false };
   const ports = async () => (await listPorts()).map(({ path, manufacturer }) =>
     ({ path, manufacturer: manufacturer || '' }));
 
   function snapshot() {
     const c = connection;
-    if (!c) return { connected: false, state: 'Disconnected', homed: false, settings: [], job: lastJob, sender };
+    if (!c) return { connected: false, state: 'Disconnected', homed: false, settings: [], job: lastJob, sender, recovery: recoveryInfo() };
     const fresh = c.reportAt !== null && now() - c.reportAt <= Math.max(MAX_REPORT_AGE, sender.interval * 3) && !c.fault;
     return {
       connected: Boolean(c.port.isOpen), busy: Boolean(c.pending || c.syncing || c.configuringWifi || c.job.active() || c.operation || awaitingHome(c)),
@@ -120,7 +135,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
       state: c.fault ? 'Connection error' : fresh ? c.report.state : 'Waiting for status',
       path: c.path, firmware: c.firmware, identity: c.identity, driver: c.driver, sender,
       wifi: c.firmware === 'grblhal' && c.driver === 'serial' && c.settings.has('73') && c.settings.has('70'),
-      job: c.job.view() ?? lastJob, positionUnverified,
+      job: c.job.view() ?? lastJob, positionUnverified, recovery: recoveryInfo(),
       work: fresh ? c.report.work : null, machine: fresh ? c.report.machine : null,
       feed: fresh ? c.report.feed : null, spindle: fresh ? c.report.spindle : null,
       operation: c.operation?.type ?? null, probeTriggered: fresh ? c.report.probeTriggered : null,
@@ -236,6 +251,10 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         const wasRunning = c.job.active();
         c.job.report(report);
         if (wasRunning && c.job.view()?.phase === 'complete') {
+          if (c.recovery) {
+            try { saveRecovery(null); } catch { log('Completed the job but could not remove its recovery record.'); }
+            c.recovery = null;
+          }
           // Program end can restore G54 without an explicit WCS status field.
           c.workSystem = null;
           c.offset = null;
@@ -364,10 +383,17 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     if (connection || closing) throw new Error('A CNC connection is already opening.');
     const port = driver === 'tcp' ? makeNetwork({ host, port: networkPort })
       : makePort({ path, baudRate: baud, autoOpen: false, dataBits: 8, stopBits: 1, parity: 'none' });
-    const c = connection = { id: ++connectionId, port, path, firmware, driver, buffer: '', pending: null, report: null, reportAt: null,
+    const c = connection = { id: ++connectionId, token: randomUUID(), port, path, firmware, driver, buffer: '', pending: null, report: null, reportAt: null,
       scale: null, offset: null, workSystem: null, identity: '', settings: new Map(), fault: null, needsSync: true,
       homeId: 0, homePosition: null, homeCompletedAt: null, reportIndex: 0, resetCount: 0 };
-    c.job = createJobSender({ write: (data) => write(c, data), now, changed: () => {
+    c.job = createJobSender({ write: (data) => write(c, data), now, checkpoint: (checkpoint, status) => {
+      if (!c.recovery || c.workSystem !== c.recovery.workSystem || !close(status.work, checkpoint.point) ||
+          !close(status.machine, Object.fromEntries(AXES.map((axis) => [axis, checkpoint.point[axis] + c.recovery.offset[axis]])))) {
+        throw new Error('The controller position did not verify this recovery checkpoint.');
+      }
+      const { line, lastCut, lastCutCommand, point } = checkpoint;
+      saveRecovery({ ...c.recovery, checkpoint: { line, lastCut, lastCutCommand, point }, savedAt: now() });
+    }, changed: () => {
       if (['stopping', 'failed'].includes(c.job.view()?.phase)) positionUnverified = true;
       publish();
     } });
@@ -504,6 +530,13 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
   async function command(action, request = {}) {
     if (action === 'list') return ports();
     if (action === 'snapshot') return snapshot();
+    if (action === 'discard-recovery') {
+      if (connection?.job.active() || connection?.operation) throw new Error('Finish the running operation first.');
+      saveRecovery(null);
+      review = null;
+      publish();
+      return;
+    }
     if (action === 'sender-options') {
       if (connection?.job.active() || connection?.operation) throw new Error('Finish or stop CNC motion before changing sender options.');
       const { polling, interval, single, step = false } = request;
@@ -570,6 +603,55 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
     }
     if (c.fault || live.state === 'Waiting for status') throw new Error('Wait for a live controller status.');
     if (live.busy) throw new Error('Wait for the current CNC command to finish.');
+    if (action === 'review-recovery' || action === 'run-recovery') {
+      const record = recoveryInfo();
+      if (!record) throw new Error('There is no verified recovery checkpoint.');
+      const workspace = verifiedWorkspace(live, record.workSystem);
+      if (c.path !== record.path || c.firmware !== record.firmware || c.driver !== record.driver ||
+          c.token === record.connectionToken && live.homeId <= record.homeId) {
+        throw new Error('Reconnect to the recorded controller and home it after the interruption.');
+      }
+      const offset = Object.fromEntries(AXES.map((axis) => [axis, live.machine[axis] - live.work[axis]]));
+      if (!close(offset, record.offset, .02)) throw new Error('The work offset changed since recording this checkpoint.');
+      if (action === 'run-recovery') {
+        if (!review || review.token !== request.token || now() - review.at > 90000 ||
+            record !== review.record || !sameWorkspace(workspace, review.workspace) ||
+            typeof request.key !== 'string' || request.key.length > 80) {
+          throw new Error('The recovery setup changed. Review it again before starting.');
+        }
+        const approved = review;
+        review = null;
+        c.recovery = { ...record, connectionToken: c.token, homeId: live.homeId };
+        c.job.start(approved.blocks, request.key, { ...sender, buffer: c.receiveCapacity || c.report.buffer,
+          fromLine: record.checkpoint.line });
+        return;
+      }
+      review = null;
+      if (typeof request.text !== 'string' || request.text.length > 10_000_000 ||
+          digest(request.text) !== record.fingerprint) throw new Error(`Open the original ${record.file} before recovering.`);
+      const blocks = prepareJob(request.text, record.workSystem);
+      const { parseGcode } = await import('../src/gcodePreview.js');
+      const original = parseGcode(request.text, { start: record.start });
+      const { candidates } = findCheckpoints(blocks, original, record.clearance);
+      const checkpoint = candidates.get(record.checkpoint.line);
+      if (!checkpoint || !close(checkpoint.point, record.checkpoint.point, .0001) ||
+          checkpoint.lastCut !== record.checkpoint.lastCut) throw new Error('The recorded checkpoint could not be verified against this file.');
+      for (const move of original.moves) if (move.line > checkpoint.line) {
+        enforceTravel(move.to, workspace.limits, workspace.workSystem, move.line);
+      }
+      const resumed = restartBlocks(record.workSystem, checkpoint, workspace.work, blocks, workspace.limits)
+        .map((block) => ({ ...block, checkpoint: candidates.get(block.line) }));
+      const capacity = c.receiveCapacity || c.report?.buffer;
+      if (capacity && resumed.some((block) => block.text.length + 1 > capacity)) {
+        throw new Error('A recovery block exceeds the controller receive buffer.');
+      }
+      if (c !== connection || !sameWorkspace(verifiedWorkspace(snapshot(), record.workSystem), workspace)) {
+        throw new Error('The machine moved. Review the recovery again.');
+      }
+      review = { token: randomUUID(), workspace, record, blocks: resumed, at: now() };
+      return { token: review.token, workSystem: record.workSystem, start: record.start, checkpoint: record.checkpoint,
+        approachZ: workspace.work.z, remaining: resumed.filter(({ line }) => line).length };
+    }
     if (['start-job', 'check-job', 'start-macro', 'start-reviewed-program', 'start-optical-job'].includes(action)) {
       const optical = action === 'start-optical-job';
       const reviewed = action === 'start-reviewed-program' || optical;
@@ -670,7 +752,26 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
           checkedTravel: Boolean(current.softLimits && AXES.every((axis) => current.workArea?.[axis])),
           blocks: blocks.length - 2 };
       }
-      c.job.start(blocks, request.key, { ...sender, buffer: capacity });
+      let stream = blocks, recoveryNotice = '';
+      c.recovery = null;
+      review = null;
+      if (action === 'start-job' && !request.setup && request.recovery && Number(c.settings.get('32')) !== 1) {
+        const clearance = request.recovery.clearance;
+        if (!Number.isFinite(clearance) || Math.abs(clearance) > 2000) throw new Error('Enter a valid recovery clearance Z.');
+        if (current.homed && current.machine) {
+          const { candidates, reason } = findCheckpoints(blocks, parsed, clearance);
+          recoveryNotice = reason;
+          if (candidates.size) {
+            c.recovery = { version: 1, fingerprint: digest(request.text), clearance,
+              file: String(request.recovery.file || 'program.nc').slice(0, 120), start: current.work,
+              path: c.path, driver: c.driver, firmware: c.firmware, workSystem, connectionToken: c.token, homeId: current.homeId,
+              offset: Object.fromEntries(AXES.map((axis) => [axis, current.machine[axis] - current.work[axis]])) };
+            stream = blocks.map((block) => ({ ...block, checkpoint: candidates.get(block.line) }));
+          }
+        } else recoveryNotice = 'Home before starting to record recovery checkpoints.';
+      }
+      if (recoveryInfo()) saveRecovery(null);
+      c.job.start(stream, request.key, { ...sender, buffer: capacity, recoveryNotice });
       return;
     }
     if (action === 'wifi') {

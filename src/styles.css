@@ -1628,8 +1628,9 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 :root { --motion-fast: 150ms; --motion-panel: 320ms; --motion-ease: cubic-bezier(.22,.85,.25,1); }
 .view-tabs-group .view-tab .view-tab-label {
   margin-inline-start: 0;
-  transition: max-inline-size 220ms var(--motion-ease), opacity 180ms ease, margin-inline-start 220ms var(--motion-ease);
+  transition: max-inline-size 220ms var(--motion-ease) 100ms, opacity 180ms ease 100ms, margin-inline-start 220ms var(--motion-ease) 100ms;
 }
+.view-tabs-group .view-tab:is(.is-active, :focus-visible) .view-tab-label { transition-delay: 0ms; }
 .view-tabs-group .view-tab:not(.is-active):not(:focus-visible):hover .view-tab-label { transition-delay: 100ms; transition-duration: 125ms, 135ms, 125ms; }
 .workspace-panel-controls {
   display: flex; gap: 5px; max-inline-size: 0; opacity: 0; overflow: clip; flex: 0 0 auto; white-space: nowrap;
@@ -1711,6 +1712,8 @@ dialog[open]::backdrop { opacity: 1; }
 .gear-3d-host canvas:focus-visible { outline: 2px solid #347a72; outline-offset: -2px; }
 
 .cnc-machine-model { position: absolute; z-index: 3; right: 12px; top: 12px; background: #f5fbf9ed; }
+.cnc-machine-model:disabled { opacity: .48; }
+.cnc-anchor-y { top: 45px; }
 .cnc-machine-model[aria-pressed="true"] { border-color: #529589; background: #dbefe9f2; color: #155950; }
 
 .lesson-picture .pane { fill: #f7fcfb; stroke: #b6d6cf; stroke-width: 1; }
@@ -1758,3 +1761,46 @@ dialog[open]::backdrop { opacity: 1; }
   }
   .file-list .file-row:focus-visible { transition: background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
 }
+
+.cnc-recovery { border: 1px solid var(--line); border-radius: 9px; margin-block: 8px; padding: 8px; font-size: 11px; }
+.cnc-recovery summary { cursor: pointer; color: var(--brand-dark); font-weight: 720; }
+.cnc-recovery label { display: flex; align-items: center; gap: 7px; margin-block: 7px; }
+.cnc-recovery input[type="number"] { width: 75px; }
+
+.engineering-panel { display: block; }
+.engineering-frame { display: grid; grid-template-columns: minmax(155px, .75fr) minmax(0, 3.6fr) minmax(245px, 1.15fr); height: 100%; color: var(--text); }
+.engineering-frame :is(.engineering-history, .engineering-inspector) { min-width: 0; overflow: auto; padding: 14px; background: var(--panel); }
+.engineering-history { border-inline-end: 1px solid var(--line); }
+.engineering-inspector { border-inline-start: 1px solid var(--line); }
+.engineering-frame header { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.engineering-frame header h2 { font-size: 15px; margin: 0 0 10px; }
+.engineering-frame :is(input:not([type="checkbox"]), select) { width: 100%; min-width: 0; padding: 6px 7px; border: 1px solid #b1d5ce; border-radius: 6px; background: #fcfffe; color: var(--text); font: inherit; }
+.engineering-tree { display: grid; gap: 3px; list-style: none; padding: 0; margin: 10px 0; }
+.engineering-feature { display: grid; gap: 3px; width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text); text-align: start; font-size: 12px; transition: background var(--motion-fast), border-color var(--motion-fast); }
+.engineering-feature span:first-child, .engineering-feature span:last-child:not(:empty) { font-size: 10px; color: var(--muted); }
+.engineering-feature:hover { background: #e8f4f1; }
+.engineering-feature[aria-current="step"] { border-color: #9dcac2; background: #dceeea; }
+.engineering-feature[data-error] span:last-child, .engineering-error { color: #983b2d; }
+.engineering-main { display: grid; grid-template-rows: auto minmax(0,1fr) auto; min-height: 0; min-width: 0; }
+.engineering-toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px; background: #f3fbf9; border-bottom: 1px solid var(--line); }
+.engineering-stage { position: relative; min-height: 0; overflow: hidden; background: #e7f2ef; }
+.engineering-stage > :is(.engineering-solid, .engineering-plan) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.engineering-solid canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.engineering-viewport-tools, .engineering-sketch-tools { display: flex; position: absolute; gap: 6px; inset: 10px 10px auto auto; }
+.engineering-sketch-tools { inset: auto auto 10px 10px; }
+.engineering-panel [hidden] { display: none !important; }
+.engineering-plan { touch-action: none; }
+.engineering-plan.is-drawing { cursor: crosshair; }
+.engineering-profile { fill: #b7ddd5; stroke: #1c776c; stroke-linejoin: round; }
+.engineering-status { padding: 8px 10px; color: #486964; background: #f4fcf9; border-top: 1px solid var(--line); font-size: 11px; }
+.engineering-inspector { font-size: 11px; }
+.engineering-inspector details { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+.engineering-inspector summary { cursor: pointer; font-weight: 720; margin-bottom: 8px; }
+.engineering-fields, .engineering-variables { display: grid; gap: 6px; }
+.engineering-field { display: grid; align-items: center; grid-template-columns: minmax(60px,.6fr) minmax(0,1fr) auto; gap: 6px; }
+.engineering-inspector p, .engineering-inspector small { color: var(--muted); }
+.engineering-variables label { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: center; gap: 3px 6px; }
+.engineering-variables label > span { overflow-wrap: anywhere; }
+.engineering-variables label small { grid-column: 2; }
+.engineering-inspector .studio-actions { margin: 6px 0; }
+@media (max-width: 950px) { .engineering-frame { grid-template-columns: 134px minmax(0,1fr) 216px; } .engineering-frame > aside { padding: 9px; } }

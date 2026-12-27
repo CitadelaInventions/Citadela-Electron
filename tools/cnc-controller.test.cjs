@@ -281,7 +281,69 @@ async function exerciseProbing() {
   } finally { await machine.disconnect(); }
 }
 
-exerciseConnection().then(exerciseWifi).then(exerciseSoftLimits).then(exerciseProbing).then(() => console.log('CNC controller, G55 soft limit preflight, probing and spindle protocols passed with a mock serial port.')).catch((error) => {
+async function exerciseRecovery() {
+  let saved = null;
+  const store = { load: () => saved, save: (entry) => { saved = entry ? structuredClone(entry) : null; } };
+  const make = (port) => createCncController({
+    listPorts: async () => [{ path: 'COM4' }], makePort: () => port, emit: () => {}, recoveryStore: store,
+  });
+  const firstPort = new MockPort(), first = make(firstPort);
+  const connect = async (machine, port) => {
+    await machine.command('connect', { path: 'COM4', baud: 115200, firmware: 'grbl' });
+    port.report('<Idle|MPos:-1,-119,-1|WCO:-10,-125,-6|FS:0,0>');
+    await new Promise((resolve) => setImmediate(resolve));
+    port.report('<Idle|MPos:-1,-119,-1|WCO:-10,-125,-6|FS:0,0>');
+  };
+  const home = async (machine, port) => {
+    const pending = machine.command('home');
+    port.report('ok');
+    await pending;
+    port.report('<Idle|MPos:-1,-119,-1|WCO:-10,-125,-6|FS:0,0>');
+  };
+  await connect(first, firstPort);
+  await home(first, firstPort);
+  const start = (await first.command('snapshot')).work;
+  const text = ['G0 Z4', 'M3 S1000', 'G1 Z-.3 F120', 'G1 X10', 'G0 Z4', 'G0 Y10', 'G1 Z-.3', 'G0 Z4', 'M5', 'M30'].join('\n');
+  await first.command('start-job', { key: 'first', text, start, recovery: { file: 'pcb.nc', clearance: 3 } });
+  firstPort.report('ok');
+  assert.ok(firstPort.writes.includes('N5G0Z4\n'));
+  assert.ok(!firstPort.writes.includes('N6G0Y10\n'));
+  for (let i = 0; i < 5; i++) firstPort.report('ok');
+  assert.equal(saved, null, 'An acknowledgement does not verify physical motion.');
+  firstPort.report('<Run|MPos:0,-119,-3|WCO:-10,-125,-6|FS:100,1000>');
+  firstPort.report('<Idle|MPos:0,-119,-2|WCO:-10,-125,-6|FS:0,1000>');
+  assert.equal(saved, null, 'Require two idle reports after the queue barrier.');
+  firstPort.report('<Idle|MPos:0,-119,-2|WCO:-10,-125,-6|FS:0,1000>');
+  assert.equal(saved.checkpoint.line, 5);
+  assert.equal(saved.checkpoint.lastCut, 4);
+  assert.equal(saved.checkpoint.lastCutCommand, 'G1X10');
+  assert.ok(firstPort.writes.includes('N6G0Y10\n'));
+  await new Promise((resolve) => firstPort.close(resolve));
+  assert.equal((await first.command('snapshot')).job.phase, 'failed');
+
+  const nextPort = new MockPort(), next = make(nextPort);
+  await connect(next, nextPort);
+  await assert.rejects(next.command('review-recovery', { text }), /home/i);
+  await home(next, nextPort);
+  await assert.rejects(next.command('review-recovery', { text: text + '\n; changed' }), /original/);
+  nextPort.report('<Idle|MPos:-1,-119,-4|WCO:-10,-125,-6|FS:0,0>');
+  await assert.rejects(next.command('review-recovery', { text }), /Jog Z/);
+  nextPort.report('<Idle|MPos:-1,-119,-1|WCO:-10,-125,-6|FS:0,0>');
+  const count = nextPort.writes.length;
+  const review = await next.command('review-recovery', { text });
+  assert.equal(nextPort.writes.slice(count).filter((value) => value !== '?').length, 0, 'Review does not start motion.');
+  assert.equal(review.approachZ, 5);
+  await assert.rejects(next.command('run-recovery', { token: 'unreviewed', key: 'new' }), /Review/);
+  await next.command('run-recovery', { token: review.token, key: 'new' });
+  assert.equal(nextPort.writes.at(-1), 'M5M9\n');
+  assert.equal((await next.command('snapshot')).job.executedLine, 5);
+  for (let i = 0; i < 6; i++) nextPort.report('ok');
+  assert.ok(nextPort.writes.includes('G0X10Y6\n'));
+  assert.ok(!nextPort.writes.includes('N4G1X10\n'));
+  await new Promise((resolve) => nextPort.close(resolve));
+}
+
+exerciseConnection().then(exerciseWifi).then(exerciseSoftLimits).then(exerciseProbing).then(exerciseRecovery).then(() => console.log('CNC controller, G55 soft limit preflight, probing and spindle protocols passed with a mock serial port.')).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

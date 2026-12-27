@@ -46,19 +46,19 @@ function prepareJob(text, workSystem = 'G54', { keepWorkSystem = false } = {}) {
   return blocks;
 }
 
-function createJobSender({ write, now, changed }) {
+function createJobSender({ write, now, changed, checkpoint = () => {} }) {
   let run;
   let sequence = 0;
   const active = () => Boolean(run && !['complete', 'stopped', 'failed'].includes(run.phase));
   const view = () => run && ({
     id: run.id, key: run.key, phase: run.phase, active: active(), single: run.single,
-    total: run.blocks.length - 2, accepted: run.accepted, acceptedLine: run.acceptedLine,
+    total: run.total, checkpointLine: run.checkpointLine, recoveryNotice: run.recoveryNotice, accepted: run.accepted, acceptedLine: run.acceptedLine,
     executedLine: run.executedLine, currentLine: run.currentLine, activeLine: run.activeLine, message: run.message,
     canResume: run.phase === 'step' || (run.phase === 'paused' && run.ready),
   });
 
   function next() {
-    if (run.phase !== 'streaming' || run.waitIdle) return;
+    if (run.phase !== 'streaming' || run.waitIdle || run.barrier || run.pending.at(-1)?.checkpoint) return;
     while (run.next < run.blocks.length) {
       const block = run.blocks[run.next];
       if (run.pending.length && (run.single || run.pending[0].line === 0 || !block.line ||
@@ -67,14 +67,15 @@ function createJobSender({ write, now, changed }) {
       run.pending.push({ ...block, sentAt: now() });
       run.bytes += block.text.length + 1;
       write(block.text + '\n');
-      if (run.single || !block.line) return;
+      if (run.single || !block.line || block.checkpoint) return;
     }
   }
 
-  function start(blocks, key, { single, step, buffer }) {
+  function start(blocks, key, { single, step, buffer, fromLine = 0, recoveryNotice = '' }) {
     run = { id: ++sequence, key, blocks, single: single || step, step, next: 0, pending: [],
       bytes: 0, bufferLimit: Math.min(120, buffer || 120),
-      phase: 'streaming', accepted: 0, acceptedLine: 0, executedLine: 0, currentLine: 0,
+      phase: 'streaming', accepted: 0, acceptedLine: fromLine, executedLine: fromLine, currentLine: fromLine,
+      total: blocks.filter(({ line }) => line).length, checkpointLine: fromLine, recoveryNotice,
       reportAt: now(), idleReports: 0 };
     changed();
     next();
@@ -88,7 +89,10 @@ function createJobSender({ write, now, changed }) {
       run.accepted += 1;
       run.acceptedLine = done.line;
     }
-    if ((run.next === run.blocks.length && !run.pending.length) || (run.step && done.line)) {
+    if (done.checkpoint) {
+      run.barrier = { ...done.checkpoint, idleReports: 0 };
+      write('?');
+    } else if ((run.next === run.blocks.length && !run.pending.length) || (run.step && done.line)) {
       run.waitIdle = true;
       run.idleReports = 0;
       write('?');
@@ -156,6 +160,21 @@ function createJobSender({ write, now, changed }) {
     run.activeLine = status.line && onLine ? status.line : null;
     if (status.line && onLine) run.currentLine = status.line;
     if (status.state === 'Idle') run.executedLine = Math.max(run.executedLine, run.currentLine);
+    if (run.barrier && run.phase === 'streaming') {
+      const barrier = run.barrier;
+      barrier.idleReports = status.state === 'Idle' ? barrier.idleReports + 1 : 0;
+      if (barrier.idleReports < 2) return;
+      run.barrier = null;
+      run.executedLine = barrier.line;
+      try {
+        checkpoint(barrier, status);
+        run.checkpointLine = barrier.line;
+      } catch (error) { run.recoveryNotice = error.message; }
+      if (run.step && run.next < run.blocks.length - 1) run.phase = 'step';
+      else next();
+      changed();
+      return;
+    }
     if (!run.waitIdle || run.phase !== 'streaming') return;
     run.idleReports = status.state === 'Idle' ? run.idleReports + 1 : 0;
     if (run.idleReports < 2) return;

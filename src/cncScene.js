@@ -29,16 +29,20 @@ export function createCncScene(container, onContext) {
   keyLight.position.set(145, -160, 260);
   const fillLight = new THREE.DirectionalLight('#d1f1ff', 1.65);
   fillLight.position.set(-100, 160, 180);
-  scene.add(root, machineEnvelope, measured, aiPreview, machine.root, keyLight, fillLight,
+  const workFrame = new THREE.Group();
+  workFrame.add(root, machineEnvelope, measured, aiPreview);
+  scene.add(workFrame, machine.root, keyLight, fillLight,
     new THREE.HemisphereLight('#f0fafb', '#607489', 2.2));
   let showMachine = true;
+  let anchorY = true;
+  let displayedPosition;
   let simulatedPosition;
   let actualPosition;
   const liveTip = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10),
     new THREE.MeshBasicMaterial({ color: '#0864bf', depthTest: false }));
   liveTip.renderOrder = 5;
   liveTip.visible = false;
-  scene.add(liveTip);
+  workFrame.add(liveTip);
   let completed;
   let partial;
   let tip;
@@ -57,6 +61,11 @@ export function createCncScene(container, onContext) {
   let surfaceBounds;
   let aiBounds;
 
+  function visualizeTip(point = displayedPosition) {
+    displayedPosition = point ?? { x: 150, y: 90, z: surfaceZ + 6 };
+    workFrame.position.y = machine.root.visible ? machine.setTip(displayedPosition, anchorY) : 0;
+  }
+
   function resize() {
     const { width, height } = container.getBoundingClientRect();
     if (width < 2 || height < 2) return false;
@@ -74,6 +83,7 @@ export function createCncScene(container, onContext) {
     const focusedBounds = (surfaceVisible && surfaceBounds) || (aiPreview.visible && aiBounds);
     const bounds = focusedBounds ? focusedBounds.clone() : programBounds?.clone() ?? new THREE.Box3();
     if (areaBounds && !focusedBounds) bounds.union(areaBounds);
+    if (!bounds.isEmpty()) bounds.translate(new THREE.Vector3(0, workFrame.position.y, 0));
     if (machine.root.visible && !focusedBounds) bounds.expandByObject(machine.root);
     if (!bounds.isEmpty()) {
       focus = bounds.getCenter(new THREE.Vector3());
@@ -136,7 +146,8 @@ export function createCncScene(container, onContext) {
     machine.place(machineArea, programBounds, surfaceZ);
     machine.setStock(outline, surface, programBounds);
     simulatedPosition = program?.start;
-    machine.setTip(actualPosition ?? simulatedPosition ?? { x: 150, y: 90, z: surfaceZ + 6 });
+    const position = liveMode ? actualPosition ?? simulatedPosition : simulatedPosition ?? actualPosition;
+    visualizeTip(position ?? { x: 150, y: 90, z: surfaceZ + 6 });
     if (bounds.isEmpty()) {
       bounds.expandByPoint(new THREE.Vector3(-15, -15, surface));
       bounds.expandByPoint(new THREE.Vector3(35, 35, surface));
@@ -205,7 +216,7 @@ export function createCncScene(container, onContext) {
     ray.setFromCamera(point, camera);
     rayPlane.constant = -surfaceZ;
     const world = ray.ray.intersectPlane(rayPlane, new THREE.Vector3());
-    if (world) onContext?.(event, world);
+    if (world) { world.y -= workFrame.position.y; onContext?.(event, world); }
   }
   canvas.addEventListener('pointerdown', rememberRightClick);
   canvas.addEventListener('contextmenu', context);
@@ -213,7 +224,7 @@ export function createCncScene(container, onContext) {
   function setPosition(position, move) {
     if (!tip) return;
     simulatedPosition = position;
-    machine.setTip(position);
+    visualizeTip(position);
     tip.position.set(position.x, position.y, position.z);
     completed.geometry.setDrawRange(0, position.moveIndex * 2);
     const attribute = partial.geometry.attributes.position;
@@ -225,6 +236,7 @@ export function createCncScene(container, onContext) {
 
   function displayLive(progress, program) {
     liveMode = Boolean(progress);
+    if (liveMode && actualPosition) visualizeTip(actualPosition);
     if (!tip) return;
     tip.visible = !liveMode;
     const color = liveMode ? '#08769e' : '#de791c';
@@ -254,6 +266,7 @@ export function createCncScene(container, onContext) {
     root.visible = machineEnvelope.visible = !(value && surfaceBounds);
     machine.root.visible = showMachine && root.visible;
     if (grid) grid.visible = !machine.root.visible;
+    visualizeTip();
     render();
   }
   return {
@@ -262,8 +275,10 @@ export function createCncScene(container, onContext) {
       showMachine = value;
       machine.root.visible = showMachine && root.visible;
       if (grid) grid.visible = !machine.root.visible;
+      visualizeTip();
       fit();
     },
+    setAnchorY(value) { anchorY = value; visualizeTip(); fit(); },
     setMeasuredVisibility,
     setAiVisibility(value) { aiPreview.visible = value; render(); },
     setAiPath(path) {
@@ -309,7 +324,7 @@ export function createCncScene(container, onContext) {
       if (!Number.isFinite(value)) return;
       surfaceZ = value;
       machine.place(machineArea, programBounds, surfaceZ);
-      machine.setTip(actualPosition ?? simulatedPosition);
+      visualizeTip();
       if (grid) grid.position.z = surfaceZ - Math.max(.002, span / 100000);
       updateEnvelope();
       render();
@@ -322,7 +337,7 @@ export function createCncScene(container, onContext) {
       if (!state.connected) fittedHome = null;
       if (state.workArea || !state.homed) machineArea = state.workArea;
       machine.place(machineArea, programBounds, surfaceZ);
-      if (position || simulatedPosition) machine.setTip(position ?? simulatedPosition);
+      if (liveMode || !tip || !simulatedPosition) visualizeTip(position ?? simulatedPosition);
       updateEnvelope();
       if (state.workArea && fittedHome !== state.homeId) {
         fittedHome = state.homeId;

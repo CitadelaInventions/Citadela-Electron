@@ -53,6 +53,13 @@ const lessons = {
     ['Check contact', 'Stress overlay', 'Choose material and enter torque, RPM, and friction. The stress overlay follows the working tooth flanks. Open 3D preview to inspect face width and materials, and orbit with the arrow keys.'],
     ['Transfer a cut profile', 'Send gears to CNC', 'Send 1:1 profiles to CNC Designer and align them on the stock. Review the bore and outer cuts, material settings, and cutter fit before export.'],
   ]],
+  engineering: ['Engineering', [
+    ['Draw a dimensioned profile', 'Sketch', 'Choose a sketch plane and profile. Drag a rectangle or circle in Sketch view, then set its exact dimensions or use a named parameter.'],
+    ['Build the solid', 'Extrude', 'Use a closed sketch as an extrusion or revolve a section about the displayed axis. Add a new body or join, cut, or intersect an existing body.'],
+    ['Edit a configuration', 'Parameters', 'Change a linked expression and compare configurations. Earlier edits rebuild the feature history and report missing dependencies.'],
+    ['Review the assembly', 'Assembly and mass', 'Position a part relative to a reference through a fixed or hinge mate. Review mass, volume, and solid interference.'],
+    ['Prepare a machining profile', 'Send profile to CNC Designer', 'Send the selected sketch at its original millimetre size. Review cutter, stock, and cutting depth before enabling the profile.'],
+  ]],
   model: ['3D Modeling', [
     ['Place a solid', 'Shape catalog', 'Choose an illustrated primitive or import a mesh. Move its preview over the workplane and click where you want it.'],
     ['Adjust dimensions', 'Resize', 'Drag a face handle to resize one side. Hold Alt to move both opposite faces or Shift to scale uniformly. Shape detail controls the triangle count.'],

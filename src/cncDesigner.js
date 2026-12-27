@@ -490,6 +490,24 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem
   finishPlacement();
   return {
     importPcb,
+    importEngineeringProfile(profile, name) {
+      if (items.length >= 100) throw new Error('The layout has too many objects.');
+      const left = Math.min(...profile.points.map(({ x }) => x)), right = Math.max(...profile.points.map(({ x }) => x));
+      const bottom = Math.min(...profile.points.map(({ y }) => y)), top = Math.max(...profile.points.map(({ y }) => y));
+      const width = right - left, height = top - bottom, margin = Math.max(3, stock.diameter * 2);
+      const y = items.length ? stock.height : 0;
+      const nextWidth = Math.max(stock.width, Math.ceil(width + margin * 2));
+      const nextHeight = Math.max(stock.height, Math.ceil(y + height + margin * 2));
+      if (nextWidth > 2000 || nextHeight > 2000) throw new Error('The profile does not fit the available stock size.');
+      const item = { id: crypto.randomUUID(), name, type: 'image', x: margin + width / 2, y: y + margin + height / 2,
+        width, height, rotation: 0, depth: Math.min(.5, stock.thickness), operation: 'outside', enabled: false,
+        tabs: false, tabCount: 2, tabWidth: 3, tabHeight: .3,
+        art: { width, height, layers: [{ fraction: 1, paths: [profile.points.map((point) =>
+          ({ x: (point.x - left) / width, y: (top - point.y) / height }))] }] } };
+      stock.width = nextWidth; stock.height = nextHeight;
+      items.push(item); chooseItem(item); fields(stockForm, stock); finishPlacement(); refresh(); persist();
+      status.textContent = 'Engineering profile added at 1:1. Set the cutting operation and enable the profile when ready.';
+    },
     importGears(gears) {
       if (items.length + gears.length > 100) throw new Error('The layout has too many objects for these gears.');
       const offset = items.length ? stock.height : 0;

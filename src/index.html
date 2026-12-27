@@ -83,6 +83,7 @@
               <button id="cncTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="cncViewport"><span class="view-tab-icon" aria-hidden="true">⌖</span> CNC</button>
               <button id="opticalTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="opticalViewport" aria-label="Optical Mill Inspection">Optical inspection</button>
               <button id="mechanicalTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="mechanicalViewport">Mechanical</button>
+              <button id="engineeringTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="engineeringViewport">Engineering</button>
               <button id="modelTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="modelViewport">3D Modeling</button>
               <button id="aeroTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="aeroViewport">Aerodynamics</button>
               <button id="projectTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="projectViewport">Project</button>
@@ -146,6 +147,7 @@
           </div>
           <div class="stage" data-view="preview">
             <section id="mechanicalViewport" class="studio-panel" role="tabpanel" aria-labelledby="mechanicalTab" hidden></section>
+            <section id="engineeringViewport" class="studio-panel engineering-panel" role="tabpanel" aria-labelledby="engineeringTab" hidden></section>
             <section id="modelViewport" class="studio-panel" role="tabpanel" aria-labelledby="modelTab" hidden></section>
             <section id="aeroViewport" class="studio-panel" role="tabpanel" aria-labelledby="aeroTab" hidden></section>
             <section id="projectViewport" class="studio-panel" role="tabpanel" aria-labelledby="projectTab" hidden></section>
@@ -267,7 +269,7 @@
               <div id="cncDesignPerspective" hidden></div>
               <p id="cncDesignHint">Choose a shape, text, or image to place it on the stock.</p>
             </div>
-            <div id="cncViewport" class="cnc-viewport cnc-only" role="region" aria-label="G-code simulation"><button id="cncMachineModel" class="pcb-tool cnc-machine-model" type="button" aria-pressed="true" title="Toggle the Genmitsu 3018-PRO reference model">3018-PRO model</button></div>
+            <div id="cncViewport" class="cnc-viewport cnc-only" role="region" aria-label="G-code simulation"><button id="cncMachineModel" class="pcb-tool cnc-machine-model" type="button" aria-pressed="true" title="Toggle the Genmitsu 3018-PRO reference model">3018-PRO model</button><button id="cncAnchorY" class="pcb-tool cnc-machine-model cnc-anchor-y" type="button" aria-pressed="true" title="Keep the stock stationary in the Y view">Anchor Y</button></div>
             <section id="opticalViewport" class="optical-viewport" role="tabpanel" aria-labelledby="opticalTab" hidden>
               <div class="optical-layout">
                 <div class="optical-workspaces">
@@ -584,6 +586,14 @@
                 <button id="cncSelectJobOffset" type="button" class="pcb-tool" hidden></button>
                 <button id="cncRetargetSequence" type="button" class="pcb-tool" hidden></button>
                 <p id="cncRunError" class="cnc-error" role="alert"></p>
+                <details id="cncRecoveryPanel" class="cnc-recovery">
+                  <summary>Interrupted job recovery</summary>
+                  <label><input id="cncRecordRecovery" type="checkbox" checked> Record checkpoints for single-file jobs</label>
+                  <label>Recovery clearance Z (mm) <input id="cncRecoveryClearance" type="number" required step=".1" value="3" min="-2000" max="2000"></label>
+                  <p id="cncRecoveryStatus" class="cnc-status" role="status">No verified checkpoint saved.</p>
+                  <div class="studio-actions"><button id="cncReviewRecovery" class="pcb-tool" type="button" disabled>Review recovery</button>
+                    <button id="cncDiscardRecovery" class="pcb-tool" type="button" disabled>Discard checkpoint</button></div>
+                </details>
                 <p id="cncJobCheckStatus" class="cnc-status" role="status"></p>
               </section>
               <div id="cncSimulationPanel" role="tabpanel" aria-labelledby="cncSimulationTab">
@@ -855,6 +865,15 @@
           </div>
         </aside>
       </main>
+      <dialog id="cncRecoveryDialog" class="workspace-modal" aria-labelledby="cncRecoveryTitle">
+        <header><h2 id="cncRecoveryTitle">Review interrupted job</h2></header>
+        <p id="cncRecoveryReview"></p>
+        <label><input id="cncRecoveryConfirm" type="checkbox"> I checked the stock, clamps, cutter, and the clear approach to the checkpoint.</label>
+        <div class="studio-actions">
+          <form method="dialog"><button class="pcb-tool" type="submit">Cancel</button></form>
+          <button id="cncRecoverJob" class="pcb-tool pcb-route-tool" type="button" disabled>Resume from checkpoint</button>
+        </div>
+      </dialog>
       <dialog id="cncToolChange" class="workspace-modal cnc-tool-change" aria-labelledby="cncToolChangeTitle">
         <header><h2 id="cncToolChangeTitle">Change CNC bit</h2></header>
         <p id="cncToolChangeOperation"></p>
