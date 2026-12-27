@@ -17,7 +17,7 @@ function bodyBounds(body) {
   const bounds = new THREE.Box3();
   body.updateMatrixWorld(true);
   body.traverse((object) => {
-    if (!object.isMesh) return;
+    if (!object.isMesh || object.userData.modelLabel) return;
     object.geometry.computeBoundingBox();
     bounds.union(object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld));
   });
@@ -117,6 +117,6 @@ export function createPcbComponentModel(component, footprint, thickness) {
   }
   root.position.set(footprint.x, footprint.y, 0);
   root.rotation.z = footprint.rotation * Math.PI / 180;
-  if (!attachExactPcbPackage(root, component, footprint)) attachSimulationShell(body, component);
+  if (!attachExactPcbPackage(root, component, footprint)) attachSimulationShell(body, component, 'pcb-body');
   return root;
 }

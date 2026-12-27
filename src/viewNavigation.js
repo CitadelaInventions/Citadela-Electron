@@ -5,6 +5,7 @@ const icons = {
   ideTab: 'm8 8-4 4 4 4m8-8 4 4-4 4m-3-10-2 12',
   cncDesignerTab: 'm4 16 11-11 5 5L9 21H4v-5Zm8-8 4 4m-7-1 2 2m-5 1 2 2',
   cncTab: 'M4 20h16M6 17h12v3M5 5h14M7 5v8m10-8v8m-7-8v4h4V5m-2 4v5l-1.5 2',
+  plotterTab: 'M5 19h14M5 15l4-1 10-10 2 2L11 16l-6 2Zm-1 3h7',
   opticalTab: 'M4 7h3l2-2h6l2 2h3v11H4V7Zm8 2a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z',
   mechanicalTab: 'M9 3h6l.5 3 2 1.2 2.8-1 2 3.5-2.2 2v2.6l2.2 2-2 3.5-2.8-1-2 1.2-.5 3H9l-.5-3-2-1.2-2.8 1-2-3.5 2.2-2v-2.6l-2.2-2 2-3.5 2.8 1 2-1.2L9 3Zm3 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   engineeringTab: 'M4 20V4m0 16h16M8 16V9l4-4 5 4v7H8Zm0-7h9m-3 7v4M3 5h4M19 18v4',

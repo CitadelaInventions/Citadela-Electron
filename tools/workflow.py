@@ -65,6 +65,7 @@ def run_tests(npm, node, suite):
         run_step("Citadela IDE interface and Arduino CLI integration", [node, "tools/citadela-ide-ui.mjs"])
     elif suite == "studio":
         run_step("Project archive, mechanical, aerodynamic and Python logic", [node, "tools/studio.test.mjs"])
+        run_step("Engineering constraints and exact STEP round-trip", [node, "tools/exact-cad.test.mjs"])
         run_step("Contra collaboration, access and account quota", [sys.executable, "tools/contra_test.py"])
         run_step("Studio interface build", [npm, "run", "build"])
         run_step("Citadela studio UI checks", [node, "tools/studio-ui.mjs"])
@@ -103,6 +104,7 @@ def build_release(npm, node):
     ensure_dependencies(npm)
     run_tests(npm, node, "esp")
     run_step("Project archive, mechanical, aerodynamic and Python logic", [node, "tools/studio.test.mjs"])
+    run_step("Engineering constraints and exact STEP round-trip", [node, "tools/exact-cad.test.mjs"])
     run_step("Contra collaboration, access and account quota", [sys.executable, "tools/contra_test.py"])
     run_tests(npm, node, "quick")
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))

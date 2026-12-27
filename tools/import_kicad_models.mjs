@@ -41,6 +41,42 @@ const models = {
   vga: ['Connector_Dsub', 'DSUB-15-HD_Socket_Horizontal_P2.29x1.90mm_EdgePinOffset3.03mm_Housed_MountingHolesOffset4.94mm'],
   serial: ['Connector_Dsub', 'DSUB-9_Pins_Horizontal_P2.77x2.84mm_EdgePinOffset9.40mm'],
   lcd: ['Display', 'LCD-016N002L'],
+  dip14: ['Package_DIP', 'DIP-14_W7.62mm'],
+  dip16: ['Package_DIP', 'DIP-16_W7.62mm'],
+  dip18: ['Package_DIP', 'DIP-18_W7.62mm'],
+  dip20: ['Package_DIP', 'DIP-20_W7.62mm'],
+  dip24: ['Package_DIP', 'DIP-24_W7.62mm'],
+  do41: ['Diode_THT', 'D_DO-41_SOD81_P7.62mm_Horizontal'],
+  do201: ['Diode_THT', 'D_DO-201AD_P12.70mm_Horizontal'],
+  sod123: ['Diode_SMD', 'D_SOD-123'],
+  sma: ['Diode_SMD', 'D_SMA'],
+  smbj: ['Diode_SMD', 'D_SMB'],
+  smcj: ['Diode_SMD', 'D_SMC'],
+  sot23: ['Package_TO_SOT_SMD', 'SOT-23'],
+  sot223: ['Package_TO_SOT_SMD', 'SOT-223'],
+  to126: ['Package_TO_SOT_THT', 'TO-126-3_Vertical'],
+  to247: ['Package_TO_SOT_THT', 'TO-247-3_Vertical'],
+  soic8: ['Package_SO', 'SOIC-8_3.9x4.9mm_P1.27mm'],
+  soic14: ['Package_SO', 'SOIC-14_3.9x8.7mm_P1.27mm'],
+  soic16: ['Package_SO', 'SOIC-16_3.9x9.9mm_P1.27mm'],
+  res0603: ['Resistor_SMD', 'R_0603_1608Metric'],
+  res0805: ['Resistor_SMD', 'R_0805_2012Metric'],
+  res1206: ['Resistor_SMD', 'R_1206_3216Metric'],
+  led0805: ['LED_SMD', 'LED_0805_2012Metric'],
+  led1206: ['LED_SMD', 'LED_1206_3216Metric'],
+  radial8: ['Capacitor_THT', 'CP_Radial_D8.0mm_P3.50mm'],
+  radial10: ['Capacitor_THT', 'CP_Radial_D10.0mm_P5.00mm'],
+  ldr: ['OptoDevice', 'R_LDR_5.1x4.3mm_P3.4mm_Vertical'],
+  buzzer12: ['Buzzer_Beeper', 'Buzzer_12x9.5RM7.6'],
+  relaySrd: ['Relay_THT', 'Relay_SPDT_SANYOU_SRD_Series_Form_C'],
+  sevenSegment: ['Display', 'HDSM-441B_HDSM-443B'],
+  bargraph: ['Display', 'HDSP-4830'],
+  oled128: ['Display', 'Adafruit_SSD1306'],
+  db25: ['Connector_Dsub', 'DSUB-25_Pins_Horizontal_P2.77x2.84mm_EdgePinOffset4.94mm_Housed_MountingHolesOffset4.94mm'],
+  photodiode: ['OptoDevice', 'Osram_SFH205'],
+  phototransistor: ['OptoDevice', 'Osram_LPT80A'],
+  fuse0805: ['Fuse', 'Fuse_0805_2012Metric'],
+  pin2: ['Connector_PinHeader_2.54mm', 'PinHeader_1x02_P2.54mm_Vertical'],
   antenna: ['RF_Antenna', 'Johanson_2450AT18x100'],
 };
 
@@ -90,7 +126,7 @@ function tessellation(bytes) {
     for (const { color, indices: groupIndices } of byColor.values()) {
       geometry.addGroup(start, groupIndices.length, materials.length);
       start += groupIndices.length;
-      indices.push(...groupIndices);
+      for (const index of groupIndices) indices.push(index);
       const material = new THREE.MeshStandardMaterial({ color: new THREE.Color(...color), roughness: .48,
         metalness: color.every((channel) => channel > .4) && Math.max(...color) - Math.min(...color) < .24 ? .45 : .07 });
       materials.push(material);
@@ -108,7 +144,7 @@ await mkdir(folder, { recursive: true });
 const stepManifest = {};
 const only = new Set(process.argv.slice(3));
 const jobs = Object.entries(models).filter(([id]) => !only.size || only.has(id));
-const outcomes = await Promise.allSettled(jobs.map(async ([id, [library, name]]) => {
+async function convert([id, [library, name]]) {
   const source = `${project}/-/raw/${ref}/${library}.3dshapes/${name}.step`;
   const input = path.join(cache, `citadela-${id}.step`);
   const bytes = await readFile(input).catch(() => download(source, input));
@@ -119,7 +155,11 @@ const outcomes = await Promise.allSettled(jobs.map(async ([id, [library, name]])
   await writeFile(path.join(folder, `${id}.glb`), Buffer.from(glb));
   stepManifest[id] = stamp;
   console.log(`${id} ${glb.byteLength.toLocaleString()} bytes`);
-}));
+}
+const outcomes = [];
+for (let index = 0; index < jobs.length; index += 6) {
+  outcomes.push(...await Promise.allSettled(jobs.slice(index, index + 6).map(convert)));
+}
 if (only.size) {
   const existing = JSON.parse(await readFile(manifestPath, 'utf8').catch(() => '{}'));
   Object.assign(existing, stepManifest);

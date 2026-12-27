@@ -95,6 +95,12 @@ const animations = {
     () => frame('Optical · inspect traces', board(path(route, 'copper') + motion(dot(0, 0, 8, 'hot'), route)) +
       enter(batch(352, 44, 'Review segment'), '0px 7px', 850)),
   ],
+  plotter: [
+    () => frame('Plotter · paper and pen', rect(154, 52, 220, 95, 'body') + trace('M154 148v-21m0 21h23', 'cut') + enter(text(187, 138, 'Work zero'), '0px 8px', 500)),
+    () => frame('Plotter · draw or import', rect(132, 47, 270, 102, 'body') + trace('M171 106q30-55 56 0t59 0t66 0') + motion(dot(0, 0, 5, 'hot'), 'M171 106q30-55 56 0t59 0t66 0')),
+    () => frame('Plotter · lettering', rect(132, 47, 270, 102, 'body') + trace('M188 115V77l31 38V77m14 38V77h25m-25 18h20m-20 20h25m12-38h34m-17 0v38', 'wire')),
+    () => frame('Plotter · CNC preview', cnc(motion(cutter(), 'M177 83v29h148V83', 0), trace('M177 112h148', 'cut', 400))),
+  ],
   mechanical: [
     () => frame('Mechanical · design gear', enter(gear(232, 95, false, 1), '-54px 0px') + enter(batch(310, 80, '24 teeth · M2'), '10px 0px', 640)),
     () => frame('Mechanical · mesh gear train', gear(231, 95, false, 1) + enter(gear(294, 95, true, -1.32), '51px 0px')),
@@ -122,6 +128,7 @@ const animations = {
     () => frame('3D Modeling · boolean union', solid(180, 51) + enter(solid(246, 59), '39px 12px') +
       enter(batch(339, 121, 'Union applied'), '0px 6px', 870)),
     () => frame('3D Modeling · vertex edit', solid(216, 48) + motion(dot(0, 0, 6, 'hot'), 'M311 69l19-15') + trace('M263 48 330 54v60', 'cut', 660)),
+    () => frame('3D Modeling · shape program', enter(batch(107, 81, 'Shape program'), '-22px 0px') + trace('M226 92h50', 'wire', 350) + enter(solid(281, 50), '0px 16px', 690)),
     () => frame('3D Modeling · export', solid(172, 51) + trace('M273 94h54', 'wire', 440) + enter(batch(329, 83, 'GLB · Export'), '15px 0px', 720)),
   ],
   aero: [

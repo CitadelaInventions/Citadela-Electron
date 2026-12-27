@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('libraryDatabase', {
 
 contextBridge.exposeInMainWorld('localAI', {
   models: () => ipcRenderer.invoke('ai:models'),
+  shapeProgram: (prompt, model, repair) => ipcRenderer.invoke('ai:shape-program', prompt, model, repair),
   plan: (prompt, model) => ipcRenderer.invoke('ai:plan', prompt, model),
   planCompact: (prompt, model) => ipcRenderer.invoke('ai:compact-plan', prompt, model),
   planGroups: (prompt, feedback, model, requestId, catalog) => ipcRenderer.invoke('ai:group-plan', prompt, feedback, model, requestId, catalog),
@@ -120,3 +121,5 @@ contextBridge.exposeInMainWorld('citadelaFiles', {
   importFiles: (title, accept, multiple) => ipcRenderer.invoke('files:import', title, accept, multiple),
   exportFile: (name, bytes) => ipcRenderer.invoke('files:export', name, bytes),
 });
+
+contextBridge.exposeInMainWorld('engineeringCAD', { run: (model, action) => ipcRenderer.invoke('cad:exact', model, action) });

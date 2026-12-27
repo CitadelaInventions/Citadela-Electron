@@ -40,7 +40,7 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   assert.equal(await page.locator('.view-tabs-group').evaluate((node) => getComputedStyle(node).flexWrap), 'nowrap');
-  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 12);
+  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 13);
   assert.equal(await page.locator('#moreViews').count(), 0);
   assert.equal(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).maxInlineSize), '0px');
   await page.locator('#modelTab').hover();
@@ -124,13 +124,20 @@ try {
   assert.equal(await page.locator('.stage').getAttribute('data-view'), 'designer');
   assert.match(await page.locator('#cncDesignStatus').textContent(), /gear profiles added at 1:1/);
   assert.ok(await top.getByRole('button', { name: /Preview toolpath/ }).isVisible());
+  await page.locator('#plotterTab').click();
+  const plotter = page.locator('#plotterViewport');
+  await plotter.getByRole('button', { name: 'Use current schematic' }).click();
+  assert.ok(await plotter.locator('.plotter-ink').count() > 5);
+  await plotter.getByRole('button', { name: 'Preview in CNC' }).click();
+  assert.equal(await page.locator('.stage').getAttribute('data-view'), 'cnc');
   await page.locator('#engineeringTab').click();
   const engineering = page.locator('#engineeringViewport');
   await engineering.locator('.engineering-solid canvas').waitFor();
+  await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('exact solid bodies'));
   assert.equal(await engineering.locator('.engineering-feature[data-error]').count(), 0);
   const originalMass = await engineering.locator('.engineering-mass').textContent();
   await engineering.getByLabel('Configuration', { exact: true }).selectOption('Wide');
-  assert.notEqual(await engineering.locator('.engineering-mass').textContent(), originalMass);
+  await page.waitForFunction((previous) => document.querySelector('.engineering-mass').textContent !== previous, originalMass);
   await engineering.getByRole('button', { name: 'Sketch view', exact: true }).click();
   assert.ok(await engineering.locator('.engineering-profile').isVisible());
   await engineering.getByRole('button', { name: 'Sketch', exact: true }).click();
@@ -178,18 +185,39 @@ try {
   await aero.getByLabel('Humidity (%)', { exact: true }).fill('80');
   await page.waitForFunction(() => document.querySelector('#aeroViewport .studio-readout').textContent.includes('80% RH') &&
     document.querySelector('#aeroViewport .studio-readout').textContent.includes('Estimated drag'));
-  await top.getByRole('slider', { name: /Particles/ }).fill('1600');
-  await page.waitForFunction(() => document.querySelector('[data-particle-count]').textContent.replace(/\D/g, '') === '1600');
+  await top.getByRole('slider', { name: /Particles/ }).fill('6000');
+  await page.waitForFunction(() => document.querySelector('[data-particle-count]').textContent.replace(/\D/g, '') === '6000');
   const tunnel = aero.locator('canvas');
   const firstFrame = await tunnel.screenshot();
   assert.ok(!firstFrame.equals(await tunnel.screenshot()), 'Air tracers should move across the rendered viewport.');
   await aero.getByRole('button', { name: 'Pause particles', exact: true }).click();
   assert.equal(await aero.getByRole('button', { name: 'Resume particles', exact: true }).getAttribute('aria-pressed'), 'true');
   await aero.getByRole('button', { name: 'Resume particles', exact: true }).click();
+  await page.locator('#modelTab').click();
+  await model.getByRole('button', { name: 'AI Shape Builder' }).click();
+  const shapeBuilder = page.locator('.model-ai-dialog');
+  if (process.env.CITADELA_TEST_SHAPE_AI) {
+    await shapeBuilder.locator('[name=shape-ai-model]').selectOption({ label: process.env.CITADELA_TEST_SHAPE_AI });
+    await shapeBuilder.locator('[name=shape-prompt]').fill('Make a 35 by 24 mm flat plate, 4 mm high, with two circular through holes 5 mm in diameter, one at each end.');
+    const generate = shapeBuilder.getByRole('button', { name: 'Generate program' });
+    await generate.click();
+    await page.waitForFunction(() => !document.querySelector('[data-shape-action=generate]').disabled, null, { timeout: 245000 });
+    assert.ok(await shapeBuilder.getByRole('button', { name: 'Add to workspace' }).isEnabled(),
+      await shapeBuilder.locator('output').textContent());
+  } else {
+    await shapeBuilder.locator('[name=shape-program]').fill(JSON.stringify({
+      solids: [{ op: 'primitive', shape: 'Box', size: [20, 10, 4], pos: [25, 5, 0] }],
+    }));
+    await shapeBuilder.getByRole('button', { name: 'Validate preview' }).click();
+  }
+  await shapeBuilder.getByRole('button', { name: 'Add to workspace' }).click();
+  await shapeBuilder.waitFor({ state: 'hidden' });
+  if (process.env.CITADELA_TEST_SHAPE_AI) console.log('The local model generated a validated shape program and added it to the workspace.');
+  await page.locator('#aeroTab').press('Enter');
   await page.locator('#openTutorials').click();
   const tutorials = page.getByRole('dialog', { name: 'Tutorials' });
   assert.equal(await tutorials.getByRole('tab', { name: 'Aerodynamics', exact: true }).getAttribute('aria-selected'), 'true');
-  for (const workspace of ['Schematic', 'PCB', 'IDE', 'CNC Designer', 'CNC', 'Optical Inspection', 'Mechanical', 'Engineering', '3D Modeling', 'Aerodynamics', 'Project', '3D View']) {
+  for (const workspace of ['Schematic', 'PCB', 'IDE', 'CNC Designer', 'CNC', 'Optical Inspection', 'Plotter Scribble', 'Mechanical', 'Engineering', '3D Modeling', 'Aerodynamics', 'Project', '3D View']) {
     await tutorials.getByRole('tab', { name: workspace, exact: true }).click();
     assert.ok(await tutorials.locator('.lesson-demo-target').isVisible());
     assert.ok(await tutorials.locator('.lesson-steps button').count() >= 4);
@@ -219,6 +247,7 @@ try {
   await page.getByRole('button', { name: 'attachments/Front.gbr', exact: true }).waitFor();
   await page.getByRole('button', { name: 'ide/main.py', exact: true }).waitFor();
   await page.getByRole('button', { name: 'engineering/model.cieng', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'plotter/paper.json', exact: true }).waitFor();
   if (port) {
     const project = page.locator('#projectViewport');
     const accounts = page.getByRole('dialog', { name: 'Accounts' });

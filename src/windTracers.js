@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 
-export const MAX_WIND_PARTICLES = 2800;
+export const MAX_WIND_PARTICLES = 6000;
 const capacity = MAX_WIND_PARTICLES;
 const history = 6;
 
@@ -92,7 +92,8 @@ export function createWindTracers(scene, render) {
       head.setXYZ(i, point.x, point.y, point.z);
       for (let k = 0; k < history - 1; k += 1) {
         const at = (i * (history - 1) + k) * 2;
-        const [start, end] = k === 0 ? [point, old[0]] : [old[k - 1], old[k]];
+        const start = k === 0 ? point : old[k - 1];
+        const end = old[k];
         trails.setXYZ(at, start.x, start.y, start.z);
         trails.setXYZ(at + 1, end.x, end.y, end.z);
         const f = 1 - k / history, w = particle.contact;

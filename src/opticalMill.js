@@ -16,6 +16,29 @@ const cancelMessage = 'Optical motion stopped.';
 export function createOpticalMill({ command, subscribe, getProgram, previewProgram, openMachine }) {
   const video = id('Video'), overlay = id('Overlay'), viewfinder = id('Viewfinder'), map = id('Plan');
   const form = id('Settings');
+  const controlButtons = [...document.querySelectorAll('[data-optical-control]')];
+  function showControls(name) {
+    id('Viewport').dataset.controls = name;
+    for (const button of controlButtons) button.setAttribute('aria-pressed', String(button.dataset.opticalControl === name));
+  }
+  for (const button of controlButtons) button.addEventListener('click', () => showControls(button.dataset.opticalControl));
+  const dialogs = [...document.querySelectorAll('[data-optical-dialog]')].map((button) => {
+    const dialog = document.getElementById(button.dataset.opticalDialog);
+    button.addEventListener('click', () => dialog.showModal());
+    return dialog;
+  });
+  const distort = () => {
+    if (!video.videoWidth || !viewfinder.clientWidth || !viewfinder.clientHeight) return;
+    const scale = Math.min(viewfinder.clientWidth / video.videoWidth, viewfinder.clientHeight / video.videoHeight);
+    viewfinder.style.setProperty('--video-width', Math.floor(video.videoWidth * scale) + 'px');
+    viewfinder.style.setProperty('--video-height', Math.floor(video.videoHeight * scale) + 'px');
+  };
+  new ResizeObserver(distort).observe(viewfinder);
+  video.addEventListener('loadedmetadata', distort);
+  for (const action of ['Sweep', 'PickA', 'PickB']) id(action).addEventListener('click', () => {
+    for (const dialog of dialogs) if (dialog.open) dialog.close();
+  });
+
   const pixels = document.createElement('canvas');
   const camera = pixels.getContext('2d', { willReadFrequently: true });
   const cross = overlay.getContext('2d');
@@ -115,6 +138,8 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   function updateActions() {
     const locked = Boolean(active);
     for (const element of [...keepDisabled, ...axisJog, ...form.elements]) element.disabled = locked;
+    id('Review').disabled = locked || !review.length;
+    id('Review').textContent = review.length ? `Review flagged points (${review.length})` : 'Review flagged points';
     const ready = Boolean(!locked && opticalFrame(state) && state?.state === 'Idle' && !state?.busy && state?.spindle === 0);
     for (const button of axisJog) button.disabled ||= !ready;
     id('Stop').disabled = !active;
@@ -329,6 +354,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
     overlay.height = video.videoHeight;
     drawCrosshair();
     viewfinder.classList.add('has-camera');
+    distort();
     id('CameraEmpty').hidden = true;
     id('CameraToggle').textContent = 'Stop camera';
     await devices();
@@ -415,6 +441,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   }
 
   id('DetectEdges').addEventListener('click', () => {
+    showControls('alignment');
     const setup = fields();
     void withOperation(async (token) => {
       clearAlignment();
@@ -721,6 +748,7 @@ export function createOpticalMill({ command, subscribe, getProgram, previewProgr
   }
 
   id('Start').addEventListener('click', () => {
+    showControls('inspection');
     let setup;
     try { setup = fields(true); } catch (error) { report(unroll(error), true); return; }
     void withOperation(async (token) => {

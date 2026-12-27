@@ -5,7 +5,9 @@ import { getPcbFootprints, normalizePcbLayout, rotatePcbComponent } from '../src
 import { createPcbComponentModel } from '../src/pcbComponentModel.js';
 
 // Canvas artwork is exercised separately by the Electron renderer checks.
-globalThis.document = { createElement: () => ({ getContext: () => ({ clearRect() {}, fillText() {} }) }) };
+globalThis.document = { createElement: () => ({ getContext: () => ({
+  measureText: (label) => ({ width: label.length * 28 }), fillText() {},
+}) }) };
 for (const { type } of COMPONENT_LIST.filter(({ type }) => type !== 'ground')) {
   const component = createComponent(type, 0, 0, 'U1');
   const circuit = { components: [component], wires: [] };

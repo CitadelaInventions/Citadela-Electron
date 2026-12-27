@@ -11,6 +11,7 @@ import { applyVertexEdits, writeVertex } from './solidVertices.js';
 import { meshGeometry, modelExtensions, readSolidFiles, validMeshCoordinates } from './solidImport.js';
 import { createFaceResizer } from './solidFaceResize.js';
 import { createSurfacePicker, ensureSurfaceUV, surfaceCatalog, surfaceMaterial } from './surfaceMaterials.js';
+import { compileShapeProgram } from './shapeProgram.js';
 import { createWindTracers, MAX_WIND_PARTICLES } from './windTracers.js';
 
 const storage = 'citadela-solid-studio-v1';
@@ -25,6 +26,7 @@ function normalizeBody(body, depth = 0, budget = { left: 80 }) {
     Number.isInteger(entry[0]) && entry[0] >= 0 && entry[0] < 100000 && entry.slice(1).every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) : [];
   const common = { id: String(body.id || hash()).slice(0, 80), position: triple(body.position, -2000, 2000, 0),
     angles: triple(body.angles, -360, 360, 0), ...(vertices.length && { vertices }),
+    ...(typeof body.recipe === 'string' && body.recipe.length <= 60000 && { recipe: body.recipe }),
     ...(/^#[0-9a-f]{6}$/i.test(body.color ?? '') && { color: body.color }),
     ...(surfaceCatalog.has(body.texture) && { texture: body.texture }) };
   if (body.shape === 'Imported mesh' && validMeshCoordinates(body.mesh)) return {
@@ -133,7 +135,7 @@ function projectedArea(meshes, flow) {
 
 export function createModelStudio(model, aero, download) {
   model.innerHTML = `<aside class="studio-tools model-tools"><h2>3D Modeling</h2>
-    <button class="pcb-tool model-catalog-trigger" data-model="catalog">＋ Shape catalog</button>
+    <button class="pcb-tool model-catalog-trigger" data-model="catalog">＋ Shape catalog</button><button class="pcb-tool model-ai-trigger" data-model="ai" type="button">AI Shape Builder</button>
     <div class="model-editor-tabs" role="tablist" aria-label="Model editing">
       <button class="pcb-tool" type="button" role="tab" id="modelObjectsTab" aria-selected="true" aria-controls="modelObjects" data-model="objects">Objects</button>
       <button class="pcb-tool" type="button" role="tab" id="modelVerticesTab" aria-selected="false" aria-controls="modelVertices" data-model="vertices">Vertices</button>
@@ -169,6 +171,19 @@ export function createModelStudio(model, aero, download) {
       accept="${modelExtensions.map((ext) => `.${ext}`).join(',')},.bin,.png,.jpg,.jpeg,.webp,.tga,.bmp,.mtl" hidden></div></header>
     <label class="catalog-search">Find a shape <input type="search" name="shape-search" placeholder="Box, arch, star…"></label>
     <div class="solid-catalog-results"></div></dialog>`;
+  const shapeDialog = document.createElement('dialog');
+  shapeDialog.className = 'workspace-modal model-ai-dialog';
+  shapeDialog.setAttribute('aria-label', 'AI Shape Builder');
+  shapeDialog.innerHTML = `<header><h2>AI Shape Builder</h2><form method="dialog"><button class="pcb-tool">Close</button></form></header>
+    <div class="model-ai-layout"><section>
+      <label>Local model <select name="shape-ai-model"></select></label>
+      <label>Describe the model <textarea name="shape-prompt" maxlength="2000" rows="3" placeholder="A 60 × 40 mm mounting plate with four 5 mm through-holes"></textarea></label>
+      <div class="studio-actions"><button class="pcb-tool pcb-route-tool" data-shape-action="generate">Generate program</button>
+      <button class="pcb-tool" data-shape-action="check">Validate preview</button></div>
+      <label>Shape program <textarea name="shape-program" spellcheck="false" rows="8"></textarea></label>
+    </section><div class="model-ai-preview" aria-label="Generated model preview"></div></div>
+    <footer><output role="status"></output><button class="pcb-tool pcb-route-tool" data-shape-action="apply" disabled>Add to workspace</button></footer>`;
+  model.append(shapeDialog);
   const aeroFields = [['speed', 'Airspeed (m/s)', 0, 100, .1, 20], ['temperature', 'Temperature (°C)', -20, 50, 1, 20],
     ['humidity', 'Humidity (%)', 0, 100, 1, 50], ['pressure', 'Pressure (kPa)', 60, 110, .1, 101.3],
     ['yaw', 'Yaw (°)', -180, 180, 1, 0], ['pitch', 'Pitch (°)', -90, 90, 1, 0], ['cd', 'Drag coefficient', .01, 3, .01, 1.05]];
@@ -216,6 +231,85 @@ export function createModelStudio(model, aero, download) {
   });
   const faceResizer = createFaceResizer(view, currentTransform, persist,
     () => get()?.parts ? { min: .05, max: 50 } : { min: .1, max: 500 });
+  const maker = shapeDialog.querySelector('[name=shape-ai-model]'), programField = shapeDialog.querySelector('[name=shape-program]');
+  const makerStatus = shapeDialog.querySelector('output'), addGenerated = shapeDialog.querySelector('[data-shape-action=apply]');
+  const draftGroup = new THREE.Group();
+  let draftView, approvedProgram, draftBodies, lastDraftError = '';
+  function validateDraft() {
+    addGenerated.disabled = true;
+    clear(draftGroup);
+    try {
+      const proposed = compileShapeProgram(programField.value);
+      const built = proposed.map((body) => {
+        const geometry = generate(body, evaluator);
+        if (!geometry.attributes.position?.count || geometry.attributes.position.count > 240000 ||
+            !geometry.attributes.position.array.every(Number.isFinite)) {
+          geometry.dispose(); throw new Error('A Boolean produced an empty or oversized solid.');
+        }
+        const mesh = new THREE.Mesh(geometry, surfaceMaterial(null, body.color));
+        draftGroup.add(mesh);
+        return body;
+      });
+      const bounds = new THREE.Box3().setFromObject(draftGroup);
+      const center = bounds.getCenter(new THREE.Vector3()), radius = Math.max(12, bounds.getSize(new THREE.Vector3()).length() / 2);
+      draftView.orbit.target.copy(center);
+      draftView.camera.position.copy(center).add(new THREE.Vector3(1, .77, 1.15).multiplyScalar(radius * 1.65));
+      draftView.orbit.update(); draftView.render();
+      draftBodies = built; approvedProgram = programField.value;
+      addGenerated.disabled = false;
+      makerStatus.textContent = built.length + ' validated bodies. Orbit the preview before adding them.';
+      lastDraftError = '';
+    } catch (error) {
+      clear(draftGroup); draftView.render();
+      lastDraftError = error.message;
+      makerStatus.textContent = error.message;
+    }
+  }
+  async function openShapeAI() {
+    shapeDialog.showModal();
+    draftView ??= viewport(shapeDialog.querySelector('.model-ai-preview'), draftGroup, '#dcefeb');
+    programField.value ||= get()?.recipe || '';
+    if (programField.value) validateDraft();
+    if (!window.localAI?.models) { makerStatus.textContent = 'Local AI is available in the desktop app. You can edit and validate a program here.'; return; }
+    try {
+      const info = await window.localAI.models();
+      const saved = localStorage.getItem('citadela-local-ai-model');
+      maker.replaceChildren(...info.models.map((entry) => new Option(entry.name ?? entry, entry.name ?? entry)));
+      maker.value = [...maker.options].some(({ value }) => value === saved) ? saved : info.defaultModel ?? '';
+      if (!maker.value && maker.options.length) maker.selectedIndex = 0;
+      if (!maker.options.length) makerStatus.textContent = info.reason ?? 'No local AI model is available.';
+    } catch (error) { makerStatus.textContent = error.message; }
+  }
+  programField.addEventListener('input', () => { addGenerated.disabled = true; });
+  shapeDialog.addEventListener('click', async (event) => {
+    const action = event.target.closest('[data-shape-action]')?.dataset.shapeAction;
+    if (action === 'check') validateDraft();
+    if (action === 'generate') {
+      const button = event.target.closest('button');
+      if (!window.localAI?.shapeProgram) { makerStatus.textContent = 'Open Citadela Electron to use your Ollama model.'; return; }
+      button.disabled = true; addGenerated.disabled = true;
+      makerStatus.textContent = 'The local model is writing the geometry program…';
+      try {
+        const result = await window.localAI.shapeProgram(shapeDialog.querySelector('[name=shape-prompt]').value, maker.value, lastDraftError);
+        if (!result.available) { lastDraftError = result.reason; makerStatus.textContent = result.reason; return; }
+        programField.value = result.code;
+        validateDraft();
+      } catch (error) { makerStatus.textContent = error.message; }
+      finally { button.disabled = false; }
+    }
+    if (action === 'apply' && draftBodies?.length && approvedProgram === programField.value) {
+      if (bodies.length + draftBodies.length > 32) { makerStatus.textContent = 'The workspace can hold up to 32 solid bodies.'; return; }
+      const budget = { left: 80 };
+      const count = (body) => 1 + (body.parts ?? []).reduce((sum, item) => sum + count(item), 0);
+      if ([...bodies, ...draftBodies].reduce((sum, body) => sum + count(body), 0) > budget.left) {
+        makerStatus.textContent = 'This program is too complex to add to the current model history.';
+        return;
+      }
+      const approved = draftBodies.map((part) => normalizeBody({ ...part, recipe: approvedProgram }, 0, budget));
+      if (approved.some((body) => !body)) { makerStatus.textContent = 'The solid tree could not be saved.'; return; }
+      bodies.push(...approved); selected = approved[0].id; vertex = null; rebuild(); persist(); shapeDialog.close();
+    }
+  });
   function report(message = '') { error.textContent = message; error.hidden = !message; }
   function showCatalog() {
     const filter = field('shape-search').value.trim().toLowerCase();
@@ -497,6 +591,7 @@ export function createModelStudio(model, aero, download) {
     const body = get(), other = bodies.find(({ id }) => id === field('operand').value);
     try {
       report();
+      if (action === 'ai') { void openShapeAI().catch((error) => { makerStatus.textContent = error.message; }); return; }
       if (action === 'catalog') {
         field('shape-search').value = ''; showCatalog(); catalog.showModal(); field('shape-search').focus(); return;
       }

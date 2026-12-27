@@ -29,6 +29,36 @@
       5.5
     ]
   },
+  "bargraph": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Display.3dshapes/HDSP-4830.step",
+    "library": "Display",
+    "name": "HDSP-4830",
+    "min": [
+      -1.4700000286102295,
+      -24.51161766052246,
+      -4.059999942779541
+    ],
+    "max": [
+      8.890000343322754,
+      1.6516224145889282,
+      6.119999885559082
+    ]
+  },
+  "buzzer12": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Buzzer_Beeper.3dshapes/Buzzer_12x9.5RM7.6.step",
+    "library": "Buzzer_Beeper",
+    "name": "Buzzer_12x9.5RM7.6",
+    "min": [
+      -2.200000047683716,
+      -5.983222961425781,
+      -3
+    ],
+    "max": [
+      9.800000190734863,
+      5.983222961425781,
+      9.529999732971191
+    ]
+  },
   "capacitor": {
     "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Capacitor_THT.3dshapes/CP_Radial_D5.0mm_P2.50mm.step",
     "library": "Capacitor_THT",
@@ -59,6 +89,21 @@
       5.09904146194458
     ]
   },
+  "db25": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_Dsub.3dshapes/DSUB-25_Pins_Horizontal_P2.77x2.84mm_EdgePinOffset4.94mm_Housed_MountingHolesOffset4.94mm.step",
+    "library": "Connector_Dsub",
+    "name": "DSUB-25_Pins_Horizontal_P2.77x2.84mm_EdgePinOffset4.94mm_Housed_MountingHolesOffset4.94mm",
+    "min": [
+      -9.930000305175781,
+      -13.880000114440918,
+      -5.400000095367432
+    ],
+    "max": [
+      43.16999816894531,
+      0.8199999928474426,
+      12.5
+    ]
+  },
   "diode": {
     "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Diode_THT.3dshapes/D_DO-35_SOD27_P7.62mm_Horizontal.step",
     "library": "Diode_THT",
@@ -74,6 +119,81 @@
       2.509999990463257
     ]
   },
+  "dip14": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_DIP.3dshapes/DIP-14_W7.62mm.step",
+    "library": "Package_DIP",
+    "name": "DIP-14_W7.62mm",
+    "min": [
+      -0.12700000405311584,
+      -17.145000457763672,
+      -3.299999952316284
+    ],
+    "max": [
+      7.747000217437744,
+      1.9049999713897705,
+      3.680000066757202
+    ]
+  },
+  "dip16": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_DIP.3dshapes/DIP-16_W7.62mm.step",
+    "library": "Package_DIP",
+    "name": "DIP-16_W7.62mm",
+    "min": [
+      -0.12700000405311584,
+      -18.478500366210938,
+      -3.299999952316284
+    ],
+    "max": [
+      7.747000217437744,
+      0.6984999775886536,
+      3.680000066757202
+    ]
+  },
+  "dip18": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_DIP.3dshapes/DIP-18_W7.62mm.step",
+    "library": "Package_DIP",
+    "name": "DIP-18_W7.62mm",
+    "min": [
+      -0.12700000405311584,
+      -21.59000015258789,
+      -3.299999952316284
+    ],
+    "max": [
+      7.747000217437744,
+      1.2699999809265137,
+      3.680000066757202
+    ]
+  },
+  "dip20": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_DIP.3dshapes/DIP-20_W7.62mm.step",
+    "library": "Package_DIP",
+    "name": "DIP-20_W7.62mm",
+    "min": [
+      -0.12700000405311584,
+      -24.51099967956543,
+      -3.299999952316284
+    ],
+    "max": [
+      7.747000217437744,
+      1.6510000228881836,
+      3.680000066757202
+    ]
+  },
+  "dip24": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_DIP.3dshapes/DIP-24_W7.62mm.step",
+    "library": "Package_DIP",
+    "name": "DIP-24_W7.62mm",
+    "min": [
+      -0.12700000405311584,
+      -29.844999313354492,
+      -3.299999952316284
+    ],
+    "max": [
+      7.747000217437744,
+      1.9049999713897705,
+      3.680000066757202
+    ]
+  },
   "dip8": {
     "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_DIP.3dshapes/DIP-8_W7.62mm.step",
     "library": "Package_DIP",
@@ -87,6 +207,51 @@
       7.747000217437744,
       0.824999988079071,
       3.680000066757202
+    ]
+  },
+  "do201": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Diode_THT.3dshapes/D_DO-201AD_P12.70mm_Horizontal.step",
+    "library": "Diode_THT",
+    "name": "D_DO-201AD_P12.70mm_Horizontal",
+    "min": [
+      -0.6499999761581421,
+      -2.6027019023895264,
+      -2.5
+    ],
+    "max": [
+      13.350000381469727,
+      2.6027019023895264,
+      5.710000038146973
+    ]
+  },
+  "do41": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Diode_THT.3dshapes/D_DO-41_SOD81_P7.62mm_Horizontal.step",
+    "library": "Diode_THT",
+    "name": "D_DO-41_SOD81_P7.62mm_Horizontal",
+    "min": [
+      -0.4000000059604645,
+      -1.3561971187591553,
+      -2.5
+    ],
+    "max": [
+      8.020000457763672,
+      1.3561971187591553,
+      3.2100000381469727
+    ]
+  },
+  "fuse0805": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Fuse.3dshapes/Fuse_0805_2012Metric.step",
+    "library": "Fuse",
+    "name": "Fuse_0805_2012Metric",
+    "min": [
+      -1,
+      -0.625,
+      -2.7755575615628914e-17
+    ],
+    "max": [
+      1,
+      0.625,
+      0.44999998807907104
     ]
   },
   "inductor": {
@@ -119,6 +284,21 @@
       15.199999809265137
     ]
   },
+  "ldr": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/OptoDevice.3dshapes/R_LDR_5.1x4.3mm_P3.4mm_Vertical.step",
+    "library": "OptoDevice",
+    "name": "R_LDR_5.1x4.3mm_P3.4mm_Vertical",
+    "min": [
+      -0.8500000238418579,
+      -2.1500000953674316,
+      -3
+    ],
+    "max": [
+      4.25,
+      2.1500000953674316,
+      4
+    ]
+  },
   "led": {
     "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/LED_THT.3dshapes/LED_D5.0mm_Clear.step",
     "library": "LED_THT",
@@ -132,6 +312,96 @@
       4.16193962097168,
       2.899967670440674,
       11.600000381469727
+    ]
+  },
+  "led0805": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/LED_SMD.3dshapes/LED_0805_2012Metric.step",
+    "library": "LED_SMD",
+    "name": "LED_0805_2012Metric",
+    "min": [
+      -1,
+      -0.625,
+      -6.938893903907228e-18
+    ],
+    "max": [
+      1,
+      0.625,
+      1.100000023841858
+    ]
+  },
+  "led1206": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/LED_SMD.3dshapes/LED_1206_3216Metric.step",
+    "library": "LED_SMD",
+    "name": "LED_1206_3216Metric",
+    "min": [
+      -1.600000023841858,
+      -0.800000011920929,
+      -6.938893903907228e-18
+    ],
+    "max": [
+      1.600000023841858,
+      0.800000011920929,
+      1.100000023841858
+    ]
+  },
+  "oled128": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Display.3dshapes/Adafruit_SSD1306.step",
+    "library": "Display",
+    "name": "Adafruit_SSD1306",
+    "min": [
+      -8.63599967956543,
+      -32.507999420166016,
+      0
+    ],
+    "max": [
+      26.416000366210938,
+      3.0480000972747803,
+      3
+    ]
+  },
+  "photodiode": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/OptoDevice.3dshapes/Osram_SFH205.step",
+    "library": "OptoDevice",
+    "name": "Osram_SFH205",
+    "min": [
+      -1.2773735523223877,
+      -1.5499999523162842,
+      -3
+    ],
+    "max": [
+      3.8153748512268066,
+      2.549999952316284,
+      9.899999618530273
+    ]
+  },
+  "phototransistor": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/OptoDevice.3dshapes/Osram_LPT80A.step",
+    "library": "OptoDevice",
+    "name": "Osram_LPT80A",
+    "min": [
+      -0.7875000238418579,
+      -3.4700000286102295,
+      -16.25
+    ],
+    "max": [
+      1.4580235481262207,
+      0.9300000071525574,
+      5.692530632019043
+    ]
+  },
+  "pin2": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x02_P2.54mm_Vertical.step",
+    "library": "Connector_PinHeader_2.54mm",
+    "name": "PinHeader_1x02_P2.54mm_Vertical",
+    "min": [
+      -1.2699999809265137,
+      -3.809999942779541,
+      -3
+    ],
+    "max": [
+      1.2699999809265137,
+      1.2699999809265137,
+      8.539999961853027
     ]
   },
   "pushbutton": {
@@ -149,6 +419,36 @@
       4.300000190734863
     ]
   },
+  "radial10": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Capacitor_THT.3dshapes/CP_Radial_D10.0mm_P5.00mm.step",
+    "library": "Capacitor_THT",
+    "name": "CP_Radial_D10.0mm_P5.00mm",
+    "min": [
+      -2.49876070022583,
+      -4.999718189239502,
+      -2
+    ],
+    "max": [
+      7.5,
+      4.999718189239502,
+      10
+    ]
+  },
+  "radial8": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Capacitor_THT.3dshapes/CP_Radial_D8.0mm_P3.50mm.step",
+    "library": "Capacitor_THT",
+    "name": "CP_Radial_D8.0mm_P3.50mm",
+    "min": [
+      -2.2477402687072754,
+      -3.999979257583618,
+      -2
+    ],
+    "max": [
+      5.75,
+      3.999774694442749,
+      8
+    ]
+  },
   "relay": {
     "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Relay_THT.3dshapes/Relay_SPDT_Omron_G5V-1.step",
     "library": "Relay_THT",
@@ -162,6 +462,66 @@
       6.190000057220459,
       1.0700000524520874,
       10
+    ]
+  },
+  "relaySrd": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Relay_THT.3dshapes/Relay_SPDT_SANYOU_SRD_Series_Form_C.step",
+    "library": "Relay_THT",
+    "name": "Relay_SPDT_SANYOU_SRD_Series_Form_C",
+    "min": [
+      -1.2999999523162842,
+      -7.699999809265137,
+      -3.4000000953674316
+    ],
+    "max": [
+      18.299999237060547,
+      7.699999809265137,
+      15.600000381469727
+    ]
+  },
+  "res0603": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Resistor_SMD.3dshapes/R_0603_1608Metric.step",
+    "library": "Resistor_SMD",
+    "name": "R_0603_1608Metric",
+    "min": [
+      -0.800000011920929,
+      -0.4000000059604645,
+      -2.7755575615628914e-17
+    ],
+    "max": [
+      0.800000011920929,
+      0.4000000059604645,
+      0.44999998807907104
+    ]
+  },
+  "res0805": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Resistor_SMD.3dshapes/R_0805_2012Metric.step",
+    "library": "Resistor_SMD",
+    "name": "R_0805_2012Metric",
+    "min": [
+      -1,
+      -0.6000000238418579,
+      -2.7755575615628914e-17
+    ],
+    "max": [
+      1,
+      0.6000000238418579,
+      0.44999998807907104
+    ]
+  },
+  "res1206": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Resistor_SMD.3dshapes/R_1206_3216Metric.step",
+    "library": "Resistor_SMD",
+    "name": "R_1206_3216Metric",
+    "min": [
+      -1.600000023841858,
+      -0.800000011920929,
+      0
+    ],
+    "max": [
+      1.600000023841858,
+      0.800000011920929,
+      0.550000011920929
     ]
   },
   "resistor": {
@@ -209,6 +569,21 @@
       12.5
     ]
   },
+  "sevenSegment": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Display.3dshapes/HDSM-441B_HDSM-443B.step",
+    "library": "Display",
+    "name": "HDSM-441B_HDSM-443B",
+    "min": [
+      -7.5,
+      -9.800000190734863,
+      0
+    ],
+    "max": [
+      7.5,
+      9.800000190734863,
+      3.799999952316284
+    ]
+  },
   "slide": {
     "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Button_Switch_THT.3dshapes/SW_E-Switch_EG1224_SPDT_Angled.step",
     "library": "Button_Switch_THT",
@@ -224,6 +599,156 @@
       8.5
     ]
   },
+  "sma": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Diode_SMD.3dshapes/D_SMA.step",
+    "library": "Diode_SMD",
+    "name": "D_SMA",
+    "min": [
+      -2.5,
+      -1.350000023841858,
+      -2.7755575615628914e-17
+    ],
+    "max": [
+      2.5,
+      1.350000023841858,
+      2.2200000286102295
+    ]
+  },
+  "smbj": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Diode_SMD.3dshapes/D_SMB.step",
+    "library": "Diode_SMD",
+    "name": "D_SMB",
+    "min": [
+      -2.6500000953674316,
+      -1.774999976158142,
+      -2.7755575615628914e-17
+    ],
+    "max": [
+      2.6500000953674316,
+      1.774999976158142,
+      2.1500000953674316
+    ]
+  },
+  "smcj": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Diode_SMD.3dshapes/D_SMC.step",
+    "library": "Diode_SMD",
+    "name": "D_SMC",
+    "min": [
+      -4,
+      -2.950000047683716,
+      -2.7755575615628914e-17
+    ],
+    "max": [
+      4,
+      2.950000047683716,
+      2.309999942779541
+    ]
+  },
+  "sod123": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Diode_SMD.3dshapes/D_SOD-123.step",
+    "library": "Diode_SMD",
+    "name": "D_SOD-123",
+    "min": [
+      -1.899999976158142,
+      -0.800000011920929,
+      -5.551115123125783e-17
+    ],
+    "max": [
+      1.899999976158142,
+      0.800000011920929,
+      1.25
+    ]
+  },
+  "soic14": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_SO.3dshapes/SOIC-14_3.9x8.7mm_P1.27mm.step",
+    "library": "Package_SO",
+    "name": "SOIC-14_3.9x8.7mm_P1.27mm",
+    "min": [
+      -3,
+      -4.349999904632568,
+      5.551115123125783e-17
+    ],
+    "max": [
+      3,
+      4.349999904632568,
+      1.75
+    ]
+  },
+  "soic16": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_SO.3dshapes/SOIC-16_3.9x9.9mm_P1.27mm.step",
+    "library": "Package_SO",
+    "name": "SOIC-16_3.9x9.9mm_P1.27mm",
+    "min": [
+      -3,
+      -4.949999809265137,
+      1.1102230246251565e-16
+    ],
+    "max": [
+      3,
+      4.949999809265137,
+      1.75
+    ]
+  },
+  "soic8": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step",
+    "library": "Package_SO",
+    "name": "SOIC-8_3.9x4.9mm_P1.27mm",
+    "min": [
+      -3,
+      -2.450000047683716,
+      5.551115123125783e-17
+    ],
+    "max": [
+      3,
+      2.450000047683716,
+      1.75
+    ]
+  },
+  "sot223": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_TO_SOT_SMD.3dshapes/SOT-223.step",
+    "library": "Package_TO_SOT_SMD",
+    "name": "SOT-223",
+    "min": [
+      -3.5,
+      -3.25,
+      1.1102230246251565e-16
+    ],
+    "max": [
+      3.5,
+      3.25,
+      1.7000000476837158
+    ]
+  },
+  "sot23": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_TO_SOT_SMD.3dshapes/SOT-23.step",
+    "library": "Package_TO_SOT_SMD",
+    "name": "SOT-23",
+    "min": [
+      -1.25,
+      -1.5,
+      0
+    ],
+    "max": [
+      1.25,
+      1.5,
+      1.2000000476837158
+    ]
+  },
+  "to126": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_TO_SOT_THT.3dshapes/TO-126-3_Vertical.step",
+    "library": "Package_TO_SOT_THT",
+    "name": "TO-126-3_Vertical",
+    "min": [
+      -1.7200000286102295,
+      -1.25,
+      -9.75
+    ],
+    "max": [
+      6.28000020980835,
+      2,
+      14
+    ]
+  },
   "to220": {
     "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_TO_SOT_THT.3dshapes/TO-220-3_Vertical.step",
     "library": "Package_TO_SOT_THT",
@@ -237,6 +762,21 @@
       7.664999961853027,
       3.1600000858306885,
       18.774999618530273
+    ]
+  },
+  "to247": {
+    "source": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.0/Package_TO_SOT_THT.3dshapes/TO-247-3_Vertical.step",
+    "library": "Package_TO_SOT_THT",
+    "name": "TO-247-3_Vertical",
+    "min": [
+      -2.5,
+      -2.3299999237060547,
+      -15.829999923706055
+    ],
+    "max": [
+      13.399999618530273,
+      2.700000047683716,
+      25.270000457763672
     ]
   },
   "to92": {

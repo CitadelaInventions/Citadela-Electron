@@ -48,23 +48,27 @@ function torus(parent, radius, tube, x, y, z, color, axis = 'x') {
 
 function text(parent, value, x, y, z, width = 0.9, height = 0.24, color = '#f0f5f7') {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 96;
+  const label = String(value).slice(0, 60);
   const context = canvas.getContext('2d');
-  context.clearRect(0, 0, 256, 96);
+  const font = '700 54px Arial, sans-serif';
+  context.font = font;
+  canvas.width = Math.ceil(context.measureText(label).width + 12);
+  canvas.height = 68;
+  context.font = font;
   context.fillStyle = color;
-  context.font = '700 47px Arial, sans-serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillText(String(value), 128, 50, 242);
+  context.fillText(label, canvas.width / 2, canvas.height / 2);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture,
-    transparent: true, depthWrite: false, depthTest: false }));
-  sprite.position.set(x, y, z);
-  sprite.scale.set(width, height, 1);
-  parent.add(sprite);
-  return sprite;
+  const scale = Math.min(width / canvas.width, height / canvas.height);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(canvas.width * scale, canvas.height * scale),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, alphaTest: .08,
+      polygonOffset: true, polygonOffsetFactor: -1 }));
+  mesh.position.set(x, y, z);
+  mesh.userData.modelLabel = true;
+  parent.add(mesh);
+  return mesh;
 }
 
 function pairLeads(parent, inner = 0.40, z = 0.55) {

@@ -1,5 +1,5 @@
 const fileManager = require('./fileManager.cjs');
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, utilityProcess } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const net = require('node:net');
@@ -1120,6 +1120,77 @@ ipcMain.handle('arduino:compile', async (event, source) => {
   unoCompilerBusy = true;
   try { return await compileUnoSketch(source, runtime, cache); }
   finally { unoCompilerBusy = false; }
+});
+
+let cadProcess;
+let cadRequest = 0;
+const cadPending = new Map();
+
+function closeCadProcess(process, message) {
+  if (process !== cadProcess) return;
+  cadProcess = null;
+  for (const { reject, timer } of cadPending.values()) { clearTimeout(timer); reject(new Error(message)); }
+  cadPending.clear();
+  process.kill();
+}
+
+ipcMain.handle('cad:exact', (event, model, action) => {
+  if (!window || event.sender !== window.webContents || !['build', 'export', 'interference'].includes(action)) {
+    throw new Error('Open the Engineering workspace.');
+  }
+  if (!model || JSON.stringify(model).length > 12_000_000) throw new Error('The engineering assembly exceeds 12 MB.');
+  if (cadPending.size >= 5) throw new Error('Wait for the current CAD operations to finish.');
+  if (!cadProcess) {
+    const process = utilityProcess.fork(path.join(__dirname, 'cadWorker.cjs'), [], { serviceName: 'Citadela CAD kernel' });
+    cadProcess = process;
+    process.on('message', ({ id, result, error }) => {
+      const job = cadPending.get(id);
+      if (!job) return;
+      clearTimeout(job.timer); cadPending.delete(id);
+      if (error) job.reject(new Error(error));
+      else job.resolve(result);
+    });
+    process.once('exit', () => closeCadProcess(process, 'The CAD kernel exited. Rebuild the model to retry.'));
+  }
+  const id = ++cadRequest, process = cadProcess;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => closeCadProcess(process, 'The exact CAD operation timed out. Simplify the active features and rebuild.'), 90000);
+    cadPending.set(id, { resolve, reject, timer });
+    process.postMessage({ id, model, action });
+  });
+});
+
+ipcMain.handle('ai:shape-program', async (event, prompt, requestedModel, repair) => {
+  if (!window || event.sender !== window.webContents) throw new Error('Open 3D Modeling in the main window.');
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000) throw new Error('Enter a modeling request under 2,000 characters.');
+  const { base, model, reason } = await resolveLocalAiModel(requestedModel);
+  if (!model) return { available: false, reason };
+  const { solidCatalog } = await import('../src/solidCatalog.js');
+  const system = [
+    'Write a Citadela geometry program as JSON only, in millimetres. Use {"solids":[expression,...]}, maximum 12 output bodies. Y is up. Build the actual requested geometry with sensible dimensions.',
+    'Primitive expression {"op":"primitive","shape":"Box","size":[width,height,depth]}. Valid shape names: ' + [...solidCatalog.keys()].join(', '),
+    'Every expression may include optional pos [x,y,z], rot [x,y,z] degrees and color six digit hex.',
+    'Use {"op":"union","items":[a,b,...]}, {"op":"subtract","items":[body,cutter]}, {"op":"intersect","items":[a,b]}. Keep interacting solids overlapping deliberately. A cutter for a through hole extends past both sides.',
+    'Linear repeat {"op":"linear","count":4,"step":[12,0,0],"item":expression}. Radial repeat {"op":"radial","count":8,"degrees":360,"item":expression} rotates the item and its offset around Y. Both join repeated shapes, so use separate output solids for independent parts.',
+    'Use {"op":"loft","sections":[{"y":0,"points":[[x,z], ...]}, {"y":25,"points":[[x,z], ...]}]} for custom closed profiles, tapered, swept or stepped shapes. Use matching vertex counts and order, no duplicate last point, 3–72 points per ring, ascending Y.',
+    'Use at most 50 expanded primitive pieces and keep scale and references feasible. Do not output JavaScript, imports, file operations or prose.',
+  ].join('\n');
+  try {
+    const response = await localAiRequest(base, '/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, stream: false, format: 'json', keep_alive: '5m', think: false,
+        options: { temperature: .15, num_ctx: 8192, num_predict: 4200 },
+        messages: [{ role: 'system', content: system }, { role: 'user', content: prompt.trim() +
+          (typeof repair === 'string' && repair.trim() ? '\nFix the previous geometry error: ' + repair.slice(0, 380) : '') }] }),
+    }, 240000);
+    const code = response?.message?.content;
+    if (typeof code !== 'string' || code.length > 60000) throw new Error('The model did not return a bounded geometry program.');
+    const { compileShapeProgram } = await import('../src/shapeProgram.js');
+    compileShapeProgram(code);
+    return { available: true, model, code: JSON.stringify(JSON.parse(code), null, 2) };
+  } catch (error) {
+    return { available: false, model, reason: String(error.message).slice(0, 390) };
+  }
 });
 
 ipcMain.handle('ai:models', async (event) => {

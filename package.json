@@ -1,12 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.58.0",
+  "version": "0.59.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Workspace tabs wait briefly before retracting their labels.",
-    "Anchor Y switches the 3018-PRO preview between a stationary workpiece and a stationary frame.",
-    "CNC can recover supported interrupted jobs from a stored, controller-confirmed retract after homing and reviewing the approach.",
-    "Engineering CAD adds dimensioned sketches, editable feature history, configurations, assemblies, and manufacturing export."
+    "Engineering adds freeform constrained sketches, exact planar face push/pull, edge fillets and chamfers, and STEP assembly import and export.",
+    "Plotter Scribble draws pen strokes, plots schematic and SVG outlines, and sends spindle-off jobs to the CNC preview.",
+    "Optical Inspection has a fixed camera and board workspace with dedicated calibration dialogs. The CNC preview has more 3018-PRO mechanical detail.",
+    "3D Modeling adds an editable local AI shape program, the wind tunnel supports 6,000 particles, and the offline component library includes more licensed packages."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -42,6 +42,8 @@
     "clipper-lib": "6.4.2",
     "codemirror": "6.0.2",
     "fflate": "^0.8.4",
+    "replicad": "1.2.2",
+    "replicad-opencascadejs": "1.2.1",
     "serialport": "13.0.0",
     "three": "^0.187.0",
     "three-bvh-csg": "^0.0.19",
@@ -58,7 +60,8 @@
     "productName": "Citadela Electron",
     "npmRebuild": false,
     "asarUnpack": [
-      "node_modules/@serialport/bindings-cpp/prebuilds/**/*.node"
+      "node_modules/@serialport/bindings-cpp/prebuilds/**/*.node",
+      "node_modules/replicad-opencascadejs/dist/replicad_single.wasm"
     ],
     "directories": {
       "output": "release"
@@ -68,7 +71,13 @@
       "electron/**/*",
       "src/gcodePreview.js",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "src/exactCad.js",
+      "src/engineeringModel.js",
+      "src/sketchConstraints.js",
+      "src/shapeProgram.js",
+      "src/solidCatalog.js",
+      "licenses/**/*"
     ],
     "win": {
       "icon": "assets/icon.ico",

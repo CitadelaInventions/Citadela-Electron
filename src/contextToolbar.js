@@ -9,6 +9,8 @@ const controls = {
   designer: [action('cncDesignPreview'), action('cncDesignPcbPreview'), action('cncDesignExport')],
   cnc: [action('cncMachinePort', 'Serial port'), action('cncConnect'), action('cncRunStart'),
     action('cncRunPause'), action('cncRunResume'), action('cncRunStop'), action('cncHome', 'Home')],
+  plotter: [inPane('plotter', '[data-plot="pen"]'), inPane('plotter', '[data-plot="schematic"]'),
+    inPane('plotter', '[data-plot="preview"]')],
   optical: [action('opticalCameraToggle'), action('opticalDetectEdges', 'Detect board'),
     action('opticalAcceptEdges', 'Use outline'), action('opticalStart', 'Inspect'), action('opticalStop', 'Stop')],
   mechanical: [inPane('mechanical', '[data-action="add"]'), inPane('mechanical', '[data-action="mesh"]'),
@@ -22,7 +24,7 @@ const controls = {
   project: [inPane('project', '[data-project="open"]'), inPane('project', '[data-project="save"]'),
     inPane('project', '[data-project="attach"]')],
 };
-const labels = { preview: 'Physics', ide: 'IDE', designer: 'CNC Designer', cnc: 'CNC', optical: 'Optical',
+const labels = { preview: 'Physics', ide: 'IDE', designer: 'CNC Designer', cnc: 'CNC', plotter: 'Plotter', optical: 'Optical',
   mechanical: 'Mechanical', engineering: 'Engineering', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project' };
 
 export function createContextToolbar(bar, circuit) {

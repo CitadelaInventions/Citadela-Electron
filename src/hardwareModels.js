@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import sources from './data/hardware-model-sources.json' with { type: 'json' };
 import { getComponentDefinition } from './componentCatalog.js';
 import { getElectricalModel } from './electricalPartsCatalog.js';
+import { getMosfetModel } from './mosfetCatalog.js';
+import { getBjtModel } from './bjtCatalog.js';
 
 const packages = {
   resistor: 'resistor', diode: 'diode', zener: 'diode', schottky: 'diode',
@@ -22,17 +24,61 @@ const pending = new Map();
 const embeddedModels = () => import.meta.glob('./assets/hardware-models/*.glb', { query: '?url&inline', import: 'default' });
 let loader;
 
-function packageFor(part) {
+const integratedCircuits = /^(?:sn74|ne555$|cd4017$|l293d$)/;
+const namedPackages = {
+  resistor: { '0603': 'res0603', '0805': 'res0805', '1206': 'res1206' },
+  led: { '0805': 'led0805', '1206': 'led1206' },
+};
+const packageFamilies = [
+  [/TO[- ]?247/, 'to247'], [/TO[- ]?220/, 'to220'], [/TO[- ]?126/, 'to126'], [/TO[- ]?92/, 'to92'],
+  [/SOT[- ]?223/, 'sot223'], [/SOT[- ]?23(?:[^0-9]|$)/, 'sot23'], [/DO[- ]?201/, 'do201'], [/DO[- ]?41/, 'do41'],
+  [/DO[- ]?35/, 'diode'], [/SOD[- ]?123/, 'sod123'], [/SMCJ|DO[- ]?214AB/, 'smcj'],
+  [/SMBJ|DO[- ]?214AA/, 'smbj'], [/SMAJ|DO[- ]?214AC/, 'sma'],
+];
+
+export function hardwarePackageFor(part) {
   const definition = getComponentDefinition(part.type);
-  const record = getElectricalModel(part.catalogPartId);
+  const record = getElectricalModel(part.catalogPartId) ?? getMosfetModel(part.mosfetModel) ?? getBjtModel(part.bjtModel);
   const type = definition?.visualModel ?? part.type;
-  const materialName = record?.package?.toLowerCase() ?? '';
-  if (type === 'capacitor' && part.params?.capacitance < 1e-6) return 'ceramic';
-  if (type === 'rf_antenna') return materialName === 'chip antenna' || !record ? 'antenna' : null;
-  if (type === 'i2c_screen') return record?.model === 'Adafruit 292' ? 'lcd' : null;
-  if (definition?.hardware) return packages[part.type];
-  return packages[type];
+  const packageName = record?.package?.toUpperCase() ?? '';
+  const pick = (id, match = 'Package reference') => sources[id] ? { id, match, ...sources[id] } : null;
+  if (type === 'rf_antenna') return packageName === 'CHIP ANTENNA' || !record ? pick('antenna') : null;
+  if (type === 'i2c_screen') {
+    if (record?.model === 'Adafruit 292') return pick('lcd');
+    if (record?.model === 'Adafruit 326') return pick('oled128');
+    return null;
+  }
+  if (part.type === 'capacitor') {
+    if (part.params?.capacitance < 1e-6) return pick('ceramic');
+    const width = record?.dimensionsMm?.[0] ?? record?.dimensionsMm?.width;
+    return pick(width >= 9.5 ? 'radial10' : width >= 7.5 ? 'radial8' : 'capacitor');
+  }
+  if (record && packageName && !definition?.hardware) {
+    for (const [pattern, id] of packageFamilies) if (pattern.test(packageName)) return pick(id);
+    const smallPackage = Object.entries(namedPackages[type] ?? {}).find(([name]) => new RegExp('(^|[^0-9])' + name + '([^0-9]|$)').test(packageName));
+    if (smallPackage) return pick(smallPackage[1]);
+    if (/SOD|SOT|DO[- ]?[0-9]|0603|0402|2512|SC[- ]?[0-9]|DPAK|DFN|QFN|TO[- ]?[0-9]/.test(packageName)) return null;
+  }
+  if (part.type === 'l293d') return pick('dip16');
+  if (integratedCircuits.test(part.type)) return pick('dip' + definition.pins.length);
+  if (part.type === 'rectifier_diode') return record ? null : pick('do41');
+  if (part.type === 'tvs_diode') return record ? null : pick('sma');
+  if (part.type === 'relay' && /SRD/.test(record?.model ?? '')) return pick('relaySrd');
+  if (part.type === 'photoresistor') return pick('ldr');
+  if (part.type === 'segment_display') {
+    if (!record || /HDSM-44[13]B/.test(record.model)) return pick('sevenSegment');
+    if (/HDSP-4830/.test(record.model)) return pick('bargraph');
+  }
+  if (!record && part.type === 'serial_db25') return pick('db25');
+  if (!record && part.type === 'photodiode') return pick('photodiode');
+  if (!record && part.type === 'phototransistor') return pick('phototransistor');
+  if (!record && part.type === 'fuse') return pick('fuse0805');
+  if (!record && ['tmp36', 'hall_switch'].includes(part.type)) return pick('to92');
+  if (part.type === 'buzzer' || part.type === 'piezo_transducer') return pick('buzzer12');
+  return pick(definition?.hardware ? packages[part.type] : packages[type]);
 }
+
+export const MILLIMETRES_PER_SCHEMATIC_UNIT = 10;
 
 function load(key) {
   if (!pending.has(key)) {
@@ -68,32 +114,34 @@ function install(owner, id, callback) {
 }
 
 export function attachSimulationShell(owner, part, scale = 'schematic') {
-  const id = packageFor(part);
-  if (!id) return;
+  const asset = hardwarePackageFor(part);
+  if (!asset) { owner.userData.hardwareFidelity = 'Procedural reference'; return; }
+  const { id } = asset;
   const fallback = [...owner.children];
   owner.userData.componentId = part.id;
   install(owner, id, (model) => {
     const bounds = new Box3().setFromObject(model);
     const span = bounds.getSize(new Vector3());
     const center = bounds.getCenter(new Vector3());
-    const height = Math.max(.80, ...getComponentDefinition(part.type).pins.map((pin) => Math.abs(pin.y) * 2));
-    const factor = scale === 'pcb' ? 1 : Math.min(1.64 / span.x, (height + .25) / span.y, 1.15 / span.z);
-    const plane = scale === 'pcb' ? 0 : .15 - Math.min(0, bounds.min.z * factor);
+    const board = scale === 'pcb-body';
+    const factor = board ? 1 / Math.max(.001, owner.scale.x) : 1 / MILLIMETRES_PER_SCHEMATIC_UNIT;
+    const plane = board ? -owner.position.z * factor : .15;
     model.scale.setScalar(factor);
-    model.position.set(-center.x * factor, -center.y * factor, plane);
-    if (scale === 'pcb') model.rotation.x = Math.PI;
+    model.position.set(-center.x * factor, -center.y * factor, plane - (board ? 0 : bounds.min.z * factor));
+    owner.userData.hardwareFidelity = asset.match;
+    owner.userData.hardwareDimensionsMm = span.toArray();
     for (const child of fallback) if (!child.userData.previewLead && !child.userData.liveControl) child.visible = false;
-    if (scale !== 'pcb') {
+    if (!board) {
       const actuator = owner.userData.actuator;
       if (actuator) {
-        actuator.restZ = Math.max(actuator.restZ, plane + bounds.max.z * factor + .015);
+        actuator.restZ = Math.max(actuator.restZ, model.position.z + bounds.max.z * factor + .015);
         actuator.object.position.z = actuator.restZ;
       }
       if (id === 'led') {
         const color = part.params?.color || '#f56f57';
         model.updateMatrixWorld(true);
         model.traverse((object) => {
-          if (!object.isMesh || new Box3().setFromObject(object).max.z < plane + bounds.max.z * factor * .85) return;
+          if (!object.isMesh || new Box3().setFromObject(object).max.z < model.position.z + bounds.max.z * factor * .85) return;
           const materials = Array.isArray(object.material) ? object.material : [object.material];
           for (const material of materials) {
             material.color.set(color);
@@ -117,6 +165,7 @@ export function attachExactPcbPackage(root, part, footprint) {
     model.scale.y = -1;
     model.rotation.z = match.reverse ? Math.PI : 0;
     model.position.x = match.reverse ? match.anchorX : -match.anchorX;
+    root.userData.hardwareFidelity = 'Verified footprint match';
     for (const child of mounting) child.visible = false;
   });
   return true;

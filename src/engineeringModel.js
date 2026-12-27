@@ -1,3 +1,4 @@
+import { solveSketchPath } from './sketchConstraints.js';
 import * as THREE from 'three';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
 
@@ -6,12 +7,16 @@ export const engineeringMaterials = {
   'Aluminium': { color: '#a9bdc2', density: 2.7 }, 'Steel': { color: '#8598aa', density: 7.85 },
   'Brass': { color: '#bc9b61', density: 8.5 }, 'ABS': { color: '#559690', density: 1.04 },
 };
-export const featureTypes = ['sketch', 'extrude', 'revolve', 'pattern', 'mate'];
+export const featureTypes = ['sketch', 'extrude', 'revolve', 'pattern', 'mate', 'step', 'fillet', 'chamfer', 'face'];
 export const featureDefaults = {
-  sketch: { shape: 'rectangle', plane: 'XY', width: '60', height: '34', x: '0', y: '0', offset: '0', sides: '6' },
+  sketch: { shape: 'rectangle', plane: 'XY', width: '60', height: '34', x: '0', y: '0', offset: '0', sides: '6', vertices: '[]', constraints: '[]' },
   extrude: { sketch: '', target: '', depth: '8', operation: 'new', material: 'Aluminium' },
   revolve: { sketch: '', target: '', operation: 'new', material: 'Aluminium' },
   pattern: { source: '', target: '', count: '4', spacing: '12', axis: 'X', operation: 'cut' },
+  step: { material: 'Aluminium' },
+  fillet: { target: '', amount: '1', selector: '' },
+  chamfer: { target: '', amount: '.6', selector: '' },
+  face: { target: '', amount: '2', selector: '' },
   mate: { body: '', reference: '', x: '0', y: '0', z: '0', angle: '0', type: 'fixed' },
 };
 const reservedVariables = new Set(['pi', '__proto__', 'constructor', 'prototype']);
@@ -98,7 +103,7 @@ export function normalizeEngineering(input) {
     if (!id || names.has(id) || !featureTypes.includes(feature?.kind)) throw new Error('The engineering history contains an invalid feature.');
     names.add(id);
     return { id, kind: feature.kind, name: str(feature.name, 72) || feature.kind, suppressed: Boolean(feature.suppressed),
-      input: Object.fromEntries(Object.entries(featureDefaults[feature.kind]).map(([key, fallback]) => [key, str(feature.input?.[key] ?? fallback)])) };
+      input: Object.fromEntries(Object.entries(featureDefaults[feature.kind]).map(([key, fallback]) => [key, str(feature.input?.[key] ?? fallback, ['vertices', 'constraints'].includes(key) ? 16000 : 200)])) };
   });
   const cleanVariables = (values) => Object.fromEntries(Object.entries(values ?? {}).slice(0, 80)
     .filter(([id]) => !reservedVariables.has(id) && namePattern.test(id)).map(([id, value]) => [id, str(value)]));
@@ -106,11 +111,18 @@ export function normalizeEngineering(input) {
     .map((config) => ({ name: str(config?.name, 50), overrides: cleanVariables(config?.overrides) }))
     .filter((config, index, list) => config.name && list.findIndex(({ name }) => config.name === name) === index);
   if (!configurations.length) configurations.push({ name: 'Standard', overrides: {} });
-  return { version: 1, title: str(input.title, 90) || 'Untitled model', variables: cleanVariables(input.variables),
+  let remaining = 8_000_000;
+  const stepFiles = Object.fromEntries(features.filter(({ kind }) => kind === 'step').flatMap(({ id }) => {
+    const source = Object.hasOwn(input.stepFiles ?? {}, id) ? input.stepFiles[id] : null;
+    if (typeof source !== 'string' || source.length > remaining || !source.trimStart().startsWith('ISO-10303-21;')) return [];
+    remaining -= source.length;
+    return [[id, source]];
+  }));
+  return { version: 1, stepFiles, title: str(input.title, 90) || 'Untitled model', variables: cleanVariables(input.variables),
     configurations, active: configurations.some(({ name }) => name === input.active) ? input.active : configurations[0].name, features };
 }
 
-function resolveDimensions(doc) {
+export function resolveDimensions(doc) {
   const override = doc.configurations.find(({ name }) => name === doc.active)?.overrides;
   const source = { ...doc.variables, ...override };
   const visiting = new Set(), values = new Map(), errors = new Map();
@@ -131,9 +143,16 @@ function resolveDimensions(doc) {
   return { number: (value) => evaluateDimension(value, variable), values, errors };
 }
 
-function makeSketch(input, number) {
+export function makeSketch(input, number) {
   const { shape, plane } = input;
   if (!['XY', 'XZ', 'YZ'].includes(plane)) throw new Error('Choose a sketch plane.');
+  if (shape === 'freeform') {
+    const path = solveSketchPath(JSON.parse(input.vertices), JSON.parse(input.constraints), number);
+    const points = path.map(([x, y]) => new THREE.Vector2(x, y));
+    const offset = limits(number(input.offset), -3000, 3000, 'Offset');
+    const xs = path.map(([x]) => x), ys = path.map(([, y]) => y);
+    return { plane, offset, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  }
   const width = limits(number(input.width), .1, 2000, 'Width');
   const height = ['rectangle', 'slot'].includes(shape) ? limits(number(input.height), .1, 2000, 'Height') : width;
   const x = number(input.x), y = number(input.y), offset = number(input.offset);
@@ -152,7 +171,7 @@ function makeSketch(input, number) {
     points = Array.from({ length: sides }, (_, i) => [Math.cos(i * 2 * Math.PI / sides) * width / 2,
       Math.sin(i * 2 * Math.PI / sides) * width / 2]);
   } else throw new Error('Choose a closed sketch profile.');
-  return { plane, offset, width, height, points: points.map(([u, v]) => new THREE.Vector2(u + x, v + y)) };
+  return { plane, offset, width, height, shape, x, y, points: points.map(([u, v]) => new THREE.Vector2(u + x, v + y)) };
 }
 
 function putOnPlane(geometry, plane, offset) {
@@ -206,7 +225,7 @@ export function buildEngineering(document) {
       name: old?.name ?? feature.name, material: old?.material ?? feature.input.material ?? 'Aluminium' });
   }
   for (const feature of document.features) {
-    if (feature.suppressed) continue;
+    if (feature.suppressed || ['step', 'fillet', 'chamfer', 'face'].includes(feature.kind)) continue;
     const input = feature.input;
     try {
       if (feature.kind === 'sketch') {

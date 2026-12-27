@@ -47,6 +47,12 @@ const lessons = {
     ['Use the reviewed outline', 'Use outline', 'Check the detected orientation and work offset. Use the reviewed outline to align the program to the physical stock.'],
     ['Inspect the result', 'Inspect', 'Run inspection along the selected traces and review the recorded evidence. Check each repair candidate before generating a repair program.'],
   ]],
+  plotter: ['Plotter Scribble', [
+    ['Set up the paper', 'Paper and pen', 'Set the sheet size and your pen’s raised and writing Z positions. Align the lower-left corner to work zero.'],
+    ['Draw or import artwork', 'Pen', 'Drag to draw freehand or choose Line. Use current schematic brings in the active circuit. Import accepts a saved schematic or SVG outlines.'],
+    ['Add lettering', 'Place text', 'Type the text and choose the font and letter height. Select Place text and click the paper where the lettering belongs.'],
+    ['Review the pen movement', 'Preview in CNC', 'Review the pen lifts, travel, and work offset in CNC. Export G-code to save the pen job.'],
+  ]],
   mechanical: ['Mechanical', [
     ['Design the gear', 'Add gear', 'Set module, tooth count, face width and shaft bore. Roll the mouse wheel over a gear to change its tooth count directly.'],
     ['Mesh a pair', 'Mesh with selected', 'Mesh a new gear against the selection. Left-drag to rotate through a meshed train and right-drag to move a gear.'],
@@ -54,10 +60,10 @@ const lessons = {
     ['Transfer a cut profile', 'Send gears to CNC', 'Send 1:1 profiles to CNC Designer and align them on the stock. Review the bore and outer cuts, material settings, and cutter fit before export.'],
   ]],
   engineering: ['Engineering', [
-    ['Draw a dimensioned profile', 'Sketch', 'Choose a sketch plane and profile. Drag a rectangle or circle in Sketch view, then set its exact dimensions or use a named parameter.'],
-    ['Build the solid', 'Extrude', 'Use a closed sketch as an extrusion or revolve a section about the displayed axis. Add a new body or join, cut, or intersect an existing body.'],
+    ['Draw a constrained profile', 'Freeform', 'Choose a sketch plane. Place vertices with snapping and click the starting point to close the loop. Add constraints in Dimensions or drag a sketch vertex to adjust it.'],
+    ['Build and edit the solid', 'Push/Pull', 'Extrude a closed sketch and drag a planar face to push or pull it. Choose Fillet or Chamfer and select an edge to set its radius or bevel.'],
     ['Edit a configuration', 'Parameters', 'Change a linked expression and compare configurations. Earlier edits rebuild the feature history and report missing dependencies.'],
-    ['Review the assembly', 'Assembly and mass', 'Position a part relative to a reference through a fixed or hinge mate. Review mass, volume, and solid interference.'],
+    ['Review the assembly', 'Open model', 'Open a STEP file under Model files to bring in its solid bodies. Position parts with a fixed or hinge mate. Review mass and interference, then use Export STEP to share the result.'],
     ['Prepare a machining profile', 'Send profile to CNC Designer', 'Send the selected sketch at its original millimetre size. Review cutter, stock, and cutting depth before enabling the profile.'],
   ]],
   model: ['3D Modeling', [
@@ -65,6 +71,7 @@ const lessons = {
     ['Adjust dimensions', 'Resize', 'Drag a face handle to resize one side. Hold Alt to move both opposite faces or Shift to scale uniformly. Shape detail controls the triangle count.'],
     ['Combine solids', 'Union', 'Select a body and a second operand. Union combines them, Subtract cuts the operand out, and Intersect keeps shared volume. Separate restores the original bodies.'],
     ['Edit vertices', 'Vertices', 'Select a corner and drag the arrows. Welded corners stay together. Changing topology detail is available before editing vertices.'],
+    ['Generate a model', 'AI Shape Builder', 'Describe your model to a local Ollama model. Review the generated shape program, change dimensions in the code, and validate the 3D preview before adding it.'],
     ['Export geometry', 'Export mesh', 'Review the model scale and pick a mesh format. The editable solid geometry is also stored with the project.'],
   ]],
   aero: ['Aerodynamics', [

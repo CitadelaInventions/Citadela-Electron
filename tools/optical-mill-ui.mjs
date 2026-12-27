@@ -90,31 +90,47 @@ export async function checkOpticalMillUi(page) {
     const tab = page.getByRole('tab', { name: 'Optical Mill Inspection' });
     await tab.click();
     const optical = page.locator('#opticalViewport');
+    async function selectControls(name) {
+      const button = optical.locator(`[data-optical-control=${name}]`);
+      if (await button.isVisible() && await button.getAttribute('aria-pressed') !== 'true') await button.click();
+    }
     await optical.getByRole('button', { name: 'Start camera' }).click();
     await page.waitForFunction(() => document.getElementById('opticalVideo')?.videoWidth === 640);
     const program = 'G21 G90 G55\nG0 Z5\nG0 X10 Y10\nG1 Z-.08 F35\nG1 X14 Y10 F90\nG0 Z5\nM5\nM2';
+    await selectControls('camera');
     await page.locator('#opticalFile').setInputFiles({ name: 'isolation.nc', mimeType: 'text/plain', buffer: Buffer.from(program) });
     await page.waitForFunction(() => document.getElementById('opticalSource')?.textContent.includes('isolation.nc'));
-    await optical.getByText('Manual reference marks', { exact: true }).click();
+    const manual = page.locator('#opticalManualDialog');
+    const manualButton = optical.getByRole('button', { name: 'Manual marks…', exact: true });
+    await selectControls('alignment');
+    await manualButton.click();
     for (const [field, value] of Object.entries({ AX: '10', AY: '10', BX: '20', BY: '10' })) {
       await page.locator(`#optical${field}`).fill(value);
     }
+    await manual.getByRole('button', { name: 'Done' }).click();
     const settings = page.locator('#opticalSettings');
-    await settings.locator('..').locator('summary').click();
+    const calibration = page.locator('#opticalCalibration');
+    await optical.getByRole('button', { name: 'Calibration…', exact: true }).click();
     await settings.locator('[name="jogStep"]').fill('10');
+    await calibration.getByRole('button', { name: 'Done' }).click();
     await page.locator('#opticalOverlay').press('ArrowRight');
-    await optical.getByRole('button', { name: 'Capture A' }).click();
+    await manualButton.click();
+    await manual.getByRole('button', { name: 'Capture A' }).click();
     await page.waitForFunction(() => document.getElementById('opticalReadA')?.textContent.includes('X 75.017'));
+    await manual.getByRole('button', { name: 'Done' }).click();
     await optical.getByRole('button', { name: 'Jog Y negative' }).click();
     await page.waitForFunction(() => document.getElementById('opticalStatus')?.textContent === 'Camera jog complete.', null, { timeout: 10000 })
       .catch(async () => { throw new Error(await page.locator('#opticalStatus').textContent()); });
-    await optical.getByRole('button', { name: 'Capture B' }).click();
+    await manualButton.click();
+    await manual.getByRole('button', { name: 'Capture B' }).click();
     await page.waitForFunction(() => document.getElementById('opticalReadB')?.textContent.includes('65'));
-    await optical.getByRole('button', { name: 'Align board', exact: true }).click();
+    await manual.getByRole('button', { name: 'Align board', exact: true }).click();
+    await manual.getByRole('button', { name: 'Done' }).click();
     await page.waitForFunction(() => document.getElementById('opticalAlignmentState')?.textContent.includes('Rotated -90.00°'));
     assert.equal(await optical.getByRole('button', { name: 'Aligned G55' }).getAttribute('aria-pressed'), 'true');
     await optical.getByRole('button', { name: 'Use current G55' }).click();
     await page.waitForFunction(() => document.getElementById('opticalAlignmentState')?.textContent.includes('Using current G55'));
+    await selectControls('inspection');
     await optical.getByRole('button', { name: 'Test known cut' }).click();
     await page.waitForFunction(() => document.getElementById('opticalStatus')?.textContent.includes('Expected groove visible'));
     await page.evaluate(() => window.opticalMockUncut());
@@ -123,9 +139,18 @@ export async function checkOpticalMillUi(page) {
     assert.equal(lines.filter((line) => /^\$J=G21 G90 G53 X/.test(line)).length, 4);
     assert.ok(lines.some((line) => line.startsWith('$J=G21 G90 G53 X35 Y45 ')), 'Camera work target must include the G55 machine offset.');
     assert.ok(lines.every((line) => !/^(?:N\d+)?M[34]S/.test(line)), 'Inspection must leave the spindle stopped.');
-    assert.equal(await page.locator('#opticalResults input').count(), 3);
-    await page.locator('#opticalResults input').first().check();
+    await optical.getByRole('button', { name: 'Review flagged points (3)', exact: true }).click();
+    const review = page.getByRole('dialog', { name: 'Flagged inspection points' });
+    assert.equal(await review.locator('#opticalResults input').count(), 3);
+    await review.locator('#opticalResults input').first().check();
+    await review.getByRole('button', { name: 'View', exact: true }).first().click();
+    await review.getByRole('img', { name: 'Camera frame for a flagged isolation sample' }).waitFor();
+    await review.getByRole('button', { name: 'Done' }).click();
+    await selectControls('alignment');
+    await optical.getByRole('button', { name: 'Calibration…', exact: true }).click();
     await settings.locator('[name="spindle"]').fill('8000');
+    await calibration.getByRole('button', { name: 'Done' }).click();
+    await selectControls('inspection');
     await optical.getByRole('button', { name: 'Preview selected repairs' }).click();
     await page.waitForFunction(() => document.getElementById('cncFileName')?.textContent === 'Citadela-Optical-Repair.nc');
     assert.ok(lines.every((line) => !/^(?:N\d+)?M[34]S/.test(line)), 'Opening the repair preview must not start milling.');
@@ -139,20 +164,24 @@ export async function checkOpticalMillUi(page) {
     await page.evaluate(() => window.opticalMockBoard());
     await optical.getByRole('button', { name: 'Start camera' }).click();
     await page.waitForFunction(() => document.getElementById('opticalVideo')?.videoWidth === 640);
+    await selectControls('camera');
     await page.locator('#opticalFile').setInputFiles({ name: 'older-g54.nc', mimeType: 'text/plain', buffer: Buffer.from(program.replace('G55', 'G54')) });
     await page.waitForFunction(() => document.getElementById('opticalSource')?.textContent.includes('older-g54.nc'));
+    await selectControls('alignment');
     assert.equal(await optical.getByRole('button', { name: 'Use current G55' }).isDisabled(), true);
-    await optical.getByText('Stock dimensions for plain G-code', { exact: true }).click();
+    await optical.getByRole('button', { name: 'Stock dimensions…', exact: true }).click();
     for (const [field, value] of Object.entries({ StockW: '4', StockH: '2', StockX: '10', StockY: '9' })) {
       await page.locator(`#optical${field}`).fill(value);
     }
-    assert.ok(await optical.getByText('Scan workspace for board corners', { exact: true }).first().isVisible());
-    await optical.getByRole('button', { name: 'Automatic Board Placement Detection' }).click();
+    await page.locator('#opticalStockDialog').getByRole('button', { name: 'Done' }).click();
+    assert.ok(await optical.getByRole('button', { name: 'Scan corners…', exact: true }).isVisible());
+    await optical.getByRole('button', { name: 'Detect board edges' }).click();
     await page.waitForSelector('#opticalPlan .optical-detected-edge', { timeout: 10000 })
       .catch(async () => { throw new Error(await page.locator('#opticalStatus').textContent()); });
     await page.locator('#opticalEdgeX').fill('.15');
     await optical.getByRole('button', { name: 'Use reviewed outline' }).click();
     await page.waitForFunction(() => document.getElementById('opticalStatus')?.textContent.startsWith('Reviewed board outline applied'));
+    await selectControls('inspection');
     await optical.getByRole('button', { name: 'Send aligned job to CNC' }).click();
     await page.waitForFunction(() => document.getElementById('cncFileName')?.textContent === 'Citadela-Aligned-Isolation.nc');
     assert.match(await page.locator('#cncJobNotice').textContent(), /G55/);
@@ -163,13 +192,15 @@ export async function checkOpticalMillUi(page) {
     assert.ok(lines.every((line) => !/^N\d+M(?:2|30)$/.test(line)));
     await tab.click();
     await page.evaluate(() => window.opticalMockSweep());
-    await optical.getByText('Scan workspace for board corners', { exact: true }).first().click();
-    await optical.getByRole('button', { name: 'Use current Z for camera travel' }).click();
+    await selectControls('alignment');
+    await optical.getByRole('button', { name: 'Scan corners…', exact: true }).click();
+    const sweep = page.locator('#opticalSweepDialog');
+    await sweep.getByRole('button', { name: 'Use current Z for camera travel' }).click();
     for (const [field, value] of Object.entries({ MinX: '54', MinY: '50', MaxX: '70', MaxY: '60' })) {
       await page.locator(`#opticalSweep${field}`).fill(value);
     }
     const scanStart = lines.length;
-    await optical.getByRole('button', { name: 'Scan workspace for board corners' }).click();
+    await sweep.getByRole('button', { name: 'Scan workspace for board corners' }).click();
     await page.waitForFunction(() => document.getElementById('opticalStatus').textContent.startsWith('Workspace scan found'), null, { timeout: 20000 })
       .catch(async () => { throw new Error(await page.locator('#opticalStatus').textContent()); });
     assert.equal(lines.slice(scanStart).filter((line) => /^\$J=G21 G90 G53 X/.test(line)).length, 6);
@@ -193,10 +224,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     app = await electron.launch({ executablePath: path.join(root, 'node_modules/electron/dist/electron.exe'),
       cwd: root, args: ['.', `--user-data-dir=${profile}`, '--use-fake-device-for-media-stream'] });
     const page = await firstWorkspaceWindow(app);
+    await page.setViewportSize({ width: 1280, height: 760 });
     await page.getByRole('tab', { name: 'Optical Mill Inspection' }).click();
+    assert.ok(await page.locator('#opticalViewport').evaluate((viewport) => viewport.scrollHeight <= viewport.clientHeight + 1));
     await page.getByRole('button', { name: 'Start camera', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('opticalVideo')?.videoWidth > 0, null, { timeout: 10000 });
-    await page.getByRole('button', { name: 'Stop camera' }).click();
+    await page.getByRole('button', { name: 'Stop camera', exact: true }).click();
     await checkOpticalMillUi(page);
     console.log('Optical camera, G55 alignment, machine-coordinate inspection jogs and confirmed milling and repair streaming passed.');
   } finally {
