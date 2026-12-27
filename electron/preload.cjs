@@ -110,3 +110,13 @@ contextBridge.exposeInMainWorld('appMenu', {
     return () => ipcRenderer.removeListener('menu:action', listener);
   },
 });
+
+contextBridge.exposeInMainWorld('citadelaFiles', {
+  onPicker(callback) { ipcRenderer.on('files:picker', (_event, request) => callback(request)); },
+  drives: (id) => ipcRenderer.invoke('files:drives', id),
+  list: (id, location) => ipcRenderer.invoke('files:list', id, location),
+  folder: (id, name) => ipcRenderer.invoke('files:new-folder', id, name),
+  finish: (id, names, overwrite) => ipcRenderer.invoke('files:finish', id, names, overwrite),
+  importFiles: (title, accept, multiple) => ipcRenderer.invoke('files:import', title, accept, multiple),
+  exportFile: (name, bytes) => ipcRenderer.invoke('files:export', name, bytes),
+});

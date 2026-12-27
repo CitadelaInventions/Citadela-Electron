@@ -9,6 +9,8 @@ import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh
 import { solidCatalog, solidGeometry, solidThumbnail, supportsSolidDetail } from './solidCatalog.js';
 import { applyVertexEdits, writeVertex } from './solidVertices.js';
 import { meshGeometry, modelExtensions, readSolidFiles, validMeshCoordinates } from './solidImport.js';
+import { createFaceResizer } from './solidFaceResize.js';
+import { createSurfacePicker, ensureSurfaceUV, surfaceCatalog, surfaceMaterial } from './surfaceMaterials.js';
 import { createWindTracers, MAX_WIND_PARTICLES } from './windTracers.js';
 
 const storage = 'citadela-solid-studio-v1';
@@ -22,7 +24,9 @@ function normalizeBody(body, depth = 0, budget = { left: 80 }) {
   const vertices = Array.isArray(body.vertices) ? body.vertices.slice(0, 4096).filter((entry) => Array.isArray(entry) && entry.length === 4 &&
     Number.isInteger(entry[0]) && entry[0] >= 0 && entry[0] < 100000 && entry.slice(1).every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) : [];
   const common = { id: String(body.id || hash()).slice(0, 80), position: triple(body.position, -2000, 2000, 0),
-    angles: triple(body.angles, -360, 360, 0), ...(vertices.length && { vertices }) };
+    angles: triple(body.angles, -360, 360, 0), ...(vertices.length && { vertices }),
+    ...(/^#[0-9a-f]{6}$/i.test(body.color ?? '') && { color: body.color }),
+    ...(surfaceCatalog.has(body.texture) && { texture: body.texture }) };
   if (body.shape === 'Imported mesh' && validMeshCoordinates(body.mesh)) return {
     ...common, shape: body.shape, name: String(body.name || 'Mesh').slice(0, 80), mesh: body.mesh,
     size: triple(body.size, .1, 500, 20),
@@ -139,9 +143,10 @@ export function createModelStudio(model, aero, download) {
     <div class="studio-actions" aria-label="Transform tool">
       <button class="pcb-tool" data-model="translate" aria-pressed="true">Move</button><button class="pcb-tool" data-model="scale" aria-pressed="false">Resize</button>
       <button class="pcb-tool" data-model="rotate" aria-pressed="false">Rotate</button>
-    </div><p>Drag a body to move it. Use the handles for axis transforms and drag open space to orbit.</p>
+    </div><p>Drag a body to move it. Drag a face handle to resize that side. Hold Alt for both opposite faces or Shift for uniform scaling. Drag open space to orbit.</p>
     <div class="studio-actions"><button class="pcb-tool" data-model="copy">Duplicate</button><button class="pcb-tool" data-model="delete">Delete</button></div>
-    <div class="studio-fields"><label>Resize anchor <select name="resize-anchor"><option value="negative">Hold opposite face</option>
+    <div class="studio-actions"><button class="pcb-tool" data-model="textures">Surface textures</button></div>
+    <div class="studio-fields"><label>Body color <input type="color" name="body-color"></label><label>Resize anchor <select name="resize-anchor"><option value="negative">Hold opposite face</option>
     <option value="center">About center</option><option value="positive">Hold positive face</option></select></label>
     <label>Shape detail <input type="number" name="detail" min="4" max="96" step="1" aria-label="Shape detail"></label>
     <label>Triangles <output data-mesh-triangles>—</output></label>
@@ -196,12 +201,21 @@ export function createModelStudio(model, aero, download) {
   const error = model.querySelector('output.studio-readout');
   const catalog = model.querySelector('dialog'), thumbnails = new Map();
   const modelStage = view.renderer.domElement;
-  let bodies = [], selected, mode = 'objects', tool = 'translate', vertex = null, ghost, placement, movedGizmo = false, resizeStart;
+  let bodies = [], selected, mode = 'objects', tool = 'translate', vertex = null, ghost, placement, movedGizmo = false;
   let windPaused = false;
   const get = () => bodies.find(({ id }) => id === selected);
   const mesh = () => models.children.find((part) => part.userData.body === selected);
   const snapshot = () => ({ bodies, air: Object.fromEntries([...aeroFields.map(([key]) => key), 'tracers'].map((key) => [key, slider(key).valueAsNumber])) });
   const persist = () => { try { localStorage.setItem(storage, JSON.stringify(snapshot())); } catch { /* use the project file */ } };
+  const showTextures = createSurfacePicker((texture, id) => {
+    const body = bodies.find((item) => item.id === id);
+    if (!body) return;
+    if (texture) { body.texture = texture; delete body.color; }
+    else { delete body.texture; if (body.color === '#ffffff') delete body.color; }
+    rebuild(); persist();
+  });
+  const faceResizer = createFaceResizer(view, currentTransform, persist,
+    () => get()?.parts ? { min: .05, max: 50 } : { min: .1, max: 500 });
   function report(message = '') { error.textContent = message; error.hidden = !message; }
   function showCatalog() {
     const filter = field('shape-search').value.trim().toLowerCase();
@@ -255,6 +269,13 @@ export function createModelStudio(model, aero, download) {
       input.disabled = !get(); input.value = get()?.[input.dataset.vector][Number(input.dataset.index)] ?? '';
     }
     const body = get(), geometry = mesh()?.geometry;
+    const colorInput = field('body-color');
+    colorInput.disabled = !body;
+    colorInput.value = body?.color ?? (body?.texture ? '#ffffff' : '#6daea5');
+    const textureButton = model.querySelector('[data-model="textures"]');
+    textureButton.disabled = !body;
+    const texture = surfaceCatalog.get(body?.texture);
+    textureButton.textContent = texture ? 'Texture · ' + texture.name : 'Surface textures';
     const detail = field('detail');
     detail.disabled = !body || !supportsSolidDetail(body.shape) || Boolean(body.vertices?.length);
     detail.value = body && supportsSolidDetail(body.shape) ? body.detail ?? '' : '';
@@ -305,8 +326,11 @@ export function createModelStudio(model, aero, download) {
     gizmo.detach();
     clear(models);
     for (const body of bodies) {
-      const mesh = new THREE.Mesh(generate(body, evaluator, true, true),
-        new THREE.MeshStandardMaterial({ color: body.id === selected ? '#0c9385' : '#6daea5', roughness: .65 }));
+      const geometry = generate(body, evaluator, true, true);
+      ensureSurfaceUV(geometry);
+      const material = surfaceMaterial(body.texture, body.color);
+      if (body.id === selected) { material.emissive.set('#116054'); material.emissiveIntensity = .16; }
+      const mesh = new THREE.Mesh(geometry, material);
       mesh.position.fromArray(body.position);
       mesh.rotation.set(...body.angles.map(THREE.MathUtils.degToRad));
       mesh.scale.fromArray(body.size);
@@ -370,6 +394,7 @@ export function createModelStudio(model, aero, download) {
   function refreshTools() {
     const part = mesh();
     gizmo.detach();
+    faceResizer(mode === 'objects' && tool === 'scale' && !placement ? part : undefined);
     markers.visible = mode === 'vertices' && Boolean(part);
     if (markers.visible) {
       const options = part.geometry.userData.vertexGroups.map((_, index) => new Option(`Vertex ${index + 1}`, String(index)));
@@ -379,9 +404,9 @@ export function createModelStudio(model, aero, download) {
       gizmo.setTranslationSnap(null);
       refreshMarkers(part);
       pickVertex(vertex);
-    } else if (part && !placement) {
+    } else if (part && !placement && tool !== 'scale') {
       gizmo.setMode(tool);
-      gizmo.setSpace(tool === 'scale' ? 'local' : 'world');
+      gizmo.setSpace('world');
       gizmo.setTranslationSnap(1);
       gizmo.attach(part);
     }
@@ -416,23 +441,13 @@ export function createModelStudio(model, aero, download) {
     const part = mesh(), body = get();
     if (!part || !body) return;
     body.size = triple(part.scale.toArray(), body.parts ? .05 : .1, body.parts ? 50 : 500, 1);
-    const center = resizeStart ? resizePosition(resizeStart.position, resizeStart.size, body.size,
-      resizeStart.bounds, resizeStart.orientation, resizeStart.anchor) : part.position.toArray();
-    body.position = triple(center, -2000, 2000, 0);
+    body.position = triple(part.position.toArray(), -2000, 2000, 0);
     body.angles = part.rotation.toArray().slice(0, 3).map(THREE.MathUtils.radToDeg);
     part.position.fromArray(body.position);
     part.scale.fromArray(body.size);
     objectFields();
   }
   gizmo.addEventListener('change', view.render);
-  gizmo.addEventListener('mouseDown', () => {
-    const part = mesh();
-    resizeStart = undefined;
-    if (!part || mode !== 'objects' || tool !== 'scale' || gizmo.axis === 'XYZ') return;
-    part.geometry.computeBoundingBox();
-    resizeStart = { position: part.position.toArray(), size: part.scale.toArray(), bounds: part.geometry.boundingBox,
-      orientation: part.quaternion.clone(), anchor: field('resize-anchor').value };
-  });
   gizmo.addEventListener('dragging-changed', ({ value }) => {
     view.orbit.enabled = !value;
     if (value) movedGizmo = true;
@@ -441,9 +456,10 @@ export function createModelStudio(model, aero, download) {
     if (mode === 'vertices' && vertex !== null) moveVertex(mesh().worldToLocal(vertexHandle.position.clone()).toArray());
     else currentTransform();
   });
-  gizmo.addEventListener('mouseUp', () => { resizeStart = undefined; persist(); view.render(); });
+  gizmo.addEventListener('mouseUp', () => { persist(); view.render(); });
   model.addEventListener('change', (event) => {
     const input = event.target, body = get();
+    if (input.name === 'body-color' && body) body.color = input.value;
     if (input.name === 'body') { selected = input.value; vertex = null; }
     if (input.name === 'vertex') pickVertex(input.value === '' ? null : Number(input.value));
     if (input.dataset.vertex !== undefined && Number.isFinite(input.valueAsNumber) && vertex !== null) {
@@ -466,7 +482,7 @@ export function createModelStudio(model, aero, download) {
       if (Number.isFinite(input.valueAsNumber)) body.detail = Math.round(clamp(input.valueAsNumber, 4, 96, 32));
       else delete body.detail;
     }
-    if (input.name === 'body' || input.name === 'detail' || input.dataset.vector) { rebuild(); persist(); }
+    if (input.name === 'body' || input.name === 'detail' || input.name === 'body-color' || input.dataset.vector) { rebuild(); persist(); }
   });
   model.addEventListener('click', (event) => {
     const shape = event.target.closest('[data-shape]')?.dataset.shape;
@@ -485,6 +501,7 @@ export function createModelStudio(model, aero, download) {
         field('shape-search').value = ''; showCatalog(); catalog.showModal(); field('shape-search').focus(); return;
       }
       if (action === 'close-catalog') { catalog.close(); return; }
+      if (action === 'textures' && get()) { showTextures(get().id, get().texture); return; }
       if (action === 'import') { field('mesh-file').click(); return; }
       if (['objects', 'vertices'].includes(action)) { cancelPlacement(); setMode(action); return; }
       if (['translate', 'scale', 'rotate'].includes(action)) {

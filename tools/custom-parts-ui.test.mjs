@@ -55,8 +55,8 @@ try {
     'Configured parts must be reusable library entries.');
 
   const savePath = path.join(root, 'qa', 'custom-part-circuit.json');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, savePath);
   await page.locator('#saveCircuit').click();
   await page.waitForFunction(() =>

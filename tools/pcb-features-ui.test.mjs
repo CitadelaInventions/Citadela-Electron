@@ -77,8 +77,8 @@ try {
   assert.equal(await page.locator('#pcb3dViewport canvas').isVisible(), true);
   await page.screenshot({ path: path.join(root, 'qa', 'pcb-place-3d.png') });
   const savedPath = path.join(temporary, 'features.json');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, savedPath);
   await page.locator('#saveCircuit').click();
   await page.waitForFunction(() => document.querySelector('#statusText')?.textContent?.startsWith('Saved '));

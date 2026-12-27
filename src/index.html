@@ -52,7 +52,7 @@
       </header>
 
       <main class="workspace">
-        <aside class="palette-panel" aria-labelledby="paletteTitle">
+        <aside id="workspaceComponents" class="palette-panel" aria-labelledby="paletteTitle">
           <div class="palette-header">
             <div class="panel-kicker">01 / LIBRARY</div>
             <h1 id="paletteTitle">Components</h1>
@@ -87,6 +87,10 @@
               <button id="aeroTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="aeroViewport">Aerodynamics</button>
               <button id="projectTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="projectViewport">Project</button>
             </div>
+            <div id="workspacePanelControls" class="workspace-panel-controls" role="group" aria-label="Workspace panels">
+              <button type="button" class="view-inspect" aria-pressed="true" aria-controls="workspaceComponents">Components</button>
+              <button type="button" class="view-inspect" aria-pressed="true" aria-controls="workspaceProperties">Properties</button>
+            </div>
             <button id="inspectElectrons" class="view-inspect" type="button" aria-controls="electronMicroscopePanel" aria-expanded="false" title="Inspect the selected wire, or automatically choose a live wire"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5M8 11h5m-2.5-2.5v5"/></svg> Inspect electrons</button>
             <button id="popoutPreview" class="view-popout" type="button" title="Open a separate 3D preview window"><span aria-hidden="true">↗</span> Pop out</button>
           </nav>
@@ -114,6 +118,7 @@
             <button id="pcbImport" class="pcb-tool pcb-fit-parts" type="button" aria-haspopup="dialog" aria-controls="cncBoardImportDialog">Import PCB</button>
             <button id="pcbRotateFootprint" class="pcb-tool" type="button" title="Rotate selected footprint by 90 degrees">↻ <span>Rotate</span></button>
             <button id="pcbRouteTrace" class="pcb-tool pcb-route-tool" type="button" aria-pressed="false" title="Click two pads to auto-route; click the board between them to place manual bends">⌁ <span>Route trace</span></button>
+            <button id="pcbCompactAutomagic" class="pcb-tool pcb-route-tool" type="button" title="Pack footprints, route connections, and fit the board">Compact Automagic</button>
             <button id="pcbAutoRouteAll" class="pcb-tool pcb-route-tool" type="button" title="Route all unconnected pads, switching layers with vias when necessary">Auto Route All</button>
             <button id="pcbCheckBoard" class="pcb-tool" type="button" title="Check trace clearance, holes, and unrouted connections">✓ <span>Check board</span></button>
             <button id="pcbFitView" class="pcb-tool pcb-tool-icon" type="button" title="Fit the PCB board in view" aria-label="Fit PCB board in view">⤢</button>
@@ -262,7 +267,7 @@
               <div id="cncDesignPerspective" hidden></div>
               <p id="cncDesignHint">Choose a shape, text, or image to place it on the stock.</p>
             </div>
-            <div id="cncViewport" class="cnc-viewport cnc-only" role="region" aria-label="G-code simulation"></div>
+            <div id="cncViewport" class="cnc-viewport cnc-only" role="region" aria-label="G-code simulation"><button id="cncMachineModel" class="pcb-tool cnc-machine-model" type="button" aria-pressed="true" title="Toggle the Genmitsu 3018-PRO reference model">3018-PRO model</button></div>
             <section id="opticalViewport" class="optical-viewport" role="tabpanel" aria-labelledby="opticalTab" hidden>
               <div class="optical-layout">
                 <div class="optical-workspaces">
@@ -426,7 +431,7 @@
           <div class="statusbar"><div class="status-message"><span class="status-dot"></span><span id="statusText" aria-live="polite">Ready to edit</span></div><span class="status-divider"></span><span id="densityStatus" class="density-status">STARTING DENSITY VIEW</span><span class="status-spacer"></span><span class="time-label">MODEL TIME</span><strong id="simulationTime">0.000 s</strong></div>
         </section>
 
-        <aside class="detail-panel" aria-label="Component properties and measurements">
+        <aside id="workspaceProperties" class="detail-panel" aria-label="Component properties and measurements">
           <div class="detail-scroll">
             <div class="pcb-side-tabs" role="tablist" aria-label="PCB controls">
               <button id="pcbPropertiesTab" type="button" role="tab" aria-selected="true" aria-controls="pcbPropertiesPanel">Properties</button>

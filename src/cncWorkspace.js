@@ -97,6 +97,12 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     }
     return scene;
   }
+  const modelToggle = element('cncMachineModel');
+  modelToggle.addEventListener('click', () => {
+    const next = modelToggle.getAttribute('aria-pressed') !== 'true';
+    modelToggle.setAttribute('aria-pressed', String(next));
+    scene?.showMachine(next);
+  });
   const settings = { ...DEFAULT_MILLING_SETTINGS, workSystem: 'active' };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch { /* use defaults */ }
   for (const key of Object.keys(DEFAULT_MILLING_SETTINGS)) {

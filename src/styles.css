@@ -1623,3 +1623,138 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 @media (max-width: 650px) { .workspace-lesson { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .lesson-picture * { animation: none !important; } }
 @media (max-width: 800px) { .studio-panel { grid-template-columns: minmax(0, 1fr) 230px; } .view-inspect, .view-popout { max-width: 112px; } }
+
+/* Workspace motion uses stable grid tracks so the canvas resizes throughout the transition. */
+:root { --motion-fast: 150ms; --motion-panel: 320ms; --motion-ease: cubic-bezier(.22,.85,.25,1); }
+.view-tabs-group .view-tab .view-tab-label {
+  margin-inline-start: 0;
+  transition: max-inline-size 220ms var(--motion-ease), opacity 180ms ease, margin-inline-start 220ms var(--motion-ease);
+}
+.view-tabs-group .view-tab:not(.is-active):not(:focus-visible):hover .view-tab-label { transition-delay: 100ms; transition-duration: 125ms, 135ms, 125ms; }
+.workspace-panel-controls {
+  display: flex; gap: 5px; max-inline-size: 0; opacity: 0; overflow: clip; flex: 0 0 auto; white-space: nowrap;
+  translate: 0 4px; pointer-events: none;
+  transition: max-inline-size 260ms var(--motion-ease), opacity 180ms ease, translate 220ms var(--motion-ease);
+}
+.workspace[data-modular] .workspace-panel-controls { max-inline-size: 240px; opacity: 1; translate: 0; pointer-events: auto; }
+.workspace-panel-controls button[aria-pressed="false"] { background: transparent; opacity: .73; }
+.workspace[data-modular] {
+  --component-track: clamp(195px, 17vw, 250px);
+  --property-track: clamp(215px, 20vw, 300px);
+  grid-template-columns: minmax(0, var(--component-track)) minmax(0, 1fr) minmax(0, var(--property-track));
+  transition: grid-template-columns var(--motion-panel) var(--motion-ease);
+  gap: 0;
+}
+.workspace[data-modular]:has(#workspaceComponents[data-collapsed]) { --component-track: 0px; }
+.workspace[data-modular]:has(#workspaceProperties[data-collapsed]) { --property-track: 0px; }
+.workspace[data-modular] > :is(.palette-panel, .detail-panel) {
+  min-width: 0; opacity: 1; translate: 0; transition: opacity 210ms ease, translate var(--motion-panel) var(--motion-ease), margin var(--motion-panel) var(--motion-ease), visibility var(--motion-panel) allow-discrete;
+}
+.workspace[data-modular] > .palette-panel { margin-inline-end: 10px; }
+.workspace[data-modular] > .detail-panel { margin-inline-start: 10px; }
+.workspace[data-modular] > [data-collapsed] { margin-inline: 0; opacity: 0; visibility: hidden; overflow: hidden; pointer-events: none; }
+.workspace[data-modular] > .palette-panel[data-collapsed] { translate: -12px 0; }
+.workspace[data-modular] > .detail-panel[data-collapsed] { translate: 12px 0; }
+body:not(.popout-preview) :is(.view-tab, .pcb-tool, .view-inspect, .top-action, .studio-tabs button, .tutorial-library button, .context-actions button) {
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, border-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease, opacity var(--motion-fast) ease, scale var(--motion-fast) var(--motion-ease);
+}
+body:not(.popout-preview) :is(.view-tab, .pcb-tool, .view-inspect, .top-action):active:not(:disabled) { scale: .975; }
+dialog {
+  opacity: 0; translate: 0 7px; scale: .99;
+  transition: opacity 190ms ease, translate 220ms var(--motion-ease), scale 220ms var(--motion-ease),
+    display 220ms allow-discrete, overlay 220ms allow-discrete;
+}
+dialog[open] { opacity: 1; translate: 0; scale: 1; }
+dialog::backdrop { opacity: 0; transition: opacity 210ms ease, display 210ms allow-discrete, overlay 210ms allow-discrete; }
+dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+  dialog[open] { opacity: 0; translate: 0 7px; scale: .99; }
+  dialog[open]::backdrop { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0ms; --motion-panel: 0ms; }
+  .workspace[data-modular] > :is(.palette-panel, .detail-panel), .workspace-panel-controls,
+  .view-tabs-group .view-tab .view-tab-label, dialog, dialog::backdrop { transition: none !important; }
+}
+
+.citadela-file-manager { width: min(840px, calc(100vw - 32px)); padding: 18px; }
+.citadela-file-manager header span { font-size: 11px; color: var(--muted); font-weight: 720; }
+.file-location, .file-submit, .file-create { display: flex; align-items: end; gap: 8px; }
+.file-location input, .file-submit label, .file-create label { flex: 1; min-width: 0; }
+.citadela-file-manager input { padding: 7px 9px; border: 1px solid #afd2cb; border-radius: 7px; color: var(--text); background: white; }
+.citadela-file-manager label { display: grid; gap: 4px; font-size: 11px; font-weight: 660; color: var(--muted); }
+.citadela-file-manager form[hidden], .citadela-file-manager label[hidden] { display: none; }
+.file-main { display: grid; grid-template-columns: minmax(94px, .25fr) minmax(0, 1fr); gap: 12px; margin: 12px 0; }
+.file-main nav { display: flex; flex-direction: column; align-items: stretch; gap: 4px; max-height: 45vh; overflow: auto; }
+.file-main nav button { text-align: start; }
+.file-main section { border: 1px solid #cce3dd; border-radius: 10px; min-width: 0; background: #dcefea4f; padding: 8px; }
+.file-list { display: grid; align-content: start; gap: 2px; min-height: 150px; height: min(33vh, 360px); overflow: auto; margin-top: 6px; }
+.file-list p { color: var(--muted); font-size: 13px; }
+.file-row { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text); text-align: start; transition: background-color var(--motion-fast) ease; }
+.file-row:hover, .file-row[aria-pressed="true"] { background: #cdeae4; }
+.file-row[aria-pressed="true"] { box-shadow: inset 2px 0 #34877d; }
+.file-row span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-folder-icon, .file-document-icon { width: 13px; height: 11px; border: 1px solid #368d85; border-radius: 2px; flex: none; background: #a4d5ca; }
+.file-document-icon { width: 10px; height: 13px; background: #fff; margin-inline: 1.5px; }
+.file-create { margin-bottom: 8px; }
+.file-submit [data-accept] { margin-inline-start: auto; }
+.file-submit [data-selection], .file-message { font-size: 11px; color: var(--muted); }
+.file-message { display: block; min-height: 15px; margin-top: 8px; overflow-wrap: anywhere; }
+.file-toast { position: fixed; bottom: 24px; right: 24px; z-index: 100; max-width: 440px; padding: 12px; color: #742d28; background: #fff6f3; border: 1px solid #e8ab9d; border-radius: 10px; }
+
+.surface-catalog .solid-catalog-grid img { display: block; width: 100%; aspect-ratio: 1.7; object-fit: cover; border-radius: 6px; }
+.surface-catalog [aria-pressed="true"] { border-color: #347b73; box-shadow: inset 0 0 0 1px #347b73; }
+
+.gear-3d-host { min-width: 0; min-height: 0; position: relative; }
+.gear-3d-host canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.gear-3d-host canvas:focus-visible { outline: 2px solid #347a72; outline-offset: -2px; }
+
+.cnc-machine-model { position: absolute; z-index: 3; right: 12px; top: 12px; background: #f5fbf9ed; }
+.cnc-machine-model[aria-pressed="true"] { border-color: #529589; background: #dbefe9f2; color: #155950; }
+
+.lesson-picture .pane { fill: #f7fcfb; stroke: #b6d6cf; stroke-width: 1; }
+.lesson-picture :is(.body, .chip, .solid, .action) { fill: #c6e5df; stroke: #41867f; stroke-width: 1.4; }
+.lesson-picture .chip { fill: #a6cfca; }
+.lesson-picture .solid { fill: #9dcfc4; stroke: #407f76; stroke-width: 2; }
+.lesson-picture .board { fill: #d3e6dc; stroke: #5b8d78; stroke-width: 1.6; }
+.lesson-picture :is(.pin, .hot, .bore, .copper-pad, .tool) { stroke-width: 1.3; }
+.lesson-picture .pin { fill: #2f9686; stroke: #1d7165; }
+.lesson-picture .hot { fill: #e48d3f; stroke: #a55927; }
+.lesson-picture .bore { fill: #f8fcfb; stroke: #547b75; }
+.lesson-picture .copper-pad { fill: #ddb178; stroke: #a06a34; }
+.lesson-picture .tool { fill: #758b91; stroke: #405d64; }
+.lesson-picture :is(.wire, .back, .cut, .copper, .machine, .dim) { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.lesson-picture .wire { stroke: #27897f; }
+.lesson-picture .back { stroke: #568eae; }
+.lesson-picture .cut { stroke: #d56635; }
+.lesson-picture .copper { stroke: #b5834b; stroke-width: 4; }
+.lesson-picture .machine { stroke: #69818b; stroke-width: 5; }
+.lesson-picture .dim { stroke: #9cafa9; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.lesson-picture .gear { fill: none; stroke: #5d8c86; stroke-dasharray: 6 5; stroke-width: 8; }
+.lesson-picture text { font: 11px system-ui, sans-serif; fill: #255951; stroke: none; }
+.lesson-picture .screen-label { font-size: 11px; font-weight: 760; }
+.lesson-picture .code { font: 12px ui-monospace, monospace; fill: #266d65; }
+
+.workspace-panel-controls .view-inspect { font-size: 11px; }
+@container (max-width: 485px) {
+  .workspace-panel-controls .view-inspect { padding-inline: 5px; font-size: 10px; }
+}
+.studio-panel > .studio-canvas[hidden], .gear-3d-host[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.workspace, .workspace-modal) :is(input:not([type="range"]), select, textarea) {
+    transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+  }
+  :is(.workspace, .workspace-modal) details { interpolate-size: allow-keywords; }
+  :is(.workspace, .workspace-modal) details::details-content {
+    block-size: 0;
+    opacity: 0;
+    overflow: clip;
+    transition: block-size 240ms var(--motion-ease), opacity 180ms ease, content-visibility 240ms allow-discrete;
+  }
+  :is(.workspace, .workspace-modal) details[open]::details-content { block-size: auto; opacity: 1; }
+  :is(.context-toolbar, .pcb-toolbar, .ide-action-row, .cnc-context-menu, .electron-microscope, .gear-3d-host):not([hidden]) {
+    animation: citadela-row-in 220ms var(--motion-ease);
+  }
+  .file-list .file-row:focus-visible { transition: background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
+}

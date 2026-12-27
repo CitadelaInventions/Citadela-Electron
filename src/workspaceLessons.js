@@ -1,4 +1,12 @@
+import { playLesson } from './workspaceLessonPlayer.js';
+
 const lessons = {
+  schematic: ['Schematic', [
+    ['Place a part', 'Components', 'Open Components, choose a part, and click the canvas where you want it. The preview follows the cursor until you place it.'],
+    ['Connect pins', 'Pins', 'Hover to see the pin name. Click the source pin and then click the destination pin to create a wire.'],
+    ['Tidy the layout', 'Wires', 'Drag a part to reposition it. Drag a wire bend to route it around parts while keeping both endpoints connected.'],
+    ['Edit and verify', 'Properties', 'Select a part and open Properties to change its values. Open 3D View to inspect how the resulting circuit behaves.'],
+  ]],
   preview: ['3D View', [
     ['Orient the bench', 'Fit circuit', 'Fit circuit restores the starting camera. Drag empty space to orbit, scroll to zoom, and drag a component body to reposition it.'],
     ['Wire the circuit', 'Pins', 'Click one pin and then a destination pin. Hover over a pin to check its name before wiring.'],
@@ -7,7 +15,7 @@ const lessons = {
   ]],
   pcb: ['PCB', [
     ['Bring in a layout', 'Import PCB', 'Import a board or build from the current schematic. Schematic connections appear as airwires until matching pads are routed.'],
-    ['Arrange footprints', 'Fit Board to Parts', 'Drag footprints in 2D and rotate them before routing. Fit Board to Parts tightens the outline around placements and copper.'],
+    ['Arrange footprints', 'Compact Automagic', 'Compact Automagic packs footprints, tries routing at several spacings, and fits the board when all nets can be routed. You can also drag footprints in 2D and use Fit Board to Parts.'],
     ['Route and add vias', 'Auto Route All', 'Click two pads for a manual route or route all connections. The router checks spacing and can place vias to switch copper layers.'],
     ['Inspect clearance', 'Check board', 'Run the board checks and review remaining airwires and clearance errors. Switch to 3D to inspect the assembled placement.'],
     ['Prepare copper isolation', 'CNC Manufacturing', 'Set the isolation width and cutter details. Preview the paths before transferring the board to CNC Designer or exporting it.'],
@@ -42,12 +50,12 @@ const lessons = {
   mechanical: ['Mechanical', [
     ['Design the gear', 'Add gear', 'Set module, tooth count, face width and shaft bore. Roll the mouse wheel over a gear to change its tooth count directly.'],
     ['Mesh a pair', 'Mesh with selected', 'Mesh a new gear against the selection. Left-drag to rotate through a meshed train and right-drag to move a gear.'],
-    ['Check contact', 'Stress overlay', 'Choose material and enter torque, RPM, and friction. Read the contact pressure, tooth bending, and sliding-loss estimates.'],
+    ['Check contact', 'Stress overlay', 'Choose material and enter torque, RPM, and friction. The stress overlay follows the working tooth flanks. Open 3D preview to inspect face width and materials, and orbit with the arrow keys.'],
     ['Transfer a cut profile', 'Send gears to CNC', 'Send 1:1 profiles to CNC Designer and align them on the stock. Review the bore and outer cuts, material settings, and cutter fit before export.'],
   ]],
   model: ['3D Modeling', [
     ['Place a solid', 'Shape catalog', 'Choose an illustrated primitive or import a mesh. Move its preview over the workplane and click where you want it.'],
-    ['Adjust dimensions', 'Resize', 'Drag axis handles or enter exact dimensions. Choose whether to resize about the center or keep a face fixed. Set Shape detail and check the resulting triangle count.'],
+    ['Adjust dimensions', 'Resize', 'Drag a face handle to resize one side. Hold Alt to move both opposite faces or Shift to scale uniformly. Shape detail controls the triangle count.'],
     ['Combine solids', 'Union', 'Select a body and a second operand. Union combines them, Subtract cuts the operand out, and Intersect keeps shared volume. Separate restores the original bodies.'],
     ['Edit vertices', 'Vertices', 'Select a corner and drag the arrows. Welded corners stay together. Changing topology detail is available before editing vertices.'],
     ['Export geometry', 'Export mesh', 'Review the model scale and pick a mesh format. The editable solid geometry is also stored with the project.'],
@@ -66,19 +74,6 @@ const lessons = {
   ]],
 };
 
-const visuals = {
-  preview: '<path class="lesson-flow" d="M92 124h92l48-55h93l38 55h71"/><rect x="194" y="51" width="91" height="37" rx="6"/><circle cx="92" cy="124" r="13"/><circle cx="434" cy="124" r="12"/>',
-  pcb: '<rect x="108" y="22" width="314" height="140" rx="15"/><path class="lesson-flow copper" d="M144 62h80l47 49h107 M144 120h62l55-51h116"/><circle cx="144" cy="62" r="14"/><circle cx="144" cy="120" r="14"/><circle cx="378" cy="69" r="14"/><circle cx="378" cy="111" r="14"/>',
-  ide: '<rect x="105" y="23" width="318" height="135" rx="12"/><path class="lesson-code" d="M128 54h103m-103 18h222m-195 18h165m-192 18h58m-58 18h172"/><path class="lesson-flow" d="M363 115h17l8-8 18 18"/>',
-  designer: '<rect x="111" y="18" width="308" height="146" rx="7"/><path class="lesson-flow" d="M141 118V53h245v65H141Z"/><circle cx="257" cy="86" r="30"/><circle class="lesson-tool" cx="141" cy="53" r="7"/>',
-  cnc: '<path d="M139 151h262m-242-32h210M166 29h189m-173 0v92m156-92v92m-79-92v45l-14 14m63 33v30m-107-30v30"/><path class="lesson-flow" d="M181 119h65l13-31 31 31h58"/><circle class="lesson-tool" cx="259" cy="88" r="8"/>',
-  optical: '<rect x="104" y="22" width="321" height="142" rx="12"/><path class="lesson-flow" d="m158 58 196-12 21 87-202 15Z"/><path d="M264 63v59m-30-29h60"/><circle class="lesson-tool" cx="264" cy="93" r="10"/>',
-  mechanical: '<g class="lesson-gear-left"><circle cx="210" cy="86" r="47" stroke-dasharray="8 6" stroke-width="12"/><circle cx="210" cy="86" r="36"/><circle cx="210" cy="86" r="12"/><path d="M210 50v20"/></g><g class="lesson-gear-right"><circle cx="306" cy="86" r="37" stroke-dasharray="7 6" stroke-width="11"/><circle cx="306" cy="86" r="27"/><circle cx="306" cy="86" r="9"/><path d="M306 59v16"/></g><circle class="lesson-tool" cx="264" cy="86" r="7"/>',
-  model: '<path class="lesson-solid" d="m180 56 85-35 88 35v75l-88 38-85-38V56Zm0 0 85 37 88-37m-88 37v76"/><path class="lesson-flow" d="M264 92h151m-151 0-58 56m58-56V9"/><circle cx="264" cy="92" r="8"/>',
-  aero: '<path d="m216 78 52-30 65 34-56 38-61-32Z"/><path class="lesson-flow" d="M98 41h323M98 62h82q54-28 122-19l59 19h62M98 85h78q29 61 88 65 50 0 89-58h68M98 132h95m137 0h93"/>',
-  project: '<path d="M137 41h100l24 24h131v77H137V41Z"/><path class="lesson-code" d="M158 92h107m-107 22h159"/><path class="lesson-flow" d="M325 113h52m-14-12 14 12-14 12"/>',
-};
-
 export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspace }) {
   const nav = document.createElement('div'), panel = document.createElement('section');
   nav.className = 'lesson-tabs'; nav.setAttribute('role', 'tablist'); nav.setAttribute('aria-label', 'Tutorial workspaces');
@@ -88,7 +83,7 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
     <svg viewBox="0 0 24 30" class="lesson-cursor"><path d="m3 2 17 14-9 1-4 9Z"/></svg></div>
     <div class="lesson-caption"><h3></h3><p></p></div><div class="lesson-transport">
     <button class="pcb-tool" type="button" data-lesson="prev">Previous</button>
-    <button class="pcb-tool" type="button" data-lesson="play">Play demo</button>
+    <button class="pcb-tool" type="button" data-lesson="play">Play demo</button><button class="pcb-tool" type="button" data-lesson="replay">Replay step</button>
     <button class="pcb-tool" type="button" data-lesson="next">Next step</button></div></div>
     <ol class="lesson-steps"></ol>`;
   circuit.id = 'componentLessons';
@@ -111,7 +106,7 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
     panel.querySelector('.lesson-demo-toolbar').replaceChildren(...[
       ['Citadela', 'lesson-demo-brand'], [title, 'lesson-demo-view'], [steps[step][1], 'lesson-demo-target'],
     ].map(([label, name]) => Object.assign(document.createElement('span'), { className: name, textContent: label })));
-    panel.querySelector('.lesson-picture').innerHTML = visuals[current];
+    playLesson(panel.querySelector('.lesson-picture'), current, step, reduce.matches);
     panel.querySelector('.lesson-demo').dataset.workspace = current;
     panel.querySelector('ol').replaceChildren(...steps.map(([name], index) => {
       const row = document.createElement('li'), button = document.createElement('button');
@@ -148,6 +143,7 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
   });
   panel.addEventListener('click', (event) => {
     const action = event.target.dataset.lesson, last = lessons[current]?.[1].length - 1;
+    if (action === 'replay') { stop(); draw(); }
     if (action === 'prev' && step > 0) { step -= 1; draw(); }
     if (action === 'next' && step < last) { step += 1; draw(); }
     if (action === 'play') {

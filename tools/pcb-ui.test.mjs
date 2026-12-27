@@ -95,8 +95,8 @@ try {
   assert.deepEqual(await placement(), afterArrange);
 
   const savedPath = path.join(temporary, 'pcb-circuit.json');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, savedPath);
   await page.locator('#saveCircuit').click();
   await page.waitForFunction(() => document.querySelector('#statusText')?.textContent?.startsWith('Saved '));
@@ -106,8 +106,8 @@ try {
   assert.equal(saved.pcb.placements.length, 2);
 
   const zipPath = path.join(temporary, 'pcb-project.zip');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, zipPath);
   await page.locator('#exportCad').click();
   await page.waitForFunction(() => document.querySelector('#statusText')?.textContent?.startsWith('CAD project saved'));

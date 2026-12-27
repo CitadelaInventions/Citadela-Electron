@@ -81,8 +81,8 @@ try {
 
   await addResistor('Classroom resistor', 'R-CLASS-10K', 10000);
   const originalId = JSON.parse(await page.evaluate((key) => localStorage.getItem(key), storageKey))[0].id;
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, database);
   await page.locator('#exportLibraryDatabase').click();
   await page.waitForFunction(() =>
@@ -93,8 +93,8 @@ try {
 
   await addResistor('Local resistor', 'R-LOCAL-33K', 33000);
   await editDatabaseInAccessFormat(originalId);
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
   }, database);
   await page.locator('#importLibraryDatabase').click();
   await page.waitForFunction(() =>

@@ -29,8 +29,8 @@ try {
     const built = await buildPromptScheme(prompt);
     const filename = path.join(qa, `ai-layout-${slug}.json`);
     await writeFile(filename, JSON.stringify(built.document));
-    await app.evaluate(({ dialog }, filePath) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+    await app.evaluate(({ app }, filePath) => {
+      process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
     }, filename);
     const fileMenu = await app.evaluate(({ Menu }) =>
       Menu.getApplicationMenu()?.items.find((item) => item.label === 'File')?.label);
@@ -88,8 +88,8 @@ try {
   }, 'Add 10 LEDs').document;
   const editFile = path.join(qa, 'ai-layout-edited-10-leds.json');
   await writeFile(editFile, JSON.stringify(edited));
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
   }, editFile);
   const fileMenu = await app.evaluate(({ Menu }) =>
     Menu.getApplicationMenu()?.items.find((item) => item.label === 'File')?.label);

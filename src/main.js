@@ -23,6 +23,8 @@ import { createEspFirmwareBench } from './espFirmwareBench.js';
 import { createMechanicalStudio } from './mechanicalStudio.js';
 import { createProjectStudio, downloadFile } from './projectStudio.js';
 import { createAccountsStudio } from './accountsStudio.js';
+import { installWorkspaceMotion } from './workspaceMotion.js';
+import { installFileManager } from './fileManager.js';
 import { installViewNavigation } from './viewNavigation.js';
 import { createContextToolbar } from './contextToolbar.js';
 import { strFromU8 } from 'fflate';
@@ -526,6 +528,7 @@ function switchView(next) {
   forEachView((view) => view.setPlacementPreview?.(null));
   $('inspectElectrons').setAttribute('aria-expanded', String(next === 'preview' &&
     !$('electronMicroscopePanel').hidden));
+  workspaceMotion.changeView(next);
   document.querySelector('.stage').dataset.view = next;
   for (const [id, name] of [['previewTab', 'preview'], ['schematicTab', 'schematic'],
     ['pcbTab', 'pcb'], ['ideTab', 'ide'], ['cncDesignerTab', 'designer'], ['cncTab', 'cnc'], ['opticalTab', 'optical'],
@@ -630,7 +633,7 @@ function getMechanicalStudio() {
 
 function showStudio(view) {
   if (view === 'project') getProjectStudio().show();
-  if (view === 'mechanical') getMechanicalStudio();
+  if (view === 'mechanical') getMechanicalStudio().refresh();
   if (view === 'model' || view === 'aero') {
     if (modelStudio) modelStudio.show();
     else {
@@ -3425,7 +3428,7 @@ $('toggleSimulation').addEventListener('click', () => {
 window.addEventListener('keydown', (event) => {
   if (event.defaultPrevented || event.isComposing ||
       event.target.closest?.('input, textarea, select, [contenteditable], [role="textbox"]')) return;
-  if ($('workspaceOptions').open || $('cncImageDialog').open) return;
+  if ($('workspaceOptions').open || $('cncImageDialog').open || event.target.closest?.('dialog')) return;
   if (activeTab === 'designer') { cncDesigner?.keyboard(event); return; }
   if (activeTab === 'cnc' || activeTab === 'optical' || Object.hasOwn(additionalViews, activeTab)) return;
   if ($('mosfetPicker').open || $('bjtPicker').open || $('electricalPartsPicker').open || $('unoEditor').open) return;
@@ -3467,4 +3470,6 @@ window.addEventListener('beforeunload', () => {
   unsubscribeObserving?.();
 });
 
+const workspaceMotion = installWorkspaceMotion(document.querySelector('.workspace'), $('workspacePanelControls'));
+installFileManager();
 start();

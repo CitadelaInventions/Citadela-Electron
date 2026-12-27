@@ -169,6 +169,21 @@ try {
   const pickPmos = page.locator('.palette-item[data-type="pmos"]');
   const search = page.locator('#mosfetSearch');
   const canvas = page.locator('#schematicViewport');
+  async function placeOnEmptySchematic(picker, preferred) {
+    await picker.waitFor({ state: 'hidden' });
+    const point = await canvas.evaluate((surface, preferred) => {
+      const bounds = surface.getBoundingClientRect();
+      const points = [preferred, ...[.55, .7, .8, .45, .2].flatMap((x) => [.4, .55, .65].map((y) =>
+        ({ x: bounds.width * x, y: bounds.height * y })))].filter(Boolean);
+      return points.find(({ x, y }) => {
+        const hit = document.elementFromPoint(bounds.left + x, bounds.top + y);
+        return surface.contains(hit) && !hit.closest('[data-hit-kind]');
+      });
+    }, preferred);
+    assert.ok(point, 'The schematic must have space for a new catalog component.');
+    await canvas.click({ position: point });
+  }
+
   const itemCount = await page.locator('#componentCount').textContent();
   await pickNmos.click();
   assert.equal(await picker.locator('.mosfet-option').count(), 75);
@@ -182,7 +197,7 @@ try {
   await search.fill('C7429904');
   assert.equal(await picker.locator('.mosfet-option').count(), 1);
   await picker.locator('[data-model="IRFZ44N"]').click();
-  await canvas.click({ position: { x: 85, y: 120 } });
+  await placeOnEmptySchematic(picker, { x: 85, y: 120 });
   assert.match(await page.locator('#inspector').textContent(), /IRFZ44N.*17\.5 mΩ at VGS = 10 V/s);
 
   const box = await canvas.boundingBox();
@@ -200,9 +215,9 @@ try {
   assert.match(await page.locator('#inspector').textContent(), /IRF9540.*200 mΩ at VGS = -10 V/s);
 
   const savePath = path.join(profile, 'mosfet-test.json');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
   }, savePath);
   await showCircuitTools(page);
   await page.locator('#saveCircuit').click();
@@ -223,7 +238,9 @@ try {
   await page.locator('#schematicTab').click();
   await pickPmos.click();
   await picker.locator('#useGenericMosfet').click();
-  await canvas.click({ position: { x: 275, y: 120 } });
+  const beforeGeneric = await page.evaluate(async () => (await window.previewSync.latest()).components.length);
+  await placeOnEmptySchematic(picker, { x: 275, y: 120 });
+  await page.waitForFunction(async (count) => (await window.previewSync.latest()).components.length === count + 1, beforeGeneric);
   const generic = await page.evaluate(async () => (await window.previewSync.latest()).components.at(-1));
   assert.equal(generic.type, 'pmos');
   assert.equal(generic.mosfetModel, undefined);
@@ -235,7 +252,7 @@ try {
   assert.equal(await bjt.locator('.mosfet-option').count(), 208);
   await bjtSearch.fill('2N3904');
   await bjt.locator('[data-model="2N3904"]').click();
-  await canvas.click({ position: { x: 85, y: 235 } });
+  await placeOnEmptySchematic(bjt, { x: 85, y: 235 });
   assert.match(await page.locator('#inspector').textContent(), /2N3904.*100 to 300 at IC = 10 mA/s);
   const bjtBox = await canvas.boundingBox();
   await canvas.evaluate((surface, point) => {
@@ -270,16 +287,7 @@ try {
   assert.equal(await electrical.locator('.mosfet-option').count(), 100);
   await electricalSearch.fill('SS14');
   await electrical.locator('[data-model="SS14"]').click();
-  const free = await canvas.evaluate((surface) => {
-    const bounds = surface.getBoundingClientRect();
-    for (const x of [.55, .7, .8, .45]) for (const y of [.4, .55, .65]) {
-      const hit = document.elementFromPoint(bounds.left + bounds.width * x, bounds.top + bounds.height * y);
-      if (surface.contains(hit) && !hit.closest('[data-hit-kind]')) return { x: bounds.width * x, y: bounds.height * y };
-    }
-    return null;
-  });
-  assert.ok(free, 'The schematic must have space for a new catalog component.');
-  await canvas.click({ position: free });
+  await placeOnEmptySchematic(electrical);
   assert.equal(await page.locator('#inspector a').getAttribute('href'),
     'https://www.lcsc.com/product-detail/C2480.html');
   assert.match(await page.locator('#inspector').textContent(), /SS14.*Forward voltage.*0.55 V/s);
@@ -346,8 +354,8 @@ try {
   assert.match(await page.locator('#cncFileName').textContent(), /Citadela-Isolation-front\.nc/);
   await page.locator('#cncViewport canvas').waitFor();
   const gcodePath = path.join(profile, 'preview-isolation.nc');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, gcodePath);
   await page.locator('#cncExportJob').click();
   await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.includes('preview-isolation.nc'));
@@ -375,8 +383,8 @@ try {
   assert.equal(await jogMenu.getByRole('menuitem', { name: 'Copy coordinates' }).isVisible(), true);
   assert.equal(await jogMenu.getByRole('menuitem', { name: 'Jog to this XY…' }).isEnabled(), false);
   await page.keyboard.press('Escape');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, savePath);
 
   if (process.platform === 'win32') {

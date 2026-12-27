@@ -1,3 +1,6 @@
+import { createGearScene, gearSurfaces } from './gearScene.js';
+import { surfaceSwatch } from './surfaceMaterials.js';
+
 const radians = Math.PI / 180;
 const materials = { Steel: [210000, 0.30], Aluminium: [69000, 0.33], Nylon: [2500, 0.38] };
 const number = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -67,6 +70,24 @@ export function gearContacts(gears, torque, rpm, friction) {
   return result;
 }
 
+export function gearContactOutlines({ a, b, contact }) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const share = radius(a) / (radius(a) + radius(b));
+  const pitch = { x: a.x + dx * share, y: a.y + dy * share };
+  const contactWidth = a.module * 1.38;
+  const segments = [a, b].map((gear) => {
+    const cos = Math.cos(gear.angle), sin = Math.sin(gear.angle);
+    const world = gearOutline(gear).map(({ x, y }) => ({ x: gear.x + x * cos - y * sin, y: gear.y + x * sin + y * cos }));
+    const amount = world.map((point, index) => {
+      const next = world[(index + 1) % world.length];
+      return { point, next, distance: Math.hypot((point.x + next.x) / 2 - pitch.x, (point.y + next.y) / 2 - pitch.y) };
+    }).sort((first, second) => first.distance - second.distance);
+    return { gear, points: amount.filter(({ distance }, index) => index === 0 || distance < contactWidth)
+      .flatMap(({ point, next }) => [point, next]) };
+  });
+  return { color: contact > 650 ? '#e03b37' : contact > 260 ? '#f07822' : '#dc9a22', segments };
+}
+
 const svg = (tag, attributes = {}) => {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
@@ -84,17 +105,23 @@ function normalizedGear(raw, index) {
 
 export function createMechanicalStudio(panel, sendToDesigner) {
   const board = svg('svg', { viewBox: '0 0 220 140', class: 'studio-canvas', 'aria-label': 'Interactive gear layout in millimetres' });
-  panel.append(board);
+  const model = document.createElement('div');
+  model.className = 'gear-3d-host';
+  model.hidden = true;
+  panel.append(board, model);
+  let view3d;
+  const materialImages = Object.fromEntries(Object.entries(gearSurfaces).map(([name, id]) => [name, surfaceSwatch(id)]));
   const sidebar = document.createElement('aside');
   sidebar.className = 'studio-tools';
   sidebar.innerHTML = `<h2>Gear train</h2><div class="studio-actions">
+    <button class="pcb-tool" data-action="view" aria-pressed="false">3D preview</button>
     <button class="pcb-tool" data-action="add">Add gear</button><button class="pcb-tool" data-action="mesh">Mesh with selected</button>
     <button class="pcb-tool" data-action="remove">Delete gear</button>
     <button class="pcb-tool pcb-route-tool" data-action="send">Send gears to CNC Designer</button></div>
     <div class="studio-fields"><label>Selected gear <select name="gear"></select></label>
     <label>Teeth <input name="teeth" type="number" min="12" max="100"></label>
     <label>Module (mm) <input name="module" type="number" min=".25" max="12" step=".25"></label>
-    <label>Face width (mm) <input name="width" type="number" min="1" max="150"></label>
+    <label>Face width / 3D height (mm) <input name="width" type="number" min="1" max="150"></label>
     <label>Shaft bore (mm) <input name="bore" type="number" min="0" max="1152" step=".1"></label>
     <label>Material <select name="material"><option>Steel</option><option>Aluminium</option><option>Nylon</option></select></label>
     <label>Input torque (N·m) <input name="torque" type="number" min="0" max="1000" step=".1" value="2"></label>
@@ -118,24 +145,36 @@ export function createMechanicalStudio(panel, sendToDesigner) {
   const save = () => { try { localStorage.setItem(storage, JSON.stringify(snapshot())); } catch { /* project archive remains available */ } };
   function draw() {
     const settings = options(), contacts = gearContacts(gears, settings.torque, settings.rpm, settings.friction);
-    board.replaceChildren();
-    const defs = svg('defs'), grid = svg('pattern', { id: 'gear-grid', width: 10, height: 10, patternUnits: 'userSpaceOnUse' });
-    grid.append(svg('path', { d: 'M 10 0 L 0 0 0 10', fill: 'none', stroke: '#c5ded9', 'stroke-width': '.35' }));
-    defs.append(grid);
-    board.append(defs, svg('rect', { width: '100%', height: '100%', fill: 'url(#gear-grid)' }));
-    for (const gear of gears) {
-      const g = svg('g', { transform: `translate(${gear.x} ${gear.y}) rotate(${gear.angle / radians})`, 'data-gear': gear.id });
-      g.append(svg('polygon', { points: toothPath(gear), fill: gear.id === selected ? '#318e84' : '#71afa7',
-        stroke: '#1e5554', 'stroke-width': '.55' }),
-      svg('circle', { r: radius(gear), fill: 'none', stroke: '#d3f0e9', 'stroke-width': '.4', 'stroke-dasharray': '1 1' }),
-      svg('circle', { r: gear.bore / 2, fill: '#e8f4f1', stroke: '#1e5554', 'stroke-width': '.6' }),
-      svg('path', { d: `M0 ${-gear.module * 2.6} V ${-radius(gear) * .79}`, stroke: '#e4fbf7', 'stroke-width': '1' }));
-      board.append(g);
-    }
-    if (settings.overlay) for (const { a, b, contact } of contacts) {
-      const fraction = radius(a) / (radius(a) + radius(b));
-      board.append(svg('circle', { cx: a.x + (b.x - a.x) * fraction, cy: a.y + (b.y - a.y) * fraction,
-        r: Math.max(1.7, a.module * 1.45), fill: contact > 650 ? '#df4538' : '#ed9736', opacity: .8, 'pointer-events': 'none' }));
+    if (view3d && !model.hidden && !panel.hidden) view3d.update(gears, selected, settings.overlay ? contacts : []);
+    if (model.hidden) {
+      board.replaceChildren();
+      const defs = svg('defs'), grid = svg('pattern', { id: 'gear-grid', width: 10, height: 10, patternUnits: 'userSpaceOnUse' });
+      grid.append(svg('path', { d: 'M 10 0 L 0 0 0 10', fill: 'none', stroke: '#c5ded9', 'stroke-width': '.35' }));
+      defs.append(grid);
+      for (const [name, url] of Object.entries(materialImages)) {
+        const material = svg('pattern', { id: 'gear-finish-' + name, width: 21, height: 21, patternUnits: 'userSpaceOnUse' });
+        material.append(svg('image', { href: url, width: 21, height: 21 }));
+        defs.append(material);
+      }
+      board.append(defs, svg('rect', { width: '100%', height: '100%', fill: 'url(#gear-grid)' }));
+      for (const gear of gears) {
+        const g = svg('g', { transform: `translate(${gear.x} ${gear.y}) rotate(${gear.angle / radians})`, 'data-gear': gear.id });
+        g.append(svg('polygon', { points: toothPath(gear), fill: 'url(#gear-finish-' + gear.material + ')',
+          stroke: gear.id === selected ? '#087363' : '#365455', 'stroke-width': gear.id === selected ? '.9' : '.55' }),
+        svg('circle', { r: radius(gear), fill: 'none', stroke: '#d3f0e9', 'stroke-width': '.4', 'stroke-dasharray': '1 1' }),
+        svg('circle', { r: gear.bore / 2, fill: '#e8f4f1', stroke: '#1e5554', 'stroke-width': '.6' }),
+        svg('path', { d: `M0 ${-gear.module * 2.6} V ${-radius(gear) * .79}`, stroke: '#e4fbf7', 'stroke-width': '1' }));
+        board.append(g);
+      }
+      if (settings.overlay) for (const pair of contacts) {
+        const { color, segments } = gearContactOutlines(pair);
+        for (const { points } of segments) for (let index = 0; index < points.length; index += 2) {
+          const [from, to] = points.slice(index, index + 2);
+          board.append(svg('path', { d: `M${from.x} ${from.y}L${to.x} ${to.y}`,
+            fill: 'none', stroke: color, 'stroke-width': Math.max(.8, pair.a.module * .42),
+            'stroke-linecap': 'round', 'pointer-events': 'none', class: 'gear-contact-stress' }));
+        }
+      }
     }
     const contact = contacts.reduce((peak, item) => !peak || item.contact > peak.contact ? item : peak, null);
     output.textContent = contact
@@ -229,6 +268,19 @@ export function createMechanicalStudio(panel, sendToDesigner) {
   });
   sidebar.addEventListener('click', (event) => {
     const action = event.target.dataset.action, base = chosen();
+    if (action === 'view') {
+      const next = model.hidden;
+      try {
+        if (next) view3d ??= createGearScene(model, gearOutline, gearContactOutlines);
+        board.toggleAttribute('hidden', next);
+        model.toggleAttribute('hidden', !next);
+        event.target.setAttribute('aria-pressed', String(next));
+        event.target.textContent = next ? '2D layout' : '3D preview';
+        draw();
+        if (next) view3d.focus();
+      } catch (error) { output.textContent = '3D preview unavailable. ' + error.message; }
+      return;
+    }
     if (action === 'send') {
       try {
         if (!gears.length) throw new Error('Add a gear before sending it to CNC Designer.');
@@ -250,5 +302,5 @@ export function createMechanicalStudio(panel, sendToDesigner) {
     if (action) { inspect(); draw(); save(); }
   });
   try { load(JSON.parse(localStorage.getItem(storage))); } catch { load(); }
-  return { snapshot, load };
+  return { snapshot, load, refresh: draw };
 }

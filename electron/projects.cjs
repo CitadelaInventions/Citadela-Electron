@@ -1,6 +1,7 @@
+const fileManager = require('./fileManager.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { app, dialog, ipcMain } = require('electron');
+const { app, ipcMain } = require('electron');
 
 const limit = 64 * 1024 ** 2;
 const headers = { 'content-type': 'application/json' };
@@ -95,7 +96,7 @@ function bindProjects(getWindow, trusted) {
   });
   ipcMain.handle('project:open', async (event) => {
     guard(event);
-    const result = await dialog.showOpenDialog(getWindow(), { title: 'Open Citadela project', properties: ['openFile'],
+    const result = await fileManager.showOpenDialog(getWindow(), { title: 'Open Citadela project', properties: ['openFile'],
       filters: [{ name: 'Citadela project', extensions: ['ci2e'] }] });
     if (result.canceled || !result.filePaths[0]) return { canceled: true };
     const filename = result.filePaths[0];
@@ -105,7 +106,7 @@ function bindProjects(getWindow, trusted) {
   ipcMain.handle('project:save', async (event, name, bytes) => {
     guard(event);
     const data = bytesOf(bytes);
-    const result = await dialog.showSaveDialog(getWindow(), { title: 'Save Citadela project',
+    const result = await fileManager.showSaveDialog(getWindow(), { title: 'Save Citadela project',
       defaultPath: path.join(app.getPath('documents'), typeof name === 'string' && /^[^\\/:*?"<>|]+\.ci2e$/i.test(name)
         ? name.slice(0, 100) : 'Citadela Project.CI2E'), filters: [{ name: 'Citadela project', extensions: ['ci2e'] }] });
     if (result.canceled || !result.filePath) return { canceled: true };

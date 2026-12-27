@@ -1,12 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.56.0",
+  "version": "0.57.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Workspace toolbars now follow the active tab and animated walkthroughs cover each workspace.",
-    "3D Modeling adds resize anchors, primitive mesh detail, triangle counts, and eleven import formats.",
-    "Mechanical supports scroll-tooth editing and transfers full-scale gear profiles and shaft bores to CNC Designer.",
-    "Aerodynamics supports up to 2,800 tracers, and Contra includes a standalone remote setup tool."
+    "Workspace transitions, optional circuit panels, and a dedicated Citadela File Manager.",
+    "Independent 3D face resizing, 100 material textures, and per-step animated tutorials.",
+    "Textured 3D gear preview with orbit controls and stress outlines on the contact flanks.",
+    "A Genmitsu 3018-PRO CNC reference model and Compact Automagic PCB layout and routing."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

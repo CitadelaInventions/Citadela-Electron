@@ -1,8 +1,11 @@
 import { autoRoutePcb } from './pcbRouteAll.js';
 
+import { compactPcb } from './pcbCompact.js';
+
 self.addEventListener('message', ({ data }) => {
   try {
-    const result = autoRoutePcb(data, {
+    const route = data.compact ? compactPcb : autoRoutePcb;
+    const result = route(data.document, {
       onProgress: (progress) => self.postMessage({ type: 'progress', ...progress }),
     });
     self.postMessage({ type: 'result', ...result });

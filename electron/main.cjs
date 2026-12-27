@@ -1,3 +1,4 @@
+const fileManager = require('./fileManager.cjs');
 const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -960,6 +961,7 @@ function installMenu() {
 
 function bindMainWindow(editor, reopen) {
   window = editor;
+  fileManager.bind(editor);
   if (!reopenMain) {
     reopenMain = reopen;
     installMenu();
@@ -1059,7 +1061,7 @@ ipcMain.handle('ide:command', (event, action, input) => {
 ipcMain.handle('ide:python-flash', async (event, input) => {
   if (!inWorkspace(event)) throw new Error('Open Citadela IDE in the main window.');
   require('./microPython.cjs').target(input?.fqbn);
-  const image = await dialog.showOpenDialog(window, { title: 'Select the official MicroPython firmware for this exact board',
+  const image = await fileManager.showOpenDialog(window, { title: 'Select the official MicroPython firmware for this exact board',
     properties: ['openFile'], filters: [{ name: 'MicroPython firmware', extensions: ['bin'] }] });
   if (image.canceled || !image.filePaths[0]) return null;
   const answer = await dialog.showMessageBox(window, { type: 'warning', title: 'Flash MicroPython',
@@ -1191,7 +1193,7 @@ ipcMain.handle('circuit:save', async (_event, contents) => {
     throw new Error('Circuit file is invalid or too large.');
   }
   JSON.parse(contents);
-  const result = await dialog.showSaveDialog(window, {
+  const result = await fileManager.showSaveDialog(window, {
     title: 'Save circuit',
     defaultPath: 'citadela-electron-circuit.json',
     filters: [{ name: 'Citadela Electron circuit', extensions: ['json'] }],
@@ -1212,7 +1214,7 @@ ipcMain.handle('cad:save', async (event, filename, bytes) => {
     bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
     throw new Error('CAD project is invalid or too large.');
   }
-  const result = await dialog.showSaveDialog(window, {
+  const result = await fileManager.showSaveDialog(window, {
     title: 'Export CAD project',
     defaultPath: filename,
     filters: [{ name: 'KiCad project ZIP (EasyEDA import)', extensions: ['zip'] }],
@@ -1231,7 +1233,7 @@ ipcMain.handle('pcb:save-svg', async (event, filename, contents) => {
       !contents.startsWith('<?xml') || !contents.endsWith('</svg>')) {
     throw new Error('The SVG is invalid or too large.');
   }
-  const result = await dialog.showSaveDialog(window, {
+  const result = await fileManager.showSaveDialog(window, {
     title: 'Export SVG',
     defaultPath: filename,
     filters: [{ name: 'SVG image', extensions: ['svg'] }],
@@ -1255,7 +1257,7 @@ ipcMain.handle('cnc:command', (event, action, request) => {
     if (typeof text !== 'string' || text.length > 200_000 || !text.startsWith('# Citadela measured surface, G54 millimetres\n')) {
       throw new Error('Scan a surface before exporting it.');
     }
-    return dialog.showSaveDialog(window, { defaultPath: 'Citadela-Surface.obj',
+    return fileManager.showSaveDialog(window, { defaultPath: 'Citadela-Surface.obj',
       filters: [{ name: 'Wavefront 3D surface', extensions: ['obj'] }] }).then(async (result) => {
       if (!result.canceled && result.filePath) await fs.writeFile(result.filePath, text, 'utf8');
     });
@@ -1280,7 +1282,7 @@ ipcMain.handle('pcb:save-gcode', async (event, filename, contents) => {
     if (parsed?.format !== 'citadela-cnc-sequence' || parsed.version !== 1 || !Array.isArray(parsed.stages) ||
         !parsed.stages.length || parsed.stages.length > 100) throw new Error('Invalid Citadela CNC job.');
   }
-  const result = await dialog.showSaveDialog(window, {
+  const result = await fileManager.showSaveDialog(window, {
     title: isSequence ? 'Export multi-operation CNC job' : 'Export CNC G-code', defaultPath: filename,
     filters: [isSequence ? { name: 'Citadela CNC job', extensions: ['citadela-cnc'] } : { name: 'CNC G-code', extensions: ['nc', 'gcode'] }],
   });
@@ -1293,7 +1295,7 @@ ipcMain.handle('library:export', async (event, library) => {
   if (!window || event.sender !== window.webContents) {
     throw new Error('The component library is available in the main window.');
   }
-  const result = await dialog.showSaveDialog(window, {
+  const result = await fileManager.showSaveDialog(window, {
     title: 'Export component library database',
     defaultPath: 'Citadela-Component-Library.accdb',
     filters: [{ name: 'Microsoft Access database', extensions: ['accdb'] }],
@@ -1307,7 +1309,7 @@ ipcMain.handle('library:import', async (event) => {
   if (!window || event.sender !== window.webContents) {
     throw new Error('The component library is available in the main window.');
   }
-  const result = await dialog.showOpenDialog(window, {
+  const result = await fileManager.showOpenDialog(window, {
     title: 'Import component library database',
     properties: ['openFile'],
     filters: [{ name: 'Microsoft Access database', extensions: ['accdb', 'mdb'] }],
@@ -1320,7 +1322,7 @@ ipcMain.handle('library:import', async (event) => {
 });
 
 ipcMain.handle('circuit:open', async () => {
-  const result = await dialog.showOpenDialog(window, {
+  const result = await fileManager.showOpenDialog(window, {
     title: 'Open circuit',
     properties: ['openFile'],
     filters: [{ name: 'Citadela Electron circuit', extensions: ['json'] }],

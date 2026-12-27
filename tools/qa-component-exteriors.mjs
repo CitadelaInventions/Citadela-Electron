@@ -56,8 +56,8 @@ try {
   };
   const galleryPath = path.join(qaDir, 'component-gallery.json');
   await writeFile(galleryPath, JSON.stringify(gallery));
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
   }, galleryPath);
   const fileMenu = await app.evaluate(({ Menu }) =>
     Menu.getApplicationMenu()?.items.find((item) => item.label === 'File')?.label);

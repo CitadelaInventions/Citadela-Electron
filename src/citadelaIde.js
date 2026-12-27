@@ -1,3 +1,4 @@
+import { saveCitadelaBlob } from './fileManager.js';
 import { basicSetup, EditorView } from 'codemirror';
 import { cpp } from '@codemirror/lang-cpp';
 import { python } from '@codemirror/lang-python';
@@ -329,11 +330,11 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
       fileName = file.name; cppText = await file.text(); chooseLanguage('cpp');
     }
   });
-  $('ideSave').addEventListener('click', () => {
-    const url = URL.createObjectURL(new Blob([source()], { type: 'text/plain' }));
-    const link = document.createElement('a'); link.href = url; link.download = currentName(); link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000); report(`Saved ${currentName()}.`);
-  });
+  $('ideSave').addEventListener('click', () => void task('Saving sketch…', async () => {
+    const name = currentName();
+    const result = await saveCitadelaBlob(name, new Blob([source()], { type: 'text/plain' }));
+    report(result.canceled ? 'Save canceled.' : `Saved ${name}.`);
+  }));
   $('ideMonitor').addEventListener('click', () => void task('Updating the serial monitor…', async () => {
     if (monitoring) { await command('monitor-close'); monitoring = false; }
     else { await command('monitor-open', { port: port.value, baud: $('ideBaud').valueAsNumber }); monitoring = true; }

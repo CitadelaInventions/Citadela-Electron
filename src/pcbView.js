@@ -54,6 +54,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     rotate: document.getElementById('pcbRotateFootprint'),
     route: document.getElementById('pcbRouteTrace'),
     routeAll: document.getElementById('pcbAutoRouteAll'),
+    compact: document.getElementById('pcbCompactAutomagic'),
     check: document.getElementById('pcbCheckBoard'),
     drcReport: document.getElementById('pcbDrcReport'),
     fit: document.getElementById('pcbFitView'),
@@ -544,9 +545,10 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     autoRouting?.worker?.terminate();
     autoRouting = null;
     controls.routeAll.textContent = 'Auto Route All';
+    controls.compact.textContent = 'Compact Automagic';
   }
 
-  async function startAutoRoute() {
+  async function startAutoRoute(compact = false) {
     if (autoRouting) {
       endAutoRoute();
       routeHint('Auto routing canceled.', false, true);
@@ -563,8 +565,8 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     const document = circuit();
     const run = { revision: pcbRevision(document), document };
     autoRouting = run;
-    controls.routeAll.textContent = 'Cancel Auto Route';
-    routeHint('Finding clear paths…', false, true);
+    (compact ? controls.compact : controls.routeAll).textContent = compact ? 'Cancel Compact Automagic' : 'Cancel Auto Route';
+    routeHint(compact ? 'Packing footprints and checking routes…' : 'Finding clear paths…', false, true);
     try {
       const { default: RouteWorker } = await import('./pcbRouteWorker.js?worker&inline');
       if (autoRouting !== run) return;
@@ -572,7 +574,8 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       worker.addEventListener('message', ({ data }) => {
         if (autoRouting !== run) return;
         if (data.type === 'progress') {
-          routeHint(`${data.retry ? 'Trying blocked nets first' : 'Auto routing'} · ${data.routed} of ${data.total} connected · ${data.vias} vias`, false, true);
+          const stage = compact ? `Layout ${data.candidate} of ${data.candidates} · ` : '';
+          routeHint(`${stage}${data.retry ? 'Trying blocked nets first' : 'Auto routing'} · ${data.routed} of ${data.total} connected · ${data.vias} vias`, false, true);
           return;
         }
         endAutoRoute();
@@ -581,21 +584,24 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
           routeHint('The board changed during auto routing. Run Auto Route All again.', true, true);
           return;
         }
-        if (data.routed && !propose(data.pcb)) return;
+        if ((data.routed || compact) && !propose(data.pcb)) return;
+        if (compact && data.packed) resetView();
         const remaining = data.remaining.length;
         const message = data.total
           ? `${data.routed} connected · ${data.vias} vias · ${remaining} still unrouted`
           : 'All connections are already routed.';
         const netNames = [...new Set(data.remaining.map((wire) => wire.netName))];
         const blocked = netNames.length ? ` (${netNames.slice(0, 4).join(', ')}${netNames.length > 4 ? ', …' : ''})` : '';
-        routeHint(message + blocked, Boolean(remaining), true);
+        const prefix = !compact ? '' : data.packed ? `Board fitted to ${data.pcb.board.width} × ${data.pcb.board.height} mm · ` :
+          data.locked ? 'Existing board geometry preserved · ' : 'Existing placement kept · ';
+        routeHint(prefix + message + blocked, Boolean(remaining), true);
       });
       worker.addEventListener('error', () => {
         if (autoRouting !== run) return;
         endAutoRoute();
         routeHint('Auto routing could not complete.', true, true);
       });
-      worker.postMessage(document);
+      worker.postMessage({ document, compact });
     } catch (error) {
       if (autoRouting !== run) return;
       endAutoRoute();
@@ -982,7 +988,8 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       svg.focus({ preventScroll: true });
     }
   });
-  listen(controls.routeAll, 'click', startAutoRoute);
+  listen(controls.routeAll, 'click', () => startAutoRoute());
+  listen(controls.compact, 'click', () => startAutoRoute(true));
   listen(controls.check, 'click', () => {
     const report = validatePcbRouting(circuit(), currentPcb || layout());
     drcTraceIds = new Set(report.issues.flatMap((issue) => [issue.traceId, issue.otherTraceId]).filter(Boolean));

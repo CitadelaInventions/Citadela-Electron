@@ -1,3 +1,4 @@
+import { reportFileError, saveCitadelaBlob } from './fileManager.js';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 export const MAX_PROJECT = 64 * 1024 ** 2;
@@ -41,11 +42,7 @@ export function readProject(bytes) {
 }
 
 export function downloadFile(name, bytes) {
-  const link = document.createElement('a');
-  link.download = name;
-  link.href = URL.createObjectURL(new Blob([bytes]));
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+  void saveCitadelaBlob(name, new Blob([bytes])).catch(reportFileError);
 }
 
 export function createProjectStudio(panel, { capture, restore, title, accounts }) {

@@ -116,8 +116,8 @@ try {
   assert.equal(await page.locator('.pcb-svg pattern').first().getAttribute('width'), '1');
 
   const svgPath = path.join(temporary, 'board.svg');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, svgPath);
   await page.getByRole('tab', { name: 'CNC Manufacturing' }).click();
   await cnc.getByRole('button', { name: 'Export SVG' }).click();
@@ -125,8 +125,8 @@ try {
   assert.match(await readFile(svgPath, 'utf8'), /id="isolation"[^>]+><path d="M[^"]+Z"/);
 
   const savedPath = path.join(temporary, 'routed-board.json');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, savedPath);
   await page.locator('#saveCircuit').click();
   await page.waitForFunction(() => document.querySelector('#statusText')?.textContent?.startsWith('Saved '));

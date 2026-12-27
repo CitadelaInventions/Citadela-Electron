@@ -439,8 +439,8 @@ try {
   await page.locator('#toggleSimulation').click();
   await page.screenshot({ path: path.join(qaDir, 'editor-added.png') });
   const savedPath = path.join(qaDir, 'smoke-circuit.json');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, savedPath);
   if (process.platform === 'darwin') {
     await app.evaluate(({ Menu }) => {
@@ -464,8 +464,8 @@ try {
     await page.locator('#newCircuit').click();
   }
   if (await page.locator('#componentCount').textContent() !== '0') throw new Error('New circuit failed');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
   }, savedPath);
   if (process.platform === 'darwin') {
     await app.evaluate(({ Menu }) => {
@@ -626,8 +626,8 @@ try {
   await page.locator('#redoButton').click();
   if (await wirePath.getAttribute('d') !== reroutedPath) throw new Error('Wire route redo failed');
   const wireSavedPath = path.join(qaDir, 'smoke-rerouted-wire.json');
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  await app.evaluate(({ app }, filePath) => {
+    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, wireSavedPath);
   await showCircuitTools(page);
   await page.locator('#saveCircuit').click();

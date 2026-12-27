@@ -3,11 +3,21 @@ import { createDefaultCircuit } from '../src/circuitModel.js';
 import { getPcbNets, movePcbComponent } from '../src/pcbLayout.js';
 import { addPcbFeature } from '../src/pcbFeatures.js';
 import { exportPcbSvg, getPcbLayerGeometry } from '../src/pcbIsolation.js';
+import { compactPcb } from '../src/pcbCompact.js';
 import { autoRoutePcb } from '../src/pcbRouteAll.js';
 import { getRemainingPcbAirwires, movePcbTraceVertex, newPcbTraceConflict, normalizePcbRouting, removePcbTrace,
   routePcbPads, updatePcbOptions, updatePcbTrace, validatePcbRouting } from '../src/pcbRouting.js';
 
 const circuit = createDefaultCircuit();
+const compacted = compactPcb(circuit);
+assert.ok(compacted.packed && compacted.pcb.board.width < normalizePcbRouting(circuit).board.width);
+assert.equal(compacted.remaining.length, 0);
+assert.ok(validatePcbRouting(circuit, compacted.pcb).valid);
+const drilling = addPcbFeature(circuit, normalizePcbRouting(circuit), 'hole', 4, 4);
+const originalArtwork = compactPcb({ ...circuit, pcb: drilling });
+assert.ok(originalArtwork.locked);
+assert.deepEqual(originalArtwork.pcb.holes, drilling.holes);
+
 let pcb = normalizePcbRouting(circuit);
 assert.equal(pcb.options.bendAngle, 45);
 assert.equal(pcb.options.traceWidth, 0.5);

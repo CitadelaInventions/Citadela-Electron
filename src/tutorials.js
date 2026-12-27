@@ -150,7 +150,10 @@ export function installTutorials(getSelection, getCustomParts, getWorkspace) {
       controls.append(row);
     }
     pins.replaceChildren(...definition.pins.map(({ id }) => element('li', terminalName(model, id))));
-    fillLibrary();
+    for (const button of library.querySelectorAll('[data-lesson]')) {
+      if (button.dataset.lesson === selected) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
     drawReading();
   }
   library.addEventListener('click', (event) => {
@@ -163,6 +166,7 @@ export function installTutorials(getSelection, getCustomParts, getWorkspace) {
   byId('tutorialReset').addEventListener('click', () => select(selected));
   byId('openTutorials').addEventListener('click', () => {
     search.value = '';
+    fillLibrary();
     dialog.showModal();
     workspaces.open();
   });
