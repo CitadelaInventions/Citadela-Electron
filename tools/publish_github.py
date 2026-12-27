@@ -65,7 +65,8 @@ def windows_assets():
     product = package["build"]["productName"]
     assets = [ROOT / "release" / f"{product} {version}.exe",
               ROOT / "release" / f"{product} Setup {version}.exe",
-              ROOT / "release" / f"Citadela Contra {version}.exe"]
+              ROOT / "release" / f"Citadela Contra {version}.exe",
+              ROOT / "release" / f"Citadela Contra Remote Setup {version}.exe"]
     verify_windows_x64(ROOT / "release" / "win-unpacked" / f"{product}.exe")
     for path in assets:
         if not path.is_file():

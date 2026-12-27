@@ -13,3 +13,7 @@ export async function firstWorkspaceWindow(app) {
   }
   throw new Error('Citadela Electron did not open the main workspace.');
 }
+
+export async function showCircuitTools(page) {
+  if (!await page.locator('#circuitToolbar').isVisible()) await page.locator('#schematicTab').click();
+}

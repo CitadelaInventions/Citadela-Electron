@@ -20,9 +20,9 @@ function radial(count, profile) {
   });
 }
 
-function washer(depth) {
-  const shape = outline(radial(48, [.5]));
-  shape.holes.push(outline(radial(40, [.32]).reverse()));
+function washer(depth, segments = 48) {
+  const shape = outline(radial(segments, [.5]));
+  shape.holes.push(outline(radial(segments === 48 ? 40 : segments, [.32]).reverse()));
   return extrude(shape, depth);
 }
 
@@ -90,9 +90,49 @@ const entries = [
 
 export const solidCatalog = new Map(entries.map(([name, family, make, size]) => [name, { name, family, make, size }]));
 const legacyShapes = new Set(['Box', 'Sphere', 'Cylinder', 'Cone', 'Pyramid', 'Wedge', 'Torus', 'Capsule']);
-export const solidGeometry = (name) => {
+const tessellated = {
+  Box: (n) => new THREE.BoxGeometry(1, 1, 1, Math.ceil(n / 8), Math.ceil(n / 8), Math.ceil(n / 8)),
+  'Rounded box': (n) => new RoundedBoxGeometry(1, 1, 1, Math.ceil(n / 13), .14),
+  Sphere: (n) => new THREE.SphereGeometry(.5, n, Math.max(3, Math.round(n * .625))),
+  Hemisphere: (n) => new THREE.LatheGeometry([
+    new THREE.Vector2(0, 0), ...Array.from({ length: Math.ceil(n / 2) + 1 }, (_, i) =>
+      new THREE.Vector2(.5 * Math.cos(i * Math.PI / (2 * Math.ceil(n / 2))),
+        .5 * Math.sin(i * Math.PI / (2 * Math.ceil(n / 2))))),
+  ], n),
+  Cylinder: (n) => new THREE.CylinderGeometry(.5, .5, 1, n),
+  Cone: (n) => new THREE.ConeGeometry(.5, 1, n),
+  Torus: (n) => new THREE.TorusGeometry(.35, .15, Math.max(3, Math.round(n / 2)), n),
+  Capsule: (n) => new THREE.CapsuleGeometry(.25, .5, Math.max(3, Math.round(n / 4)), n),
+  Tube: (n) => washer(1, n),
+  Washer: (n) => washer(.16, n),
+};
+function refine(geometry, detail) {
+  const passes = Math.min(2, Math.floor(detail / 28));
+  if (!passes) return geometry;
+  const original = geometry.index ? geometry.toNonIndexed() : geometry;
+  let positions = original.getAttribute('position').array;
+  for (let pass = 0; pass < passes; pass += 1) {
+    const output = new Float32Array(positions.length * 4);
+    for (let i = 0; i < positions.length; i += 9) {
+      const a = positions.subarray(i, i + 3), b = positions.subarray(i + 3, i + 6), c = positions.subarray(i + 6, i + 9);
+      const midpoint = (u, v) => [0, 1, 2].map((k) => (u[k] + v[k]) / 2);
+      const ab = midpoint(a, b), bc = midpoint(b, c), ca = midpoint(c, a);
+      output.set([...a, ...ab, ...ca, ...ab, ...b, ...bc, ...ca, ...bc, ...c, ...ab, ...bc, ...ca], i * 4);
+    }
+    positions = output;
+  }
+  if (original !== geometry) original.dispose();
+  geometry.dispose();
+  const result = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  result.computeVertexNormals();
+  return result;
+}
+
+export const supportsSolidDetail = (name) => solidCatalog.has(name);
+export const solidGeometry = (name, detail) => {
   const shape = solidCatalog.get(name);
-  const geometry = shape.make();
+  const geometry = Number.isInteger(detail) && tessellated[name] ? tessellated[name](Math.min(96, Math.max(4, detail))) :
+    Number.isInteger(detail) ? refine(shape.make(), detail) : shape.make();
   return legacyShapes.has(name) ? geometry : normalize(geometry);
 };
 

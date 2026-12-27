@@ -1530,16 +1530,11 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 .view-inspect, .view-popout { flex-shrink: 0; }
 .view-tabs { container-type: inline-size; flex-wrap: nowrap; overflow: hidden; }
 .workspace-icon { width: 18px; height: 18px; flex: 0 0 18px; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
-.view-tabs-group .view-tab { display: flex; padding-inline: 8px; align-items: center; gap: 5px; flex-shrink: 0; }
-.view-tab-label { max-inline-size: 136px; overflow: hidden; white-space: nowrap; transition: max-inline-size 180ms ease, opacity 140ms ease; }
-@container (max-width: 1120px) {
-  .view-tabs-group .view-tab { padding-inline: 7px; gap: 0; }
-  .view-tabs-group .view-tab-label { max-inline-size: 0; opacity: 0; }
-  .view-tabs-group .view-tab:is(.is-active, :hover, :focus-visible) .view-tab-label { max-inline-size: 118px; opacity: 1; margin-inline-start: 5px; }
-}
+.view-tabs-group .view-tab { display: flex; padding-inline: 8px; align-items: center; gap: 0; flex-shrink: 0; }
+.view-tab-label { max-inline-size: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-inline-size 180ms ease, opacity 140ms ease; }
+.view-tabs-group .view-tab:is(.is-active, :hover, :focus-visible) .view-tab-label { max-inline-size: 140px; opacity: 1; margin-inline-start: 5px; }
 @container (max-width: 665px) {
   .view-tabs-group .view-tab { padding-inline: 5px; }
-  .view-tabs-group .view-tab.is-active:not(:hover, :focus-visible) .view-tab-label { max-inline-size: 0; opacity: 0; margin-inline-start: 0; }
   .view-tabs .view-inspect { font-size: 0; padding-inline: 7px; }
   .view-tabs .view-popout { font-size: 0; padding-inline: 7px; }
   .view-tabs .view-popout span { font-size: 13px; }
@@ -1588,4 +1583,43 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 .account-auth-form { border-top: 1px solid var(--line); padding-top: 12px; }
 .accounts-dialog :is(.account-signed, output)[hidden], .model-tools output[hidden] { display: none; }
 .top-account.is-signed-in { border-color: #9ac9bc; background: #ecf8f3; color: #196c62; }
+.context-actions, .circuit-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; min-width: 0; }
+.context-actions[hidden], .circuit-actions[hidden], .context-actions [hidden] { display: none; }
+.context-command { padding-inline: 9px; }
+.context-primary { background: #e0f3ee; border-color: #afdad0; color: #135c55; }
+.context-stop:not(:disabled) { color: #983b31; border-color: #e0b7ad; background: #fdf2ef; }
+.context-field-label { display: grid; grid-template-columns: auto minmax(50px, 1fr); align-items: center; gap: 5px; min-width: 0; font-size: 11px; color: var(--muted); }
+.context-field { width: auto; max-width: 155px; min-width: 66px; padding: 5px; font-size: 11px; border-radius: 6px; }
+.context-field[type="range"] { width: 82px; padding-inline: 0; }
+.studio-fields label:has([data-particle-count]) input { grid-column: 1 / -1; }
+.tutorial-layout[hidden], .workspace-lesson[hidden] { display: none; }
+.lesson-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 14px; }
+.lesson-tabs button { border: 1px solid #d5e6e2; color: #235953; background: #edf5f2; border-radius: 7px; padding: 6px 8px; font-size: 11px; }
+.lesson-tabs button[aria-selected="true"] { background: #1d766c; border-color: #1d766c; color: white; }
+.workspace-lesson { display: grid; grid-template-columns: minmax(0, 3fr) minmax(150px, 1fr); gap: 15px; }
+.lesson-demo { position: relative; overflow: hidden; border-radius: 11px; border: 1px solid #ccded9; background: #e7f2ef; }
+.lesson-demo-toolbar { padding: 7px; min-height: 34px; display: flex; align-items: center; gap: 7px; border-bottom: 1px solid #cfe0dc; background: #fcfffe; font-size: 11px; }
+.lesson-demo-brand { color: #125d57; font-weight: 720; }
+.lesson-demo-view { color: #285d56; border-radius: 6px; background: #e4f2ee; padding: 4px; }
+.lesson-demo-target { margin-inline-start: auto; color: #07544a; background: #b6e4d8; padding: 4px 8px; border-radius: 5px; font-weight: 650; }
+.lesson-picture { display: block; width: 100%; aspect-ratio: 530 / 180; fill: #b6d4cb; stroke: #2b766e; stroke-width: 2; background-image: linear-gradient(#c3dad42e 1px, transparent 1px), linear-gradient(90deg, #c3dad42e 1px, transparent 1px); background-size: 16px 16px; }
+.lesson-flow { stroke: #158f86; stroke-dasharray: 9 8; stroke-width: 3; fill: none; animation: lesson-flow 2.8s linear infinite; }
+.lesson-flow.copper { stroke: #9a5c35; }
+.lesson-code { fill: none; stroke-width: 4; stroke: #385e73; }
+.lesson-solid { fill: #9fc2cc; stroke: #245c73; }
+.lesson-tool { fill: #ef9b4a; stroke: #a45b28; animation: lesson-pulse 1.8s ease-in-out infinite alternate; }
+.lesson-gear-left, .lesson-gear-right { fill: #a1cfc2; transform-box: fill-box; transform-origin: center; animation: lesson-spin 11s linear infinite; }
+.lesson-gear-right { animation-direction: reverse; animation-duration: 8s; }
+.lesson-cursor { position: absolute; width: 19px; height: 24px; stroke: white; stroke-width: 1.5; fill: #143f44; pointer-events: none; }
+.lesson-caption h3 { margin: 12px 0 5px; color: var(--brand-dark); font-size: 17px; }
+.lesson-caption p { margin: 0; line-height: 1.5; font-size: 13px; color: var(--text); }
+.lesson-steps { margin: 0; display: grid; padding: 0 0 0 19px; gap: 6px; align-content: start; color: var(--muted); }
+.lesson-steps button { width: 100%; text-align: start; }
+.lesson-steps [aria-current] { border-color: #7cb4a7; background: #e0f1ec; color: #15574b; }
+.lesson-transport { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+@keyframes lesson-flow { to { stroke-dashoffset: -85; } }
+@keyframes lesson-pulse { to { opacity: .48; } }
+@keyframes lesson-spin { to { transform: rotate(360deg); } }
+@media (max-width: 650px) { .workspace-lesson { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .lesson-picture * { animation: none !important; } }
 @media (max-width: 800px) { .studio-panel { grid-template-columns: minmax(0, 1fr) 230px; } .view-inspect, .view-popout { max-width: 112px; } }

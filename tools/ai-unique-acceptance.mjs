@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
-import { firstWorkspaceWindow } from './workspace-window.mjs';
+import { firstWorkspaceWindow, showCircuitTools } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { analyzeCircuit } from '../src/circuitModel.js';
 
@@ -294,12 +294,14 @@ try {
   page.on('close', () => console.error(JSON.stringify({ event: 'renderer-close' })));
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  await showCircuitTools(page);
   await page.locator('#openSchemeAssistant').waitFor();
   const results = [];
   for (const test of requests) {
     const started = Date.now();
     const debugTimingStart = modelTrace?.timings.length || 0;
     const answer = throughUi ? await (async () => {
+      await showCircuitTools(page);
       await page.locator('#openSchemeAssistant').click();
       await page.locator('#schemePrompt').fill(test.prompt);
       await page.locator('#generateScheme').click();

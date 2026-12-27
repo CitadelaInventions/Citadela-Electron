@@ -24,6 +24,7 @@ import { createMechanicalStudio } from './mechanicalStudio.js';
 import { createProjectStudio, downloadFile } from './projectStudio.js';
 import { createAccountsStudio } from './accountsStudio.js';
 import { installViewNavigation } from './viewNavigation.js';
+import { createContextToolbar } from './contextToolbar.js';
 import { strFromU8 } from 'fflate';
 import { installUpdatePanel } from './updatePanel.js';
 import { analyzeCircuit, createDefaultCircuit } from './circuitModel.js';
@@ -264,6 +265,7 @@ let visualSettings = readVisualSettings();
 let thermalState = createThermalState(visualSettings.ambientC);
 let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, engineState = null;
 let activeTab = 'preview';
+const contextToolbar = createContextToolbar($('contextToolbar'), $('circuitToolbar'));
 const additionalViews = { mechanical: 'Mechanical simulation', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files' };
 let mechanicalStudio, modelStudio, loadingModel, projectStudio, accountStudio;
 let pcbSelectedId = null;
@@ -540,8 +542,10 @@ function switchView(next) {
   optical?.setVisible(next === 'optical');
   ide?.setVisible(next === 'ide');
   for (const name of Object.keys(additionalViews)) $(`${name}Viewport`).hidden = next !== name;
+  document.querySelector('.topbar').dataset.workspace = next;
   if (next !== 'model' && next !== 'aero') modelStudio?.hide();
   if (Object.hasOwn(additionalViews, next)) showStudio(next);
+  contextToolbar.show(next);
   document.querySelector('.toolbar-hint').textContent = next === 'pcb'
     ? 'Drag footprints · draw or resize the board' : next === 'optical' ? 'Camera and aligned G54 workspace' : next === 'cnc'
       ? 'Drag to orbit · scroll to zoom' : next === 'designer' ? 'Stock origin at lower left' : 'Drag to move · click pins to wire';
@@ -604,8 +608,7 @@ function getProjectStudio() {
       unoFleet.clear(); undoStack.length = 0; redoStack.length = 0;
       cancelPendingAction(); restore(circuit); applyVisualSettings(visuals);
       cncDesigner?.loadProject(cncDesign); cnc?.loadProject(job); ide?.loadSketches(sketch);
-      mechanicalStudio ??= createMechanicalStudio($('mechanicalViewport'));
-      mechanicalStudio.load(gears);
+      getMechanicalStudio().load(gears);
       if (modelStudio) modelStudio.load(solids);
       else try { localStorage.setItem(modelStorageKey, json(solids)); } catch { /* use the open workspace */ }
       return Object.values(keys);
@@ -617,16 +620,24 @@ function getProjectStudio() {
 function getAccounts() {
   return accountStudio ??= createAccountsStudio($('accountsDialog'), $('accountsButton'));
 }
+function getMechanicalStudio() {
+  return mechanicalStudio ??= createMechanicalStudio($('mechanicalViewport'), (gears) => {
+    if (!cncDesigner) throw new Error('Open the desktop CNC Designer before transferring gears.');
+    cncDesigner.importGears(gears);
+    switchView('designer');
+  });
+}
 
 function showStudio(view) {
   if (view === 'project') getProjectStudio().show();
-  if (view === 'mechanical') mechanicalStudio ??= createMechanicalStudio($('mechanicalViewport'));
+  if (view === 'mechanical') getMechanicalStudio();
   if (view === 'model' || view === 'aero') {
     if (modelStudio) modelStudio.show();
     else {
       loadingModel ??= import('./modelStudio.js').then(({ createModelStudio }) => {
         modelStudio = createModelStudio($('modelViewport'), $('aeroViewport'), downloadFile);
         modelStudio.show();
+        if (activeTab === 'model' || activeTab === 'aero') contextToolbar.show(activeTab);
       }).catch((error) => { loadingModel = null; status(error.message, true); });
     }
   }
@@ -2555,7 +2566,7 @@ function start() {
     if (previewOnly) document.body.classList.add('popout-preview');
     else {
       palette();
-      installTutorials(selectedPart, () => customPartTemplates);
+      installTutorials(selectedPart, () => customPartTemplates, () => activeTab);
       updateButtons();
     }
     startup?.report?.('graphics');
@@ -2979,6 +2990,7 @@ $('pcbTab').addEventListener('click', () => switchView('pcb'));
 $('ideTab').addEventListener('click', () => switchView('ide'));
 installViewNavigation(document.querySelector('.view-tabs-group'), $('accountsButton'));
 getAccounts();
+contextToolbar.show(activeTab);
 for (const name of Object.keys(additionalViews)) $(`${name}Tab`).addEventListener('click', () => switchView(name));
 $('cncBoardImportFiles').addEventListener('change', (event) => {
   const files = [...event.target.files];

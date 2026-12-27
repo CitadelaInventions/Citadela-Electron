@@ -159,6 +159,7 @@ export async function checkEditablePcbAndTutorials(app, page, profile) {
   }
   await page.getByRole('button', { name: 'Tutorials', exact: true }).click();
   const tutorials = page.getByRole('dialog', { name: 'Tutorials' });
+  await tutorials.getByRole('tab', { name: 'Circuit parts', exact: true }).click();
   await tutorials.getByLabel('Find a component').fill('N-channel');
   await tutorials.getByRole('button', { name: 'N-channel MOSFET' }).click();
   const graph = tutorials.locator('#tutorialGraphPath');

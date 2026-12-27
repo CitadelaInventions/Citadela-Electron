@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 
-const capacity = 520;
+export const MAX_WIND_PARTICLES = 2800;
+const capacity = MAX_WIND_PARTICLES;
 const history = 6;
 
 export function turnAlongSurface(direction, normal, outward, result) {
@@ -32,7 +33,7 @@ export function createWindTracers(scene, render) {
   const axis = new THREE.Vector3(), normal = new THREE.Vector3(), turn = new THREE.Vector3(), sample = new THREE.Vector3();
   const ray = new THREE.Raycaster();
   ray.firstHitOnly = true;
-  let solids = [], bounds = new THREE.Box3(), width = 45, run = 75, stretch = 1, speed = 0, count = 280, playing = true;
+  let solids = [], bounds = new THREE.Box3(), width = 45, run = 75, stretch = 1, speed = 0, count = 900, playing = true;
   let frame = 0, previous = 0;
   const inlet = new THREE.Vector3();
 

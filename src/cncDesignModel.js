@@ -10,6 +10,10 @@ const fmt = (value) => Number(value.toFixed(4));
 const xy = ({ x, y }) => `X${fmt(x)} Y${fmt(y)}`;
 const lengths = (path) => path.slice(1).map((point, index) =>
   Math.hypot(point.x - path[index].x, point.y - path[index].y));
+const loopArea = (path) => Math.abs(path.reduce((sum, point, index) => {
+  const next = path[(index + 1) % path.length];
+  return sum + point.x * next.y - next.x * point.y;
+}, 0));
 
 export function designGeometry(item, art = item.art) {
   const { type, x, y, rotation } = item;
@@ -156,6 +160,17 @@ export function planCncDesign(settings, items) {
         compensated(layer, item.operation, settings.diameter, MAX_LINES - output.length);
       narrow ||= Boolean(tooNarrow);
       maxWidth = Math.max(maxWidth, layerWidth ?? 0);
+      if (item.type === 'gear' && item.operation === 'outside') {
+        if (item.gearBore > 0 && paths.length < 2) throw new Error(`${item.name}: the selected bit does not fit the shaft bore.`);
+        const ordered = paths.toSorted((a, b) => loopArea(a) - loopArea(b));
+        for (const [index, path] of ordered.entries()) for (let pass = 1; pass <= passes; pass += 1) {
+          tracePath(output, path, layer, -Math.min(depth, pass * settings.stepDown),
+            index === ordered.length - 1 ? item : { ...item, tabs: false }, settings);
+          if (output.length > MAX_LINES) throw new Error('The toolpath has too many moves. Increase the step-down or simplify the artwork.');
+          hasCut = true;
+        }
+        continue;
+      }
       for (let pass = 1; pass <= passes; pass += 1) {
         const cut = -Math.min(depth, pass * settings.stepDown);
         for (const path of paths) {

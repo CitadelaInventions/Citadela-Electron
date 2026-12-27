@@ -6,6 +6,7 @@ import { terminalName } from './terminalNames.js';
 import { tutorialCircuit } from './tutorialCircuit.js';
 import { getWireWorldPolyline } from './editorScene.js';
 import { advancePulseOffset, pulsePitch, SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
+import { installWorkspaceLessons } from './workspaceLessons.js';
 
 const byId = (id) => document.getElementById(id);
 function element(tag, text, className) {
@@ -15,7 +16,7 @@ function element(tag, text, className) {
   return item;
 }
 
-export function installTutorials(getSelection, getCustomParts) {
+export function installTutorials(getSelection, getCustomParts, getWorkspace) {
   const dialog = byId('tutorialDialog');
   const library = byId('tutorialLibrary'), search = byId('tutorialSearch'), panel = byId('tutorialCircuit');
   const controls = byId('tutorialControls'), readings = byId('tutorialReadings'), pins = byId('tutorialPins');
@@ -24,6 +25,11 @@ export function installTutorials(getSelection, getCustomParts) {
   const pulseMode = byId('tutorialPulseMode');
   let view, lesson, selected = 'resistor', state, running = false, timer, history = [], traces;
   const limit = 100;
+  const workspaces = installWorkspaceLessons({ dialog, circuit: dialog.querySelector('.tutorial-layout'), getWorkspace,
+    onCircuit(visible) {
+      if (visible) { select(getSelection()?.type || selected); setRunning(!reduced.matches); }
+      else setRunning(false);
+    } });
 
   function drawReading() {
     if (!lesson || !view || !dialog.open) return;
@@ -158,8 +164,7 @@ export function installTutorials(getSelection, getCustomParts) {
   byId('openTutorials').addEventListener('click', () => {
     search.value = '';
     dialog.showModal();
-    select(getSelection()?.type || selected);
-    setRunning(!reduced.matches);
+    workspaces.open();
   });
   dialog.addEventListener('close', () => { clearInterval(timer); running = false; });
 }

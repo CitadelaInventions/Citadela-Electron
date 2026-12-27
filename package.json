@@ -1,12 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Wind tunnel streamlines now move and deflect along the surfaces of the model.",
-    "3D Modeling adds an illustrated shape catalog, workplane previews, direct transforms and a Vertices editor.",
-    "Accounts is separate from Project and pairs Contra clients through a private Tailscale connection code.",
-    "Compact icon tabs replace More, gears use separate mouse buttons, and the splash opens centered before expanding."
+    "Workspace toolbars now follow the active tab and animated walkthroughs cover each workspace.",
+    "3D Modeling adds resize anchors, primitive mesh detail, triangle counts, and eleven import formats.",
+    "Mechanical supports scroll-tooth editing and transfers full-scale gear profiles and shaft bores to CNC Designer.",
+    "Aerodynamics supports up to 2,800 tracers, and Contra includes a standalone remote setup tool."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
-import { firstWorkspaceWindow } from './workspace-window.mjs';
+import { firstWorkspaceWindow, showCircuitTools } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { analyzeCircuit } from '../src/circuitModel.js';
 import { missingRequestedComponents } from '../src/aiPromptCoverage.js';
@@ -616,10 +616,12 @@ async function launch() {
     app.process()?.stderr?.on('data', (chunk) => process.stderr.write(chunk));
   }
   page = await firstWorkspaceWindow(app);
+  await showCircuitTools(page);
   await page.locator('#openSchemeAssistant').waitFor({ timeout: 30000 });
 }
 
 async function insertBasePrompt(prompt) {
+  await showCircuitTools(page);
   await page.locator('#openSchemeAssistant').click();
   await page.locator('#schemePrompt').fill(prompt);
   await page.locator('#generateScheme').click();
@@ -638,7 +640,10 @@ async function insertBasePrompt(prompt) {
 async function runCase(item) {
   const started = Date.now();
   try {
-    if (item.example) await page.locator('#exampleCircuit').selectOption(item.example);
+    if (item.example) {
+      await showCircuitTools(page);
+      await page.locator('#exampleCircuit').selectOption(item.example);
+    }
     if (item.basePrompt) await insertBasePrompt(item.basePrompt);
   } catch (error) {
     try {
@@ -658,6 +663,7 @@ async function runCase(item) {
   let document = null;
   let issue = null;
   try {
+    await showCircuitTools(page);
     await page.locator('#openSchemeAssistant').click();
     await page.locator('#schemePrompt').fill(item.prompt);
     await page.locator('#generateScheme').click();

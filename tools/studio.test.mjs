@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { strFromU8, zipSync, strToU8 } from 'fflate';
 import { readProject, writeProject } from '../src/projectStudio.js';
-import { gearContacts } from '../src/mechanicalStudio.js';
-import { moistAir } from '../src/modelStudio.js';
+import { gearContacts, gearManufacturingProfiles } from '../src/mechanicalStudio.js';
+import { DEFAULT_STOCK, planCncDesign } from '../src/cncDesignModel.js';
+import { moistAir, resizePosition } from '../src/modelStudio.js';
 import { solidCatalog, solidGeometry } from '../src/solidCatalog.js';
 import { applyVertexEdits } from '../src/solidVertices.js';
-import { readSolidMesh } from '../src/solidImport.js';
+import { readSolidFiles, readSolidMesh } from '../src/solidImport.js';
 import { turnAlongSurface } from '../src/windTracers.js';
 import { readContraInvite } from '../src/accountsStudio.js';
-import { Vector3 } from 'three';
+import { Box3, Quaternion, Vector3 } from 'three';
 import python from '../electron/microPython.cjs';
 
 const source = { 'circuits/schematic.json': '{"components":[]}', 'ide/main.py': 'print("hello")',
@@ -24,6 +25,11 @@ const b = { ...a, teeth: 16, x: 40 };
 const [mesh] = gearContacts([a, b], 2, 300, .08);
 assert.ok(mesh.contact > mesh.bending && mesh.heat > 0);
 assert.equal(gearContacts([a, { ...b, x: 45 }], 2, 300, .08).length, 0);
+const gears = gearManufacturingProfiles([{ ...a, bore: 6, angle: 0 }, { ...b, bore: 4, angle: .5 }], DEFAULT_STOCK);
+assert.equal(gears.items[0].width, 52);
+assert.equal(gears.items[0].art.layers[0].paths.length, 2);
+assert.match(planCncDesign({ ...DEFAULT_STOCK, width: gears.width, height: gears.height }, gears.items).text, /Gear 1 - 24 teeth/);
+assert.throws(() => planCncDesign({ ...DEFAULT_STOCK, width: gears.width, height: gears.height, diameter: 7 }, gears.items), /bore/);
 assert.ok(moistAir({ temperature: 20, humidity: 50, pressure: 101325 }) < moistAir({ temperature: 20, humidity: 0, pressure: 101325 }));
 assert.ok(solidCatalog.size >= 24);
 for (const name of solidCatalog.keys()) {
@@ -33,6 +39,12 @@ for (const name of solidCatalog.keys()) {
   geometry.dispose();
 }
 const box = solidGeometry('Box');
+const dense = solidGeometry('Box', 64);
+assert.ok(dense.index.count > box.index.count);
+dense.dispose();
+const limits = new Box3(new Vector3(-.5, -.5, -.5), new Vector3(.5, .5, .5));
+assert.deepEqual(resizePosition([0, 0, 0], [20, 20, 20], [30, 20, 20], limits, new Quaternion(), 'negative'), [5, 0, 0]);
+assert.deepEqual(resizePosition([0, 0, 0], [20, 20, 20], [30, 20, 20], limits, new Quaternion(), 'center'), [0, 0, 0]);
 applyVertexEdits(box, [[0, .8, .7, .6]], true);
 assert.equal(box.userData.vertexGroups.length, 8);
 assert.ok(box.userData.vertexGroups[0].length > 1);
@@ -41,6 +53,9 @@ box.dispose();
 const sampleMesh = readSolidMesh('face.obj', 'v 0 0 0\nv 4 0 2\nv 0 5 0\nf 1 2 3\n');
 assert.deepEqual(sampleMesh.size, [4, 5, 2]);
 assert.equal(sampleMesh.mesh.length, 9);
+const plyText = 'ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n4 0 2\n0 5 0\n3 0 1 2\n';
+const scanned = await readSolidFiles([new File([plyText], 'sample.ply')]);
+assert.deepEqual(scanned.size, [4, 5, 2]);
 const wall = new Vector3(-1, 0, 0);
 const turned = turnAlongSurface(new Vector3(1, 0, 0), wall, new Vector3(0, 0, 1), new Vector3());
 assert.ok(turned.dot(wall) > 0 && turned.z > .95);

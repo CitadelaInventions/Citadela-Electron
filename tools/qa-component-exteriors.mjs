@@ -1,5 +1,5 @@
 import { _electron as electron } from 'playwright-core';
-import { firstWorkspaceWindow } from './workspace-window.mjs';
+import { firstWorkspaceWindow, showCircuitTools } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -67,6 +67,7 @@ try {
         .submenu.items.find((item) => item.label.startsWith('Open Circuit')).click();
     });
   } else {
+    await showCircuitTools(page);
     await page.locator('#loadCircuit').click();
   }
   await page.waitForFunction((count) => document.querySelector('#componentCount')?.textContent === String(count),

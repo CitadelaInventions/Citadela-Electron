@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
-import { firstWorkspaceWindow } from './workspace-window.mjs';
+import { firstWorkspaceWindow, showCircuitTools } from './workspace-window.mjs';
 import { analyzeCircuit } from '../src/circuitModel.js';
 import { runCircuitChecks } from '../src/aiCircuitChecks.js';
 
@@ -42,6 +42,7 @@ try {
   const dialog = page.locator('#schemeAssistantDialog');
   const picker = page.locator('#schemeModel');
   const openAssistant = async () => {
+    await showCircuitTools(page);
     await page.locator('#openSchemeAssistant').click();
     await page.waitForFunction(() => !document.querySelector('#schemeModel')?.disabled ||
       document.querySelector('#schemeAssistantStatus')?.classList.contains('is-error'),

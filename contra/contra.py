@@ -20,7 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from urllib.parse import unquote
-from remote import private_route
+from urllib.request import urlopen
+from remote import private_route, setup_remote
 
 ARCHIVE_LIMIT = 64 * 1024**2
 ACCOUNT_QUOTA = 5_000_000_000
@@ -282,9 +283,9 @@ def make_server(host, port, db, cert="", key=""):
     return server
 
 
-def desktop():
+def desktop(auto_setup=False):
     root = tk.Tk()
-    root.title("Citadela Contra")
+    root.title("Citadela Contra Remote Setup" if auto_setup else "Citadela Contra")
     root.geometry("525x405")
     root.configure(padx=22, pady=16, background="#e8f4f1")
     root.withdraw()
@@ -302,7 +303,8 @@ def desktop():
         except ValueError as error:
             messagebox.showerror("Citadela Contra", str(error), parent=root)
     root.deiconify()
-    ttk.Label(root, text="Citadela Contra", font=("Segoe UI", 20, "bold")).pack(anchor="w", pady=(0, 10))
+    ttk.Label(root, text="Contra Remote Setup" if auto_setup else "Citadela Contra",
+              font=("Segoe UI", 20, "bold")).pack(anchor="w", pady=(0, 10))
     form = ttk.Frame(root)
     form.pack(fill="x")
     form.columnconfigure(1, weight=1)
@@ -320,18 +322,20 @@ def desktop():
     status = tk.StringVar(value="Server stopped · 5 GB per account")
     invite = tk.StringVar()
     server = None
+    existing_port = None
 
     def stop():
-        nonlocal server
+        nonlocal server, existing_port
         if server:
             server.shutdown()
             server.server_close()
             server = None
+        existing_port = None
         status.set("Server stopped · 5 GB per account")
         invite.set("")
 
     def start():
-        nonlocal server
+        nonlocal server, existing_port
         if server:
             return
         try:
@@ -346,9 +350,18 @@ def desktop():
                 temporary.replace(LOCAL_CONNECTION)
         except (ValueError, OSError) as error:
             status.set(str(error))
+            if auto_setup and fields["Listen address"].get().strip() == "127.0.0.1":
+                try:
+                    port = int(fields["Port"].get())
+                    with urlopen(f"http://127.0.0.1:{port}/v1/health", timeout=2) as reply:
+                        if json.loads(reply.read(2048)).get("service") == "Citadela Contra":
+                            existing_port = port
+                except (ValueError, OSError):
+                    pass
 
     def share():
-        if not server or server.server_address[0] != "127.0.0.1" or fields["TLS certificate"].get():
+        port = server.server_port if server and server.server_address[0] == "127.0.0.1" else existing_port
+        if not port or fields["TLS certificate"].get():
             status.set("Start Contra on 127.0.0.1 without a custom certificate before pairing Tailscale.")
             return
         current = server
@@ -357,14 +370,15 @@ def desktop():
 
         def completed(code, message):
             remote_button.state(["!disabled"])
-            if server is not current:
+            if server is not current or (not server and existing_port != port):
                 return
             invite.set(code)
             status.set(message)
 
         def configure():
             try:
-                code = private_route(current.server_port)
+                code = (setup_remote(port, lambda message: root.after(0, status.set, message))
+                        if auto_setup else private_route(port))
             except (ValueError, OSError, subprocess.SubprocessError) as error:
                 root.after(0, completed, "", str(error))
                 return
@@ -382,22 +396,32 @@ def desktop():
     actions.pack(anchor="w", pady=12)
     ttk.Button(actions, text="Start server", command=start).pack(side="left", padx=(0, 8))
     ttk.Button(actions, text="Stop", command=stop).pack(side="left")
-    remote_button = ttk.Button(actions, text="Enable private remote access", command=share)
+    remote_button = ttk.Button(actions, text="Retry remote setup" if auto_setup else "Enable private remote access", command=share)
     remote_button.pack(side="left", padx=8)
     pairing = ttk.Frame(root)
     pairing.pack(fill="x", pady=(0, 10))
     ttk.Entry(pairing, textvariable=invite, state="readonly").pack(side="left", expand=True, fill="x", padx=(0, 8))
     ttk.Button(pairing, text="Copy code", command=copy_invite).pack(side="right")
     ttk.Label(root, textvariable=status, wraplength=420).pack(anchor="w")
+    if auto_setup:
+        def begin():
+            start()
+            if server or existing_port:
+                share()
+        root.after(200, begin)
     root.protocol("WM_DELETE_WINDOW", lambda: (stop(), root.destroy()))
     root.mainloop()
 
 
-if __name__ == "__main__":
+def run_app(auto_setup=False):
     if "--self-test" in sys.argv:
         with tempfile.TemporaryDirectory() as folder:
             fixture = Storage(Path(folder) / "smoke.sqlite3")
             with make_server("127.0.0.1", 0, fixture) as test_server:
                 assert test_server.server_port
     else:
-        desktop()
+        desktop(auto_setup)
+
+
+if __name__ == "__main__":
+    run_app()

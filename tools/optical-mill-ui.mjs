@@ -194,7 +194,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       cwd: root, args: ['.', `--user-data-dir=${profile}`, '--use-fake-device-for-media-stream'] });
     const page = await firstWorkspaceWindow(app);
     await page.getByRole('tab', { name: 'Optical Mill Inspection' }).click();
-    await page.getByRole('button', { name: 'Start camera' }).click();
+    await page.getByRole('button', { name: 'Start camera', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('opticalVideo')?.videoWidth > 0, null, { timeout: 10000 });
     await page.getByRole('button', { name: 'Stop camera' }).click();
     await checkOpticalMillUi(page);

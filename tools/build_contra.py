@@ -27,18 +27,22 @@ def build():
     if subprocess.run([python, "-c", "import PyInstaller"], capture_output=True).returncode:
         subprocess.run([python, "-m", "pip", "install", "--disable-pip-version-check", "PyInstaller==6.22.3"], check=True)
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
-    name = f"Citadela Contra {version}"
     release = ROOT / "release"
     release.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="citadela-contra-") as work:
-        subprocess.run([python, "-m", "PyInstaller", "--noconfirm", "--windowed", "--onefile", "--noupx",
-                        "--name", name, "--icon", ROOT / "assets" / "icon.ico", "--specpath", work,
-                        "--workpath", Path(work) / "work", "--distpath", release,
-                        ROOT / "contra" / "contra.py"], cwd=ROOT, check=True)
-    executable = release / f"{name}.exe"
-    verify_windows_x64(executable)
-    subprocess.run([executable, "--self-test"], check=True, timeout=60)
-    destination = desktop_directory() / "Citadela Contra.exe"
+    for product, entry in (("Citadela Contra", "contra.py"), ("Citadela Contra Remote Setup", "remote_setup.py")):
+        name = f"{product} {version}"
+        with tempfile.TemporaryDirectory(prefix="citadela-contra-") as work:
+            subprocess.run([python, "-m", "PyInstaller", "--noconfirm", "--windowed", "--onefile", "--noupx",
+                            "--name", name, "--icon", ROOT / "assets" / "icon.ico", "--specpath", work,
+                            "--workpath", Path(work) / "work", "--distpath", release,
+                            ROOT / "contra" / entry], cwd=ROOT, check=True)
+        executable = release / f"{name}.exe"
+        verify_windows_x64(executable)
+        subprocess.run([executable, "--self-test"], check=True, timeout=60)
+        publish_contra(executable, desktop_directory() / f"{product}.exe")
+
+
+def publish_contra(executable, destination):
     with tempfile.NamedTemporaryFile(dir=destination.parent, prefix="citadela-contra-", suffix=".tmp", delete=False) as copy:
         temporary = Path(copy.name)
     try:

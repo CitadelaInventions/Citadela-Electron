@@ -6,10 +6,10 @@ import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { PLYExporter } from 'three/addons/exporters/PLYExporter.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
-import { solidCatalog, solidGeometry, solidThumbnail } from './solidCatalog.js';
+import { solidCatalog, solidGeometry, solidThumbnail, supportsSolidDetail } from './solidCatalog.js';
 import { applyVertexEdits, writeVertex } from './solidVertices.js';
-import { meshGeometry, readSolidMesh, validMeshCoordinates } from './solidImport.js';
-import { createWindTracers } from './windTracers.js';
+import { meshGeometry, modelExtensions, readSolidFiles, validMeshCoordinates } from './solidImport.js';
+import { createWindTracers, MAX_WIND_PARTICLES } from './windTracers.js';
 
 const storage = 'citadela-solid-studio-v1';
 const operations = { Union: ADDITION, Subtract: SUBTRACTION, Intersect: INTERSECTION };
@@ -27,7 +27,8 @@ function normalizeBody(body, depth = 0, budget = { left: 80 }) {
     ...common, shape: body.shape, name: String(body.name || 'Mesh').slice(0, 80), mesh: body.mesh,
     size: triple(body.size, .1, 500, 20),
   };
-  if (solidCatalog.has(body.shape)) return { ...common, shape: body.shape, size: triple(body.size, .1, 500, 20) };
+  if (solidCatalog.has(body.shape)) return { ...common, shape: body.shape, size: triple(body.size, .1, 500, 20),
+    ...(Number.isInteger(body.detail) && supportsSolidDetail(body.shape) && { detail: clamp(body.detail, 4, 96, 32) }) };
   if (!Object.hasOwn(operations, body.shape) || !Array.isArray(body.parts) || body.parts.length !== 2) return null;
   const parts = body.parts.map((part) => normalizeBody(part, depth + 1, budget));
   return parts.every(Boolean) ? { ...common, shape: body.shape, size: triple(body.size, .05, 50, 1), parts } : null;
@@ -40,7 +41,7 @@ function generate(body, evaluator, local = false, capture = false) {
     left.updateMatrixWorld(); right.updateMatrixWorld();
     geometry = evaluator.evaluate(left, right, operations[body.shape]).geometry;
     left.geometry.dispose(); right.geometry.dispose();
-  } else geometry = body.mesh ? meshGeometry(body.mesh) : solidGeometry(body.shape);
+  } else geometry = body.mesh ? meshGeometry(body.mesh) : solidGeometry(body.shape, body.detail);
   geometry.clearGroups();
   applyVertexEdits(geometry, body.vertices, capture);
   if (!local) {
@@ -82,6 +83,13 @@ export function moistAir({ temperature, humidity, pressure }) {
   const saturated = 610.94 * Math.exp(17.625 * temperature / (243.04 + temperature));
   const vapor = Math.min(pressure * .95, saturated * humidity / 100);
   return ((pressure - vapor) / 287.058 + vapor / 461.495) / (temperature + 273.15);
+}
+
+export function resizePosition(position, previous, next, bounds, orientation, anchor) {
+  if (anchor === 'center') return [...position];
+  const point = anchor === 'positive' ? bounds.max : bounds.min;
+  const offset = new THREE.Vector3(...previous.map((size, index) => (size - next[index]) * point.getComponent(index)));
+  return offset.applyQuaternion(orientation).add(new THREE.Vector3(...position)).toArray();
 }
 
 function projectedArea(meshes, flow) {
@@ -133,7 +141,11 @@ export function createModelStudio(model, aero, download) {
       <button class="pcb-tool" data-model="rotate" aria-pressed="false">Rotate</button>
     </div><p>Drag a body to move it. Use the handles for axis transforms and drag open space to orbit.</p>
     <div class="studio-actions"><button class="pcb-tool" data-model="copy">Duplicate</button><button class="pcb-tool" data-model="delete">Delete</button></div>
-    <div class="studio-fields"><label>Second body <select name="operand"></select></label>
+    <div class="studio-fields"><label>Resize anchor <select name="resize-anchor"><option value="negative">Hold opposite face</option>
+    <option value="center">About center</option><option value="positive">Hold positive face</option></select></label>
+    <label>Shape detail <input type="number" name="detail" min="4" max="96" step="1" aria-label="Shape detail"></label>
+    <label>Triangles <output data-mesh-triangles>—</output></label>
+    <label>Second body <select name="operand"></select></label>
     ${['position', 'size', 'angles'].flatMap((key) => ['X', 'Y', 'Z'].map((axis, i) =>
       `<label>${{ position: 'Position', size: 'Size', angles: 'Rotation' }[key]} ${axis} <input data-vector="${key}" data-index="${i}" type="number" step=".1"></label>`)).join('')}</div>
     <div class="studio-actions">${Object.keys(operations).map((name) => `<button class="pcb-tool" data-model="${name}">${name}</button>`).join('')}
@@ -147,8 +159,9 @@ export function createModelStudio(model, aero, download) {
     <div class="studio-fields"><label>File format <select name="format"><option>STL</option><option>OBJ</option><option>PLY</option><option>GLB</option></select></label></div>
     <div class="studio-actions"><button class="pcb-tool" data-model="export">Export mesh</button></div><output class="studio-readout" hidden></output></aside>
     <dialog class="workspace-modal solid-catalog" aria-labelledby="solidCatalogTitle"><header><h2 id="solidCatalogTitle">Shape catalog</h2>
-    <div class="studio-actions"><button class="pcb-tool" data-model="import">Import STL or OBJ</button>
-    <button class="pcb-tool" data-model="close-catalog">Close</button><input type="file" name="mesh-file" accept=".stl,.obj" hidden></div></header>
+    <div class="studio-actions"><button class="pcb-tool" data-model="import">Import 3D model</button>
+    <button class="pcb-tool" data-model="close-catalog">Close</button><input type="file" name="mesh-file" multiple
+      accept="${modelExtensions.map((ext) => `.${ext}`).join(',')},.bin,.png,.jpg,.jpeg,.webp,.tga,.bmp,.mtl" hidden></div></header>
     <label class="catalog-search">Find a shape <input type="search" name="shape-search" placeholder="Box, arch, star…"></label>
     <div class="solid-catalog-results"></div></dialog>`;
   const aeroFields = [['speed', 'Airspeed (m/s)', 0, 100, .1, 20], ['temperature', 'Temperature (°C)', -20, 50, 1, 20],
@@ -156,11 +169,13 @@ export function createModelStudio(model, aero, download) {
     ['yaw', 'Yaw (°)', -180, 180, 1, 0], ['pitch', 'Pitch (°)', -90, 90, 1, 0], ['cd', 'Drag coefficient', .01, 3, .01, 1.05]];
   aero.innerHTML = `<aside class="studio-tools"><h2>Wind tunnel</h2><div class="studio-fields">${aeroFields.map(([key, label, min, max, step, value]) =>
     `<label>${label} <input type="range" name="${key}" min="${min}" max="${max}" step="${step}" value="${value}" aria-label="${label}"></label>`).join('')}</div>
-    <div class="studio-fields"><label>Tracers <input type="range" name="tracers" aria-label="Tracer density" min="80" max="520" step="20" value="280"></label></div>
+    <div class="studio-fields"><label>Particle count <output data-particle-count>900</output>
+    <input type="range" name="tracers" aria-label="Particle count" min="80" max="${MAX_WIND_PARTICLES}" step="20" value="900"></label></div>
     <div class="studio-actions"><button class="pcb-tool" data-wind="pause" aria-pressed="false">Pause particles</button></div>
     <output class="studio-readout" aria-live="polite"></output><p>Moving paths bend along the model’s surface. Warm trails mark particles near a surface. Drag is estimated from projected area and your drag coefficient.</p></aside>`;
   const models = new THREE.Group(), tunnel = new THREE.Group(), evaluator = new Evaluator();
   evaluator.useGroups = false;
+  evaluator.attributes = ['position', 'normal'];
   const view = viewport(model, models, '#dcefeb'), flowView = viewport(aero, tunnel, '#d8e9ee');
   view.orbit.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
   view.renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -178,10 +193,10 @@ export function createModelStudio(model, aero, download) {
   markers.visible = false;
   const field = (name) => model.querySelector(`[name="${name}"]`);
   const slider = (name) => aero.querySelector(`[name="${name}"]`);
-  const error = model.querySelector('output');
+  const error = model.querySelector('output.studio-readout');
   const catalog = model.querySelector('dialog'), thumbnails = new Map();
   const modelStage = view.renderer.domElement;
-  let bodies = [], selected, mode = 'objects', tool = 'translate', vertex = null, ghost, placement, movedGizmo = false;
+  let bodies = [], selected, mode = 'objects', tool = 'translate', vertex = null, ghost, placement, movedGizmo = false, resizeStart;
   let windPaused = false;
   const get = () => bodies.find(({ id }) => id === selected);
   const mesh = () => models.children.find((part) => part.userData.body === selected);
@@ -239,6 +254,13 @@ export function createModelStudio(model, aero, download) {
     for (const input of model.querySelectorAll('[data-vector]')) {
       input.disabled = !get(); input.value = get()?.[input.dataset.vector][Number(input.dataset.index)] ?? '';
     }
+    const body = get(), geometry = mesh()?.geometry;
+    const detail = field('detail');
+    detail.disabled = !body || !supportsSolidDetail(body.shape) || Boolean(body.vertices?.length);
+    detail.value = body && supportsSolidDetail(body.shape) ? body.detail ?? '' : '';
+    detail.placeholder = body?.vertices?.length ? 'Vertex edits' : 'Built-in';
+    model.querySelector('[data-mesh-triangles]').textContent = geometry
+      ? ((geometry.index?.count ?? geometry.attributes.position.count) / 3).toLocaleString() : '—';
   }
   function inspect() {
     const options = bodies.map((body, index) => [`${index + 1} · ${body.name ?? body.shape}`, body.id]);
@@ -258,7 +280,7 @@ export function createModelStudio(model, aero, download) {
     const density = moistAir({ temperature, humidity, pressure: pressure * 1000 });
     models.updateMatrixWorld(true);
     const area = projectedArea(models.children, direction), q = density * speed ** 2 / 2;
-    aero.querySelector('output').textContent = models.children.length
+    aero.querySelector('output.studio-readout').textContent = models.children.length
       ? `${speed.toFixed(1)} m/s · ${temperature} °C · ${humidity}% RH · ${pressure.toFixed(1)} kPa\nYaw ${yaw}° · pitch ${pitch}° · Cd ${cd.toFixed(2)}\nAir density ${density.toFixed(3)} kg/m³\nProjected area ${(area * 1e6).toFixed(1)} mm²\nDynamic pressure ${q.toFixed(1)} Pa\nEstimated drag ${(q * area * cd).toFixed(4)} N`
       : 'Add a solid in 3D Modeling to measure its projected area and estimated drag.';
     clear(tunnel);
@@ -273,7 +295,9 @@ export function createModelStudio(model, aero, download) {
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       tunnel.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, side: THREE.DoubleSide })));
     }
-    tracers.configure(tunnel.children, direction, speed, slider('tracers').valueAsNumber);
+    const amount = slider('tracers').valueAsNumber;
+    aero.querySelector('[data-particle-count]').textContent = amount.toLocaleString();
+    tracers.configure(tunnel.children, direction, speed, amount);
     tracers.play(!windPaused);
     flowView.render();
   }
@@ -297,7 +321,7 @@ export function createModelStudio(model, aero, download) {
     bodies = Array.isArray(data?.bodies) ? data.bodies.slice(0, 32).map((body) => normalizeBody(body, 0, budget)).filter(Boolean) : [];
     selected = bodies[0]?.id;
     for (const [key, , min, max, , value] of aeroFields) slider(key).value = clamp(data?.air?.[key], min, max, value);
-    slider('tracers').value = clamp(data?.air?.tracers, 80, 520, 280);
+    slider('tracers').value = clamp(data?.air?.tracers, 80, MAX_WIND_PARTICLES, 900);
     rebuild(); persist();
   }
   function exportFile() {
@@ -391,14 +415,24 @@ export function createModelStudio(model, aero, download) {
   function currentTransform() {
     const part = mesh(), body = get();
     if (!part || !body) return;
-    body.position = triple(part.position.toArray(), -2000, 2000, 0);
     body.size = triple(part.scale.toArray(), body.parts ? .05 : .1, body.parts ? 50 : 500, 1);
+    const center = resizeStart ? resizePosition(resizeStart.position, resizeStart.size, body.size,
+      resizeStart.bounds, resizeStart.orientation, resizeStart.anchor) : part.position.toArray();
+    body.position = triple(center, -2000, 2000, 0);
     body.angles = part.rotation.toArray().slice(0, 3).map(THREE.MathUtils.radToDeg);
     part.position.fromArray(body.position);
     part.scale.fromArray(body.size);
     objectFields();
   }
   gizmo.addEventListener('change', view.render);
+  gizmo.addEventListener('mouseDown', () => {
+    const part = mesh();
+    resizeStart = undefined;
+    if (!part || mode !== 'objects' || tool !== 'scale' || gizmo.axis === 'XYZ') return;
+    part.geometry.computeBoundingBox();
+    resizeStart = { position: part.position.toArray(), size: part.scale.toArray(), bounds: part.geometry.boundingBox,
+      orientation: part.quaternion.clone(), anchor: field('resize-anchor').value };
+  });
   gizmo.addEventListener('dragging-changed', ({ value }) => {
     view.orbit.enabled = !value;
     if (value) movedGizmo = true;
@@ -407,7 +441,7 @@ export function createModelStudio(model, aero, download) {
     if (mode === 'vertices' && vertex !== null) moveVertex(mesh().worldToLocal(vertexHandle.position.clone()).toArray());
     else currentTransform();
   });
-  gizmo.addEventListener('mouseUp', () => { persist(); view.render(); });
+  gizmo.addEventListener('mouseUp', () => { resizeStart = undefined; persist(); view.render(); });
   model.addEventListener('change', (event) => {
     const input = event.target, body = get();
     if (input.name === 'body') { selected = input.value; vertex = null; }
@@ -419,9 +453,20 @@ export function createModelStudio(model, aero, download) {
     }
     if (body && input.dataset.vector && Number.isFinite(input.valueAsNumber)) {
       const vector = input.dataset.vector, range = vector === 'size' ? [body.parts ? .05 : .1, body.parts ? 50 : 500] : vector === 'angles' ? [-360, 360] : [-2000, 2000];
+      const previous = [...body.size];
       body[vector][Number(input.dataset.index)] = clamp(input.valueAsNumber, ...range, 0);
+      if (vector === 'size') {
+        const part = mesh();
+        part.geometry.computeBoundingBox();
+        body.position = triple(resizePosition(body.position, previous, body.size, part.geometry.boundingBox,
+          part.quaternion, field('resize-anchor').value), -2000, 2000, 0);
+      }
     }
-    if (input.name === 'body' || input.dataset.vector) { rebuild(); persist(); }
+    if (input.name === 'detail' && body && supportsSolidDetail(body.shape) && !body.vertices?.length) {
+      if (Number.isFinite(input.valueAsNumber)) body.detail = Math.round(clamp(input.valueAsNumber, 4, 96, 32));
+      else delete body.detail;
+    }
+    if (input.name === 'body' || input.name === 'detail' || input.dataset.vector) { rebuild(); persist(); }
   });
   model.addEventListener('click', (event) => {
     const shape = event.target.closest('[data-shape]')?.dataset.shape;
@@ -481,13 +526,11 @@ export function createModelStudio(model, aero, download) {
     } catch (failure) { report(failure.message); }
   });
   field('mesh-file').addEventListener('change', async (event) => {
-    const file = event.target.files[0];
+    const files = [...event.target.files];
     event.target.value = '';
-    if (!file) return;
+    if (!files.length) return;
     try {
-      if (file.size > 12 * 1024 ** 2) throw new Error('Choose a mesh under 12 MB.');
-      const contents = /\.stl$/i.test(file.name) ? await file.arrayBuffer() : await file.text();
-      const asset = readSolidMesh(file.name, contents);
+      const asset = await readSolidFiles(files);
       catalog.close();
       startPlacement(asset);
     } catch (error) {

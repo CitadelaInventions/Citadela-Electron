@@ -18,6 +18,9 @@
         <div class="project-heading"><span class="project-kicker">PROJECT</span><strong>Untitled circuit</strong></div>
         <div class="file-actions" aria-label="Circuit file actions">
           <button id="openTutorials" class="top-action" type="button" aria-haspopup="dialog" aria-controls="tutorialDialog">Tutorials</button>
+          <button id="openWorkspaceOptions" class="top-action" type="button" aria-haspopup="dialog" aria-controls="workspaceOptions">Options</button>
+          <div class="context-actions" id="contextToolbar" role="toolbar" aria-label="Workspace actions"></div>
+          <div class="circuit-actions" id="circuitToolbar" hidden>
           <label class="example-picker-label visually-hidden" for="exampleCircuit">Examples</label>
           <select id="exampleCircuit" class="example-picker" aria-label="Load an example circuit">
             <option value="">Explore examples…</option>
@@ -31,14 +34,14 @@
             <option value="interactive-controls">Force, bend, tilt and keypad controls</option>
             <option value="signals-lab">Remote signals, microphone and touch</option>
           </select>
-          <button id="openWorkspaceOptions" class="top-action" type="button" aria-haspopup="dialog" aria-controls="workspaceOptions">Options</button>
           <button id="openSchemeAssistant" class="top-action top-action-ai" type="button" aria-haspopup="dialog" aria-controls="schemeAssistantDialog" title="Build a circuit from a prompt, offline"><span class="action-symbol" aria-hidden="true">✦</span> Ask AI</button>
-          <button id="stopCncAiGlobal" class="top-action cnc-stop" type="button" hidden>Stop AI motion</button>
           <button id="newCircuit" class="top-action" type="button" title="Create a new circuit"><span class="action-symbol" aria-hidden="true">＋</span> New</button>
           <button id="loadCircuit" class="top-action" type="button" title="Open a saved circuit"><span class="action-symbol" aria-hidden="true">↥</span> Open</button>
           <button id="saveCircuit" class="top-action top-action-accent" type="button" title="Save circuit as JSON"><span class="action-symbol" aria-hidden="true">↧</span> Save</button>
           <button id="exportCad" class="top-action" type="button" title="Export KiCad and EasyEDA project files as a ZIP"><span class="action-symbol" aria-hidden="true">⇧</span> Export CAD</button>
+          </div>
           <button id="accountsButton" class="top-action top-account" type="button" aria-haspopup="dialog" aria-controls="accountsDialog">Accounts</button>
+          <button id="stopCncAiGlobal" class="top-action cnc-stop" type="button" hidden>Stop AI motion</button>
           <input id="loadFile" type="file" accept=".json,application/json" hidden />
           <div class="citadela-window-controls" id="citadelaWindowControls" role="group" aria-label="Window controls" hidden>
             <button type="button" data-window-action="minimize" aria-label="Minimize window" title="Minimize"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg></button>

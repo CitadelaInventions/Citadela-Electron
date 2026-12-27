@@ -4,7 +4,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { _electron as electron } from 'playwright-core';
-import { firstWorkspaceWindow } from './workspace-window.mjs';
+import { firstWorkspaceWindow, showCircuitTools } from './workspace-window.mjs';
 import { checkCncDesigner, checkEditablePcbAndTutorials, checkExternalPcbImport } from './cnc-design-ui.mjs';
 import { checkAiArduino, checkCncSender, checkPcbTransfer, checkSchemeAiActivity, checkCncLayout, createCncAiFixture } from './cnc-sender-ui.mjs';
 import { checkHardwareUi } from './hardware-ui.mjs';
@@ -148,6 +148,7 @@ try {
   await page.locator('#electronFlowLayer').check();
   await page.waitForFunction(() =>
     Number(document.querySelector('#componentFlowReadout')?.dataset.glyphCount) > 100);
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('capacitor');
   await page.waitForFunction(() =>
     Number(document.querySelector('#componentFlowReadout')?.dataset.capacitorPlatePaths) === 2);
@@ -203,6 +204,7 @@ try {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
   }, savePath);
+  await showCircuitTools(page);
   await page.locator('#saveCircuit').click();
   await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.includes('mosfet-test.json'));
   const saved = JSON.parse(readFileSync(savePath, 'utf8'));
@@ -211,7 +213,9 @@ try {
     part.params.thresholdVoltage, part.params.onResistance]), [
     ['nmos', 'IRFZ44N', 'IRFZ44N', 3, 0.0175], ['pmos', 'IRF9540', 'IRF9540', 3, 0.2],
   ]);
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('motor');
+  await showCircuitTools(page);
   await page.locator('#loadCircuit').click();
   await page.waitForFunction(async () => (await window.previewSync.latest()).components
     .some((part) => part.mosfetModel === 'IRF9540'));
@@ -245,13 +249,16 @@ try {
   await bjtSearch.fill('2N3906');
   await bjt.locator('[data-model="2N3906"]').click();
   assert.match(await page.locator('#inspector').textContent(), /2N3906.*-40 V.*100 to 300 at IC = -10 mA/s);
+  await showCircuitTools(page);
   await page.locator('#saveCircuit').click();
   await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.startsWith('Saved'));
   const savedBjts = JSON.parse(readFileSync(savePath, 'utf8')).components.filter((part) => part.bjtModel);
   assert.deepEqual(savedBjts.map((part) => [part.type, part.partNumber, part.bjtModel, part.params.beta]), [
     ['npn', '2N3904', '2N3904', 200], ['pnp', '2N3906', '2N3906', 200],
   ]);
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('motor');
+  await showCircuitTools(page);
   await page.locator('#loadCircuit').click();
   await page.waitForFunction(async () => (await window.previewSync.latest()).components
     .some((part) => part.bjtModel === '2N3906' && part.params.beta === 200));
@@ -300,6 +307,7 @@ try {
     await electricalSearch.fill(model);
     await electrical.locator(`[data-model="${model}"]`).click();
   }
+  await showCircuitTools(page);
   await page.locator('#saveCircuit').click();
   await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.startsWith('Saved'));
   const catalogParts = JSON.parse(readFileSync(savePath, 'utf8')).components.filter((part) => part.catalogPartId);
@@ -309,7 +317,9 @@ try {
     assert.equal(part.partNumber, model);
     assert.deepEqual(Object.fromEntries(Object.keys(parameters).map((key) => [key, part.params[key]])), parameters);
   }
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('capacitor');
+  await showCircuitTools(page);
   await page.locator('#loadCircuit').click();
   await page.waitForFunction(async () => (await window.previewSync.latest()).components
     .some((part) => part.partNumber === 'MG996R' && part.catalogPartId && part.params.minimumSupplyVoltage === 4.8));
@@ -370,6 +380,7 @@ try {
   }, savePath);
 
   if (process.platform === 'win32') {
+    await showCircuitTools(page);
     await page.locator('#exampleCircuit').selectOption('arduino');
     await page.locator('#schematicTab').click();
     await page.locator('.uno-inspector-button').click();
@@ -391,12 +402,15 @@ try {
     await page.waitForFunction(() => document.querySelector('.schematic-led-on'), null, { timeout: 12000 });
     await page.waitForFunction(() => !document.querySelector('.schematic-led-on'), null, { timeout: 12000 });
     await page.locator('#closeUnoEditor').click();
+    await showCircuitTools(page);
     await page.locator('#saveCircuit').click();
     await page.waitForFunction(() => document.querySelector('#statusText')?.textContent.includes('mosfet-test.json'));
     const program = JSON.parse(readFileSync(savePath, 'utf8')).components.find((part) => part.type === 'arduino_uno').firmware;
     assert.equal(program.source, sketch);
     assert.match(program.hex, /^:/);
+    await showCircuitTools(page);
     await page.locator('#exampleCircuit').selectOption('capacitor');
+    await showCircuitTools(page);
     await page.locator('#loadCircuit').click();
     await page.waitForFunction(async () => (await window.previewSync.latest()).components
       .some((part) => part.type === 'arduino_uno' && part.firmware?.hex));
@@ -406,6 +420,7 @@ try {
   await checkPcbTransfer(page);
   await checkExternalPcbImport(page);
   await checkEditablePcbAndTutorials(app, page, profile);
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('led');
   await page.locator('#pcbTab').click();
   assert.ok(Number(await page.locator('#pcbAirwireCount').textContent()) > 0);

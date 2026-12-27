@@ -1,3 +1,4 @@
+import { showCircuitTools } from './workspace-window.mjs';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { createServer } from 'node:http';
@@ -533,9 +534,11 @@ export async function checkCncSender(page, app, profile) {
 }
 
 export async function checkSchemeAiActivity(page) {
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('led');
   await page.waitForFunction(async () => (await window.previewSync.latest())?.title === 'LED junction');
   const savedCircuit = await page.evaluate(async () => { const { components, wires } = await window.previewSync.latest(); return JSON.stringify({ components, wires }); });
+  await showCircuitTools(page);
   await page.getByRole('button', { name: 'Ask AI' }).click();
   const dialog = page.getByRole('dialog', { name: 'Ask Citadela' });
   async function draft(prompt) {
@@ -593,6 +596,7 @@ export async function checkCncLayout(page) {
 }
 
 export async function checkAiArduino(page) {
+  await showCircuitTools(page);
   await page.getByRole('button', { name: 'Ask AI' }).click();
   const dialog = page.getByRole('dialog', { name: 'Ask Citadela' });
   await page.locator('#schemePrompt').fill('Build a new circuit with an Arduino Uno that blinks an LED on D9 through a 220 Ω resistor every 150 ms while a pushbutton on D4 is held. Keep the LED off when released. Generate the sketch.');

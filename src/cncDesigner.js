@@ -6,11 +6,12 @@ import { effectiveCutDiameter } from './pcbMilling.js';
 import { installCncBoardImport } from './cncBoardImportDialog.js';
 import { createCncObjectBrowser } from './cncObjectBrowser.js';
 import { planCncSequence } from './cncSequence.js';
+import { gearManufacturingProfiles } from './mechanicalStudio.js';
 
 const STORAGE = 'citadela-cnc-design';
 const SVG = 'http://www.w3.org/2000/svg';
 const SHAPES = { rectangle: 'Rectangle', circle: 'Ellipse', triangle: 'Triangle', line: 'Line',
-  point: 'Drill point', text: 'Text', image: 'Image', pcb: 'PCB geometry' };
+  point: 'Drill point', text: 'Text', image: 'Image', pcb: 'PCB geometry', gear: 'Gear profile' };
 const lookup = (id) => document.getElementById(id);
 const cap = (value, min, max) => Math.min(max, Math.max(min, value));
 const rounded = (number) => Number(number.toFixed(3));
@@ -489,6 +490,17 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem
   finishPlacement();
   return {
     importPcb,
+    importGears(gears) {
+      if (items.length + gears.length > 100) throw new Error('The layout has too many objects for these gears.');
+      const offset = items.length ? stock.height : 0;
+      const design = gearManufacturingProfiles(gears, offset ? { ...stock, height: 0 } : stock);
+      const height = offset + design.height;
+      if (height > 2000) throw new Error('The existing stock leaves too little room for these gear profiles.');
+      stock.width = design.width; stock.height = height;
+      for (const gear of design.items) { gear.y += offset; items.push(gear); }
+      chooseItem(design.items[0]); fields(stockForm, stock); finishPlacement(); refresh(); persist();
+      status.textContent = `${gears.length} gear profile${gears.length === 1 ? '' : 's'} added at 1:1 scale. Review stock, bit, depth and alignment before previewing.`;
+    },
     snapshot: () => structuredClone({ stock, items, pcbBrowser, groups, multi: multiInput.checked }),
     loadProject(data) {
       stock = { ...DEFAULT_STOCK };

@@ -1,5 +1,5 @@
 import { _electron as electron } from 'playwright-core';
-import { firstWorkspaceWindow } from './workspace-window.mjs';
+import { firstWorkspaceWindow, showCircuitTools } from './workspace-window.mjs';
 import electronPath from 'electron';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -447,7 +447,10 @@ try {
       const fileMenu = Menu.getApplicationMenu().items.find((item) => item.label === 'File');
       fileMenu.submenu.items.find((item) => item.label.startsWith('Save Circuit')).click();
     });
-  } else await page.locator('#saveCircuit').click();
+  } else {
+    await showCircuitTools(page);
+    await page.locator('#saveCircuit').click();
+  }
   await page.waitForFunction(() => document.querySelector('#statusText').textContent.startsWith('Saved'));
   const saved = JSON.parse(await readFile(savedPath, 'utf8'));
   if (saved.components.length !== 4) throw new Error('Saved circuit is incomplete');
@@ -456,7 +459,10 @@ try {
       const fileMenu = Menu.getApplicationMenu().items.find((item) => item.label === 'File');
       fileMenu.submenu.items.find((item) => item.label.startsWith('New Circuit')).click();
     });
-  } else await page.locator('#newCircuit').click();
+  } else {
+    await showCircuitTools(page);
+    await page.locator('#newCircuit').click();
+  }
   if (await page.locator('#componentCount').textContent() !== '0') throw new Error('New circuit failed');
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
@@ -466,11 +472,15 @@ try {
       const fileMenu = Menu.getApplicationMenu().items.find((item) => item.label === 'File');
       fileMenu.submenu.items.find((item) => item.label.startsWith('Open Circuit')).click();
     });
-  } else await page.locator('#loadCircuit').click();
+  } else {
+    await showCircuitTools(page);
+    await page.locator('#loadCircuit').click();
+  }
   await page.waitForFunction(() => document.querySelector('#componentCount').textContent === '4');
   if (await page.locator('.run-label').textContent() === 'Pause') {
     await page.locator('#toggleSimulation').click();
   }
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('capacitor');
   await page.waitForFunction(() => document.querySelector('.project-heading strong').textContent.includes('Capacitor'));
   if (await page.locator('#wireCount').textContent() !== '4') throw new Error('Capacitor example wiring missing');
@@ -619,6 +629,7 @@ try {
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath });
   }, wireSavedPath);
+  await showCircuitTools(page);
   await page.locator('#saveCircuit').click();
   await page.waitForFunction((filename) => document.querySelector('#statusText')
     .textContent.includes(filename), 'smoke-rerouted-wire.json');
@@ -637,17 +648,20 @@ try {
   if (await page.locator('#wireCount').textContent() !== '4') {
     throw new Error('Deleting schematic part left a dangling wire');
   }
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('inductor');
   await page.waitForFunction(() =>
     Number(document.querySelector('#componentFlowReadout')?.dataset.selectedComponentActiveMarkers) > 0);
   await page.waitForTimeout(450);
   await page.screenshot({ path: path.join(qaDir, 'inductor-closeup.png') });
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('led');
   await page.waitForTimeout(450);
   const ledBrightness = await page.locator('#selectedLiveState .live-state-row')
     .filter({ hasText: 'Brightness' }).first().locator('strong').textContent();
   if (!(Number.parseFloat(ledBrightness) > 0)) throw new Error('Powered LED has no live brightness');
   await page.screenshot({ path: path.join(qaDir, 'led-closeup.png') });
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('motor');
   await page.waitForFunction(() => document.querySelector('.project-heading strong')
     .textContent.includes('Motor and magnetic field'));
@@ -662,6 +676,7 @@ try {
     return Number.parseFloat(rpm?.querySelector('strong')?.textContent) > 0;
   });
   await page.screenshot({ path: path.join(qaDir, 'motor-field.png') });
+  await showCircuitTools(page);
   await page.locator('#exampleCircuit').selectOption('arduino');
   await page.waitForFunction(() => document.querySelector('.project-heading strong')
     .textContent.toLowerCase().includes('arduino'));
@@ -696,6 +711,7 @@ try {
   if (!(hottest > 22)) throw new Error('Thermal simulation did not warm');
   await page.screenshot({ path: path.join(qaDir, 'temperature-layer.png') });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await showCircuitTools(page);
   await page.locator('#openSchemeAssistant').click();
   if (await page.locator('.scheme-prompt-examples, .scheme-prompt-example').count()) {
     throw new Error('Preset project buttons are still in Ask AI');

@@ -4,7 +4,7 @@ const number = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(
 const radius = (gear) => gear.teeth * gear.module / 2;
 const involute = (angle) => Math.tan(angle) - angle;
 
-function toothPath(gear) {
+export function gearOutline(gear) {
   const pitch = radius(gear), pressure = 20 * radians, base = pitch * Math.cos(pressure);
   const root = Math.max(gear.module, pitch - 1.25 * gear.module), outer = pitch + gear.module;
   const flank = Array.from({ length: 7 }, (_, index) => {
@@ -16,8 +16,36 @@ function toothPath(gear) {
     ...flank.toReversed(), [root, flank[0][1]], [root, half]];
   return Array.from({ length: gear.teeth }, (_, tooth) => profile.map(([r, a]) => {
     const theta = a + 2 * half * tooth;
-    return `${(r * Math.cos(theta)).toFixed(3)},${(r * Math.sin(theta)).toFixed(3)}`;
-  })).flat().join(' ');
+    return { x: r * Math.cos(theta), y: r * Math.sin(theta) };
+  })).flat();
+}
+
+const toothPath = (gear) => gearOutline(gear).map(({ x, y }) => `${x.toFixed(3)},${y.toFixed(3)}`).join(' ');
+
+export function gearManufacturingProfiles(gears, stock) {
+  const gap = Math.max(4, stock.diameter * 2 + 1);
+  const diameters = gears.map((gear) => 2 * (radius(gear) + gear.module));
+  const width = Math.max(stock.width, Math.ceil(Math.max(0, ...diameters) + gap * 2));
+  let x = gap, y = gap, row = 0;
+  const items = gears.map((gear, index) => {
+    const diameter = diameters[index], half = diameter / 2;
+    if (x + diameter + gap > width) { x = gap; y += row + gap; row = 0; }
+    const location = { x: x + half, y: y + half };
+    x += diameter + gap; row = Math.max(row, diameter);
+    const paths = [gearOutline(gear).map(({ x, y }) => ({ x: .5 + x / diameter, y: .5 + y / diameter }))];
+    if (gear.bore > 0) paths.push(Array.from({ length: 64 }, (_, i) => {
+      const theta = -i * Math.PI / 32, r = gear.bore / (2 * diameter);
+      return { x: .5 + r * Math.cos(theta), y: .5 + r * Math.sin(theta) };
+    }));
+    return { id: crypto.randomUUID(), name: `Gear ${index + 1} · ${gear.teeth} teeth`.replace('·', '-'),
+      type: 'gear', ...location, width: diameter, height: diameter, rotation: Math.round(-gear.angle / radians),
+      depth: Math.min(gear.width, stock.thickness), operation: 'outside', enabled: true, gearBore: gear.bore,
+      tabs: false, tabCount: 2, tabWidth: 3, tabHeight: .3,
+      art: { width: diameter, height: diameter, layers: [{ fraction: 1, paths }] } };
+  });
+  const height = Math.max(stock.height, Math.ceil(y + row + gap));
+  if (width > 2000 || height > 2000) throw new Error('These gears exceed the stock layout limit. Transfer a smaller set.');
+  return { width, height, items };
 }
 
 export function gearContacts(gears, torque, rpm, friction) {
@@ -46,31 +74,35 @@ const svg = (tag, attributes = {}) => {
 };
 
 function normalizedGear(raw, index) {
-  return { id: String(raw?.id ?? index).slice(0, 60), x: number(raw?.x, -1000, 1000, 60),
+  const gear = { id: String(raw?.id ?? index).slice(0, 60), x: number(raw?.x, -1000, 1000, 60),
     y: number(raw?.y, -1000, 1000, 60), angle: number(raw?.angle, -1e6, 1e6, 0),
     teeth: Math.round(number(raw?.teeth, 12, 100, 24)), module: number(raw?.module, 0.25, 12, 2),
     width: number(raw?.width, 1, 150, 12), material: Object.hasOwn(materials, raw?.material) ? raw.material : 'Steel' };
+  gear.bore = number(raw?.bore, 0, Math.max(0, (gear.teeth - 4) * gear.module), 3.6 * gear.module);
+  return gear;
 }
 
-export function createMechanicalStudio(panel) {
+export function createMechanicalStudio(panel, sendToDesigner) {
   const board = svg('svg', { viewBox: '0 0 220 140', class: 'studio-canvas', 'aria-label': 'Interactive gear layout in millimetres' });
   panel.append(board);
   const sidebar = document.createElement('aside');
   sidebar.className = 'studio-tools';
   sidebar.innerHTML = `<h2>Gear train</h2><div class="studio-actions">
     <button class="pcb-tool" data-action="add">Add gear</button><button class="pcb-tool" data-action="mesh">Mesh with selected</button>
-    <button class="pcb-tool" data-action="remove">Delete gear</button></div>
+    <button class="pcb-tool" data-action="remove">Delete gear</button>
+    <button class="pcb-tool pcb-route-tool" data-action="send">Send gears to CNC Designer</button></div>
     <div class="studio-fields"><label>Selected gear <select name="gear"></select></label>
     <label>Teeth <input name="teeth" type="number" min="12" max="100"></label>
     <label>Module (mm) <input name="module" type="number" min=".25" max="12" step=".25"></label>
     <label>Face width (mm) <input name="width" type="number" min="1" max="150"></label>
+    <label>Shaft bore (mm) <input name="bore" type="number" min="0" max="1152" step=".1"></label>
     <label>Material <select name="material"><option>Steel</option><option>Aluminium</option><option>Nylon</option></select></label>
     <label>Input torque (N·m) <input name="torque" type="number" min="0" max="1000" step=".1" value="2"></label>
     <label>Input speed (RPM) <input name="rpm" type="number" min="0" max="12000" value="300"></label>
     <label>Friction coefficient <input name="friction" type="number" min="0" max="1" step=".01" value=".08"></label>
     <label>Stress overlay <input name="overlay" type="checkbox" checked></label></div>
     <output class="studio-readout" aria-live="polite"></output>
-    <p>Left-drag rotates a gear. Right-drag moves it. The stress overlay marks the nominal contact point.</p>`;
+    <p>Left-drag rotates a gear. Right-drag moves it. Scroll over a gear to change its tooth count.</p>`;
   panel.append(sidebar);
   const field = (name) => sidebar.querySelector(`[name="${name}"]`);
   const output = sidebar.querySelector('output');
@@ -96,7 +128,7 @@ export function createMechanicalStudio(panel) {
       g.append(svg('polygon', { points: toothPath(gear), fill: gear.id === selected ? '#318e84' : '#71afa7',
         stroke: '#1e5554', 'stroke-width': '.55' }),
       svg('circle', { r: radius(gear), fill: 'none', stroke: '#d3f0e9', 'stroke-width': '.4', 'stroke-dasharray': '1 1' }),
-      svg('circle', { r: gear.module * 1.8, fill: '#e8f4f1', stroke: '#1e5554', 'stroke-width': '.6' }),
+      svg('circle', { r: gear.bore / 2, fill: '#e8f4f1', stroke: '#1e5554', 'stroke-width': '.6' }),
       svg('path', { d: `M0 ${-gear.module * 2.6} V ${-radius(gear) * .79}`, stroke: '#e4fbf7', 'stroke-width': '1' }));
       board.append(g);
     }
@@ -115,7 +147,7 @@ export function createMechanicalStudio(panel) {
     field('gear').replaceChildren(...gears.map(({ id, teeth }, index) => new Option(`Gear ${index + 1} · ${teeth} teeth`, id)));
     const gear = chosen();
     if (gear) field('gear').value = gear.id;
-    for (const name of ['teeth', 'module', 'width', 'material']) {
+    for (const name of ['teeth', 'module', 'width', 'bore', 'material']) {
       field(name).disabled = !gear;
       if (gear) field(name).value = gear[name];
     }
@@ -138,6 +170,19 @@ export function createMechanicalStudio(panel) {
       }
     }
   }
+  function resizeTeeth(gear, count) {
+    const prior = gearContacts(gears, 0, 0, 0).filter(({ a, b }) => a === gear || b === gear);
+    Object.assign(gear, normalizedGear({ ...gear, teeth: number(count, 12, 100, gear.teeth) }, 0));
+    for (const { a, b } of prior) {
+      const peer = a === gear ? b : a;
+      const angle = Math.atan2(peer.y - gear.y, peer.x - gear.x), distance = radius(gear) + radius(peer);
+      peer.x = gear.x + Math.cos(angle) * distance;
+      peer.y = gear.y + Math.sin(angle) * distance;
+      const phase = angle + Math.PI + Math.PI / peer.teeth - (gear.angle - angle) * gear.teeth / peer.teeth;
+      const pitch = 2 * Math.PI / peer.teeth;
+      peer.angle = phase + Math.round((peer.angle - phase) / pitch) * pitch;
+    }
+  }
   const position = (event) => new DOMPoint(event.clientX, event.clientY).matrixTransform(board.getScreenCTM().inverse());
   board.addEventListener('pointerdown', (event) => {
     if (![0, 2].includes(event.button)) return;
@@ -153,22 +198,44 @@ export function createMechanicalStudio(panel) {
     if (!drag) return;
     const { gear, point } = drag, next = position(event);
     if (drag.move) { gear.x += next.x - point.x; gear.y += next.y - point.y; }
-    else rotate(gear, Math.atan2(next.y - gear.y, next.x - gear.x) - Math.atan2(point.y - gear.y, point.x - gear.x));
+    else {
+      const delta = Math.atan2(next.y - gear.y, next.x - gear.x) - Math.atan2(point.y - gear.y, point.x - gear.x);
+      rotate(gear, Math.atan2(Math.sin(delta), Math.cos(delta)));
+    }
     drag.point = next;
     draw();
   });
   board.addEventListener('lostpointercapture', () => { if (drag) save(); drag = undefined; });
   board.addEventListener('contextmenu', (event) => event.preventDefault());
+  let lastWheel = 0;
+  board.addEventListener('wheel', (event) => {
+    const gear = gears.find(({ id }) => id === event.target.closest('[data-gear]')?.dataset.gear);
+    if (!gear || !event.deltaY || event.ctrlKey) return;
+    event.preventDefault();
+    if (event.timeStamp - lastWheel < 45 && lastWheel) return;
+    lastWheel = event.timeStamp;
+    selected = gear.id;
+    resizeTeeth(gear, gear.teeth - Math.sign(event.deltaY));
+    inspect(); draw(); save();
+  }, { passive: false });
   sidebar.addEventListener('change', (event) => {
     const name = event.target.name, gear = chosen();
     if (name === 'gear') selected = field('gear').value;
-    if (gear && ['teeth', 'module', 'width', 'material'].includes(name)) {
+    if (gear && name === 'teeth') resizeTeeth(gear, read(name));
+    if (gear && ['module', 'width', 'bore', 'material'].includes(name)) {
       Object.assign(gear, normalizedGear({ ...gear, [name]: name === 'material' ? field(name).value : read(name) }, 0));
     }
     inspect(); draw(); save();
   });
   sidebar.addEventListener('click', (event) => {
     const action = event.target.dataset.action, base = chosen();
+    if (action === 'send') {
+      try {
+        if (!gears.length) throw new Error('Add a gear before sending it to CNC Designer.');
+        sendToDesigner?.(structuredClone(gears));
+      } catch (error) { output.textContent = error.message; }
+      return;
+    }
     if (action === 'remove' && base) { gears = gears.filter((gear) => gear !== base); selected = gears[0]?.id; }
     if (['add', 'mesh'].includes(action) && gears.length < 30) {
       const gear = normalizedGear({ id: crypto.randomUUID(), x: 55 + (gears.length % 4) * 28, y: 44,
