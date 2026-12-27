@@ -37,10 +37,10 @@ export async function checkCncDesigner(app, page, profile) {
   await page.getByLabel('Place shape').selectOption('rectangle');
   await clickAt(30, 30);
   await inspector.locator('select[name="operation"]').selectOption('outside');
-  await inspector.getByLabel('Cut depth').fill('3');
+  await inspector.getByRole('spinbutton', { name: /Cut depth/ }).fill('3');
   await inspector.getByLabel('Holding tabs').check();
-  await inspector.getByLabel('Tab count').fill('3');
-  await inspector.getByLabel('Tab width').fill('2');
+  await inspector.getByRole('spinbutton', { name: /Tab count/ }).fill('3');
+  await inspector.getByRole('spinbutton', { name: /Tab width/ }).fill('2');
   assert.equal(await design.locator('[data-cnc-object]').count(), 1);
   await page.getByRole('button', { name: '3D', exact: true }).click();
   await page.getByLabel('Place shape').selectOption('point');
@@ -60,7 +60,7 @@ export async function checkCncDesigner(app, page, profile) {
     name: 'art.svg', mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect x="2" y="2" width="28" height="28" fill="#777"/><circle cx="16" cy="16" r="8" fill="#000"/></svg>'),
   });
-  await converter.getByLabel('Depth layers').fill('2');
+  await converter.getByRole('spinbutton', { name: /Depth layers/ }).fill('2');
   await converter.locator('path[data-depth-fraction="0.5"]').waitFor();
   assert.equal(await converter.locator('path').count(), 2);
   const svgPath = path.join(profile, 'art-result.svg');
@@ -146,7 +146,7 @@ export async function checkExternalPcbImport(page) {
   assert.match(await page.locator('#cncJobNotice').textContent(), /PCB isolation · 0\.\d{3} mm cutting width/);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.getByRole('tab', { name: 'PCB', exact: true }).click();
-  assert.equal(await page.locator('#pcbViewport').evaluate((view) => getComputedStyle(view).animationName), 'none');
+  assert.equal(await page.locator('#pcbViewport').evaluate((view) => getComputedStyle(view).animationName), 'citadela-panel-in');
   await page.emulateMedia({ reducedMotion: null });
 }
 
@@ -173,8 +173,9 @@ export async function checkEditablePcbAndTutorials(app, page, profile) {
   await tutorials.getByText('Pin names').click();
   await tutorials.getByText('Gate (G)', { exact: true }).waitFor();
   await tutorials.getByRole('button', { name: 'Close tutorials' }).click();
+  await tutorials.waitFor({ state: 'hidden' });
 
-  await page.getByRole('tab', { name: 'PCB', exact: true }).click();
+  await page.locator('#pcbTab').click();
   await page.locator('#pcbImport').click();
   const dialog = page.getByRole('dialog', { name: 'Open editable PCB' });
   await dialog.getByLabel('PCB files').setInputFiles({
@@ -224,13 +225,14 @@ export async function checkEditablePcbAndTutorials(app, page, profile) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const executable = process.argv[2];
   const profile = await mkdtemp(path.join(os.tmpdir(), 'citadela-designer-check-'));
   const ai = await createCncAiFixture();
   let app;
   try {
     app = await electron.launch({
-      executablePath: path.resolve('node_modules/electron/dist/electron.exe'),
-      args: ['.', `--user-data-dir=${profile}`],
+      executablePath: path.resolve(executable || 'node_modules/electron/dist/electron.exe'),
+      args: [...(executable ? [] : ['.']), `--user-data-dir=${profile}`],
       env: { ...process.env, CITADELA_LOCAL_AI_PORT: ai.port },
     });
     const page = await firstWorkspaceWindow(app);

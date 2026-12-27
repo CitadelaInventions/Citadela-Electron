@@ -4,10 +4,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { saveCitadelaBlob } from './fileManager.js';
 import { buildEngineering, engineeringExample, engineeringInterferences, engineeringMaterials, engineeringStorage,
-  featureDefaults, normalizeEngineering, sketchDxf } from './engineeringModel.js';
+  evaluateDimension, featureDefaults, normalizeEngineering, sketchDxf } from './engineeringModel.js';
 
 const fmt = (n) => Number(n.toFixed(3));
 const names = { sketch: 'Sketch', extrude: 'Extrude', revolve: 'Revolve', pattern: 'Pattern', mate: 'Mate', step: 'STEP assembly', fillet: 'Fillet', chamfer: 'Chamfer', face: 'Push/Pull' };
+const dimensionRanges = { width: [.1, 2000], height: [.1, 2000], x: [-2000, 2000], y: [-2000, 2000],
+  z: [-2000, 2000], offset: [-3000, 3000], count: [1, 16, 1], sides: [3, 32, 1] };
 const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const svgTag = (tag, attributes) => {
@@ -208,7 +210,18 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     persist();
   }
   function field(key, label, value, options, unit = '') {
-    if (!options) return `<label class="engineering-field"><span>${label}</span><input data-eng-input="${key}" value="${escape(value)}" inputmode="text">${unit ? `<small>${unit}</small>` : ''}</label>`;
+    if (!options) {
+      let slider = '';
+      const bounds = dimensionRanges[key];
+      if (bounds) {
+        const [min, max, step = .05] = bounds;
+        let current;
+        try { current = evaluateDimension(value, (name) => built.values.get(name)); } catch {}
+        slider = ` data-slider-min="${min}" data-slider-max="${max}" data-slider-step="${step}"` +
+          (Number.isFinite(current) ? ` data-slider-value="${current}"` : '');
+      }
+      return `<label class="engineering-field"><span>${label}</span><input data-eng-input="${key}"${slider} value="${escape(value)}" inputmode="text">${unit ? `<small>${unit}</small>` : ''}</label>`;
+    }
     return `<label class="engineering-field"><span>${label}</span><select data-eng-input="${key}">${options.map((entry) => {
       const [id, name] = Array.isArray(entry) ? entry : [entry, entry];
       return `<option value="${escape(id)}"${id === value ? ' selected' : ''}>${escape(name)}</option>`;

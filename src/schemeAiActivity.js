@@ -15,7 +15,7 @@ export function createSchemeAiActivity() {
   const diff = document.getElementById('schemeAiDiff');
   let view;
   let selected;
-  let running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let running = true;
   let visible = false;
   let timer;
   let draft;

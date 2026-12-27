@@ -77,7 +77,7 @@ const lessons = {
   aero: ['Aerodynamics', [
     ['Bring in the model', '3D Modeling', 'Add solids in 3D Modeling and then open Aerodynamics. The tunnel uses those solids and their current transformations.'],
     ['Set airflow conditions', 'Airspeed', 'Change airspeed, yaw and pitch. Use temperature, pressure and humidity to change air density.'],
-    ['Follow the flow', 'Particles', 'Left-click the tunnel to fire a gold burst through the cursor. Raise Particle count for denser background airflow. Pause particles to inspect a frame.'],
+    ['Aim particles', 'Particle Ray', 'Turn on Particle Ray and click a surface. The shot approaches from the side you clicked. The readout shows the shot’s yaw and pitch.'],
     ['Read the estimate', 'Drag coefficient', 'Enter a drag coefficient for the conditions being evaluated. Compare projected area, dynamic pressure, and estimated drag across orientations.'],
   ]],
   project: ['Project', [
@@ -106,7 +106,6 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
   circuit.after(panel);
   let current = 'circuit', step = 0, timer;
   const pause = panel.querySelector('[data-lesson="play"]');
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   for (const [id, title] of [['circuit', 'Circuit parts'], ...Object.entries(lessons).map(([id, [title]]) => [id, title])]) {
     const tab = document.createElement('button');
     tab.type = 'button'; tab.id = `tutorial-tab-${id}`; tab.dataset.topic = id; tab.textContent = title;
@@ -120,7 +119,7 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
     panel.querySelector('.lesson-demo-toolbar').replaceChildren(...[
       ['Citadela', 'lesson-demo-brand'], [title, 'lesson-demo-view'], [steps[step][1], 'lesson-demo-target'],
     ].map(([label, name]) => Object.assign(document.createElement('span'), { className: name, textContent: label })));
-    playLesson(panel.querySelector('.lesson-picture'), current, step, reduce.matches);
+    playLesson(panel.querySelector('.lesson-picture'), current, step);
     panel.querySelector('.lesson-demo').dataset.workspace = current;
     panel.querySelector('ol').replaceChildren(...steps.map(([name], index) => {
       const row = document.createElement('li'), button = document.createElement('button');
@@ -136,7 +135,7 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
     const from = demo.getBoundingClientRect(), to = target.getBoundingClientRect();
     cursor.style.left = `${to.left - from.left + to.width * .7}px`;
     cursor.style.top = `${to.top - from.top + to.height * .65}px`;
-    if (!reduce.matches) cursor.animate([{ translate: '-38px 38px' }, { translate: '0px 0px' }, { scale: .88 }, { scale: 1 }],
+    cursor.animate([{ translate: '-38px 38px' }, { translate: '0px 0px' }, { scale: .88 }, { scale: 1 }],
       { duration: 720, easing: 'ease-out' });
   }
   function stop() {

@@ -636,9 +636,7 @@ kbd { padding: 2px 5px; border-radius: 6px; background: white; }
   .stage-corner { top: 15px; }
   .stage-help { bottom: 12px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .palette-item, .top-action, .icon-button, .view-popout, .layer-switch input, .layer-switch input::before { transition: none; }
-}
+
 body.popout-preview .app-shell { padding: 0; gap: 0; }
 body.popout-preview .editor-panel { border: 0; border-radius: 0; box-shadow: none; }
 
@@ -1050,9 +1048,9 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
 .scheme-ai-aura {
   position: absolute; z-index: 0; inset: -12px; border-radius: 37px;
   opacity: .84; filter: blur(17px) saturate(1.18);
-  animation: scheme-aura-spectrum 18s linear infinite;
   transition: opacity .24s, filter .24s;
 }
+.scheme-ai-aura:not([data-glow-clock]) { animation: scheme-aura-spectrum 18s linear infinite; }
 .scheme-assistant-surface {
   position: relative; z-index: 1; max-height: calc(100vh - 72px); overflow-y: auto;
   border: 1px solid rgba(255, 255, 255, .88); border-radius: 27px;
@@ -1066,14 +1064,14 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
   filter: saturate(1.22) brightness(1.12);
-  animation: scheme-rim-spectrum 12s linear infinite;
   transition: filter .24s;
 }
+.scheme-ai-rim:not([data-glow-clock]) { animation: scheme-rim-spectrum 12s linear infinite; }
 .scheme-ai-rim::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit;
-  background: conic-gradient(from var(--ai-spark-angle), transparent 0deg 281deg, rgba(255, 255, 255, .68) 308deg, transparent 331deg);
-  animation: scheme-rim-spark 5.4s linear infinite;
+  background: conic-gradient(from var(--ai-clock-spark, var(--ai-spark-angle)), transparent 0deg 281deg, rgba(255, 255, 255, .68) 308deg, transparent 331deg);
 }
+.scheme-ai-rim:not([data-glow-clock])::after { animation: scheme-rim-spark 5.4s linear infinite; }
 .scheme-assistant-dialog.is-typing .scheme-ai-aura,
 .scheme-assistant-dialog:has(#schemeAssistantForm[aria-busy="true"]) .scheme-ai-aura {
   opacity: 1; filter: blur(20px) saturate(1.35);
@@ -1196,11 +1194,7 @@ body.popout-preview .pcb-toolbar, body.popout-preview #pcbViewport { display: no
   .scheme-assistant-footer { align-items: stretch; flex-direction: column; }
   #generateScheme { width: 100%; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .scheme-ai-aura, .scheme-ai-rim, .scheme-ai-rim::after { animation: none; transition: none; }
-  #schemePrompt, #generateScheme { transition: none; }
-  #generateScheme:hover { transform: none; }
-}
+
 
 /* User-defined part templates */
 .palette-create-row { display: flex; align-items: center; justify-content: space-between; gap: 7px; margin-top: 11px; }
@@ -1358,47 +1352,43 @@ body[data-startup="waiting"] .app-shell { opacity: 0; }
 .cnc-board-import-form .cnc-status { white-space: pre-line; max-height: 8em; overflow-y: auto; }
 .cnc-board-import-form > button { justify-self: end; }
 
-@media (prefers-reduced-motion: no-preference) {
-  :is(.view-tab, .pcb-tool, .top-action, [role="tab"]) {
-    transition: background-color 155ms ease-out, border-color 155ms ease-out, color 155ms ease-out, box-shadow 180ms ease-out;
-  }
-  :is(
-    .stage[data-view="preview"] #viewport,
-    .stage[data-view="schematic"] #schematicViewport,
-    .stage[data-view="pcb"]:not([data-pcb-view="3d"]) #pcbViewport,
-    .stage[data-view="pcb"][data-pcb-view="3d"] #pcb3dViewport,
-    .stage[data-view="designer"] #cncDesignerViewport,
-    .stage[data-view="cnc"] #cncViewport,
-    [role="tabpanel"]:not([hidden]),
-    .workspace:has(.stage[data-view="cnc"]) #cncPanel,
-    .workspace:has(.stage[data-view="designer"]) #cncDesignerPanel,
-    .scheme-ai-workspace:not([hidden]),
-    .scheme-review:not([hidden]),
-    .pcb-toolbar:not([hidden]),
-    details[open] > :is(.disclosure-content, .settings-content, .tutorial-body, .cnc-setup)
-  ) { animation: citadela-panel-in 180ms ease-out; }
-  :is(.scheme-ai-workspace .ai-activity li, .scheme-diff details, .custom-part-params label) { animation: citadela-row-in 175ms ease-out both; }
-  :is(.pcb-tool, .top-action, .icon-button, [role="tab"]):enabled:active { scale: .975; }
-  dialog {
-    opacity: 0; translate: 0 5px; scale: .992;
-    transition: opacity 160ms ease, translate 180ms ease, scale 180ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete;
-  }
-  dialog[open] { opacity: 1; translate: none; scale: none; }
-  dialog:not([open]) { pointer-events: none; }
-  dialog::backdrop { opacity: 0; transition: opacity 165ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete; }
-  dialog[open]::backdrop { opacity: 1; }
-  @starting-style {
-    dialog[open] { opacity: 0; translate: 0 5px; scale: .992; }
-    dialog[open]::backdrop { opacity: 0; }
-  }
+:is(.view-tab, .pcb-tool, .top-action, [role="tab"]) {
+  transition: background-color 155ms ease-out, border-color 155ms ease-out, color 155ms ease-out, box-shadow 180ms ease-out;
+}
+:is(
+  .stage[data-view="preview"] #viewport,
+  .stage[data-view="schematic"] #schematicViewport,
+  .stage[data-view="pcb"]:not([data-pcb-view="3d"]) #pcbViewport,
+  .stage[data-view="pcb"][data-pcb-view="3d"] #pcb3dViewport,
+  .stage[data-view="designer"] #cncDesignerViewport,
+  .stage[data-view="cnc"] #cncViewport,
+  [role="tabpanel"]:not([hidden]),
+  .workspace:has(.stage[data-view="cnc"]) #cncPanel,
+  .workspace:has(.stage[data-view="designer"]) #cncDesignerPanel,
+  .scheme-ai-workspace:not([hidden]),
+  .scheme-review:not([hidden]),
+  .pcb-toolbar:not([hidden]),
+  details[open] > :is(.disclosure-content, .settings-content, .tutorial-body, .cnc-setup)
+) { animation: citadela-panel-in 180ms ease-out; }
+:is(.scheme-ai-workspace .ai-activity li, .scheme-diff details, .custom-part-params label) { animation: citadela-row-in 175ms ease-out both; }
+:is(.pcb-tool, .top-action, .icon-button, [role="tab"]):enabled:active { scale: .975; }
+dialog {
+  opacity: 0; translate: 0 5px; scale: .992;
+  transition: opacity 160ms ease, translate 180ms ease, scale 180ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete;
+}
+dialog[open] { opacity: 1; translate: none; scale: none; }
+dialog:not([open]) { pointer-events: none; }
+dialog::backdrop { opacity: 0; transition: opacity 165ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete; }
+dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+  dialog[open] { opacity: 0; translate: 0 5px; scale: .992; }
+  dialog[open]::backdrop { opacity: 0; }
 }
 @keyframes citadela-panel-in { from { opacity: .7; } to { opacity: 1; } }
 @keyframes citadela-row-in { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: none; } }
 body[data-startup="revealing"] .app-shell { animation: citadela-workspace-in 230ms ease-out both; }
 @keyframes citadela-workspace-in { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  body[data-startup="revealing"] .app-shell { animation: none; }
-}
+
 .optical-edge-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(78px,1fr)); gap: .45rem; margin-block: .4rem; }
 .optical-edge-fields label { display: grid; gap: .2rem; font-size: .73rem; }
 .optical-edge-fields input { min-width: 0; width: 100%; }
@@ -1520,9 +1510,7 @@ body[data-startup="revealing"] .app-shell { animation: citadela-workspace-in 230
 #ideEspControls :is(input[type="number"], select) { max-width: 13rem; }
 #ideEspHttpResult:empty { display: none; }
 #ideEspHttpResult, #ideSimSerial { background: var(--ide-console); color: var(--ide-console-text); border-radius: 6px; padding: 6px; }
-@media (prefers-reduced-motion: reduce) {
-  .ide-ai-panel :is(.scheme-ai-aura, .scheme-ai-rim, .scheme-ai-rim::after) { animation: none; }
-}
+
 input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 .view-tabs { position: relative; }
 .view-tabs-group { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
@@ -1539,7 +1527,7 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
   .view-tabs .view-popout { font-size: 0; padding-inline: 7px; }
   .view-tabs .view-popout span { font-size: 13px; }
 }
-@media (prefers-reduced-motion: reduce) { .view-tab-label { transition: none; } }
+
 .workspace:has(.studio-panel:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
 .workspace:has(.studio-panel:not([hidden])) :is(.palette-panel, .detail-panel, .editor-toolbar, #inspectElectrons, #popoutPreview) { display: none; }
 .stage:has(.studio-panel:not([hidden])) > :is(#viewport, #schematicViewport, .preview-only, .viewport-vignette, .workspace-scale) { display: none !important; }
@@ -1621,7 +1609,7 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 @keyframes lesson-pulse { to { opacity: .48; } }
 @keyframes lesson-spin { to { transform: rotate(360deg); } }
 @media (max-width: 650px) { .workspace-lesson { grid-template-columns: 1fr; } }
-@media (prefers-reduced-motion: reduce) { .lesson-picture * { animation: none !important; } }
+
 @media (max-width: 800px) { .studio-panel { grid-template-columns: minmax(0, 1fr) 230px; } .view-inspect, .view-popout { max-width: 112px; } }
 
 /* Workspace motion uses stable grid tracks so the canvas resizes throughout the transition. */
@@ -1673,11 +1661,7 @@ dialog[open]::backdrop { opacity: 1; }
   dialog[open] { opacity: 0; translate: 0 7px; scale: .99; }
   dialog[open]::backdrop { opacity: 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  :root { --motion-fast: 0ms; --motion-panel: 0ms; }
-  .workspace[data-modular] > :is(.palette-panel, .detail-panel), .workspace-panel-controls,
-  .view-tabs-group .view-tab .view-tab-label, dialog, dialog::backdrop { transition: none !important; }
-}
+
 
 .citadela-file-manager { width: min(840px, calc(100vw - 32px)); padding: 18px; }
 .citadela-file-manager header span { font-size: 11px; color: var(--muted); font-weight: 720; }
@@ -1744,23 +1728,21 @@ dialog[open]::backdrop { opacity: 1; }
   .workspace-panel-controls .view-inspect { padding-inline: 5px; font-size: 10px; }
 }
 .studio-panel > .studio-canvas[hidden], .gear-3d-host[hidden] { display: none; }
-@media (prefers-reduced-motion: no-preference) {
-  :is(.workspace, .workspace-modal) :is(input:not([type="range"]), select, textarea) {
-    transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
-  }
-  :is(.workspace, .workspace-modal) details { interpolate-size: allow-keywords; }
-  :is(.workspace, .workspace-modal) details::details-content {
-    block-size: 0;
-    opacity: 0;
-    overflow: clip;
-    transition: block-size 240ms var(--motion-ease), opacity 180ms ease, content-visibility 240ms allow-discrete;
-  }
-  :is(.workspace, .workspace-modal) details[open]::details-content { block-size: auto; opacity: 1; }
-  :is(.context-toolbar, .pcb-toolbar, .ide-action-row, .cnc-context-menu, .electron-microscope, .gear-3d-host):not([hidden]) {
-    animation: citadela-row-in 220ms var(--motion-ease);
-  }
-  .file-list .file-row:focus-visible { transition: background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
+:is(.workspace, .workspace-modal) :is(input:not([type="range"]), select, textarea) {
+  transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
 }
+:is(.workspace, .workspace-modal) details { interpolate-size: allow-keywords; }
+:is(.workspace, .workspace-modal) details::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  transition: block-size 240ms var(--motion-ease), opacity 180ms ease, content-visibility 240ms allow-discrete;
+}
+:is(.workspace, .workspace-modal) details[open]::details-content { block-size: auto; opacity: 1; }
+:is(.context-toolbar, .pcb-toolbar, .ide-action-row, .cnc-context-menu, .electron-microscope, .gear-3d-host):not([hidden]) {
+  animation: citadela-row-in 220ms var(--motion-ease);
+}
+.file-list .file-row:focus-visible { transition: background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
 
 .cnc-recovery { border: 1px solid var(--line); border-radius: 9px; margin-block: 8px; padding: 8px; font-size: 11px; }
 .cnc-recovery summary { cursor: pointer; color: var(--brand-dark); font-weight: 720; }
@@ -1869,7 +1851,28 @@ html, body, .app-shell, .workspace, .optical-viewport, .project-area { overflow:
 #opticalEvidenceImage { width: 100%; max-height: min(330px,50vh); object-fit: contain; background: #173231; }
 .model-selection-box { position: absolute; z-index: 4; pointer-events: none; border: 1px solid #197a70; background: #43b9a52d; }
 .model-selection-count, [data-wind-shot] { color: var(--brand-dark); font-size: 11px; }
-#aeroViewport .studio-canvas { cursor: crosshair; }
+#aeroViewport[data-particle-ray] .studio-canvas { cursor: crosshair; }
+.particle-switch { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.particle-switch input { appearance: none; width: 34px; height: 18px; border-radius: 12px; border: 1px solid #649e91;
+  background: #dcece7; position: relative; margin: 0; cursor: pointer; transition: background var(--motion-fast) ease; }
+.particle-switch input::before { content: ''; position: absolute; width: 12px; height: 12px; top: 2px; left: 2px; border-radius: 50%;
+  background: white; box-shadow: 0 1px 3px #12443e66; transition: translate var(--motion-fast) var(--motion-ease); }
+.particle-switch input:checked { background: #257868; }
+.particle-switch input:checked::before { translate: 16px 0; }
+.numeric-slider { display: inline-grid; grid-template-columns: minmax(24px, 1fr) minmax(32px, 6em); gap: 5px;
+  align-items: center; width: 100%; min-width: 0; max-width: 100%; align-self: center; }
+.numeric-slider-number-first input[type=range] { grid-column: 1; grid-row: 1; }
+.numeric-slider-number-first input:not([type=range]) { grid-column: 2; grid-row: 1; }
+.numeric-slider-expression { grid-template-columns: minmax(24px, 1fr) minmax(64px, 8em); }
+.numeric-slider-expression input:not([type=range]) { width: 100%; min-width: 0; }
+.numeric-slider input[type=range] { width: 100%; min-width: 0; max-width: 100%; height: 16px;
+  padding: 0; margin: 0; accent-color: var(--brand); }
+.numeric-slider input[type=number] { appearance: textfield; width: 100%; min-width: 0; max-width: 100%; font-size: 11px;
+  text-align: end; padding: 2px 4px; background: #f7fffd; color: var(--brand-dark); border: 1px solid #badbd1;
+  border-radius: 5px; font-variant-numeric: tabular-nums; }
+.numeric-slider input[type=number]::-webkit-inner-spin-button { appearance: none; }
+.numeric-slider input[type=number]:focus { background: white; outline: 2px solid #258c7f; outline-offset: -1px; }
+.pcb-size-field .numeric-slider { width: 98px; grid-template-columns: minmax(35px, 1fr) 40px; }
 #engineeringAdvanced { flex: 1 0 100%; }
 .engineering-mouse-guide { position: absolute; z-index: 1; bottom: 8px; left: 10px; max-width: min(390px,85%); margin: 0;
   padding: 6px 9px; font-size: 11px; border-radius: 6px; background: #f7fffdde; color: var(--brand-dark); pointer-events: none; }

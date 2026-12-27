@@ -1165,29 +1165,38 @@ ipcMain.handle('ai:shape-program', async (event, prompt, requestedModel, repair)
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000) throw new Error('Enter a modeling request under 2,000 characters.');
   const { base, model, reason } = await resolveLocalAiModel(requestedModel);
   if (!model) return { available: false, reason };
-  const { solidCatalog } = await import('../src/solidCatalog.js');
-  const system = [
+  try {
+    const [{ solidNames }, { compileShapeProgram }] = await Promise.all([
+      import('../src/solidDefinitions.js'), import('../src/shapeProgram.js'),
+    ]);
+    const system = [
     'Write a Citadela geometry program as JSON only, in millimetres. Use {"solids":[expression,...]}, maximum 12 output bodies. Y is up. Build the actual requested geometry with sensible dimensions.',
-    'Primitive expression {"op":"primitive","shape":"Box","size":[width,height,depth]}. Valid shape names: ' + [...solidCatalog.keys()].join(', '),
+    'Primitive expression {"op":"primitive","shape":"Box","size":[width,height,depth]}. Valid shape names: ' + [...solidNames].join(', '),
     'Every expression may include optional pos [x,y,z], rot [x,y,z] degrees and color six digit hex.',
     'Use {"op":"union","items":[a,b,...]}, {"op":"subtract","items":[body,cutter]}, {"op":"intersect","items":[a,b]}. Keep interacting solids overlapping deliberately. A cutter for a through hole extends past both sides.',
     'Linear repeat {"op":"linear","count":4,"step":[12,0,0],"item":expression}. Radial repeat {"op":"radial","count":8,"degrees":360,"item":expression} rotates the item and its offset around Y. Both join repeated shapes, so use separate output solids for independent parts.',
     'Use {"op":"loft","sections":[{"y":0,"points":[[x,z], ...]}, {"y":25,"points":[[x,z], ...]}]} for custom closed profiles, tapered, swept or stepped shapes. Use matching vertex counts and order, no duplicate last point, 3–72 points per ring, ascending Y.',
     'Use at most 50 expanded primitive pieces and keep scale and references feasible. Do not output JavaScript, imports, file operations or prose.',
-  ].join('\n');
-  try {
-    const response = await localAiRequest(base, '/api/chat', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, stream: false, format: 'json', keep_alive: '5m', think: false,
-        options: { temperature: .15, num_ctx: 8192, num_predict: 4200 },
-        messages: [{ role: 'system', content: system }, { role: 'user', content: prompt.trim() +
-          (typeof repair === 'string' && repair.trim() ? '\nFix the previous geometry error: ' + repair.slice(0, 380) : '') }] }),
-    }, 240000);
-    const code = response?.message?.content;
-    if (typeof code !== 'string' || code.length > 60000) throw new Error('The model did not return a bounded geometry program.');
-    const { compileShapeProgram } = await import('../src/shapeProgram.js');
-    compileShapeProgram(code);
-    return { available: true, model, code: JSON.stringify(JSON.parse(code), null, 2) };
+    ].join('\n');
+    const messages = [{ role: 'system', content: system }, { role: 'user', content: prompt.trim() +
+      (typeof repair === 'string' && repair.trim() ? '\nFix this geometry error: ' + repair.slice(0, 380) : '') }];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await localAiRequest(base, '/api/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, stream: false, format: 'json', keep_alive: '5m', think: false,
+          options: { temperature: .15, num_ctx: 8192, num_predict: 4200 }, messages }),
+      }, 110000);
+      const code = response?.message?.content;
+      try {
+        if (typeof code !== 'string' || code.length > 60000) throw new Error('The model did not return a complete geometry program.');
+        compileShapeProgram(code);
+        return { available: true, model, code: JSON.stringify(JSON.parse(code), null, 2) };
+      } catch (error) {
+        if (attempt) throw error;
+        messages.push({ role: 'assistant', content: String(code ?? '').slice(0, 7000) },
+          { role: 'user', content: `Return a corrected complete JSON geometry program. Validation failed: ${error.message.slice(0, 360)}` });
+      }
+    }
   } catch (error) {
     return { available: false, model, reason: String(error.message).slice(0, 390) };
   }

@@ -21,13 +21,12 @@ export function installTutorials(getSelection, getCustomParts, getWorkspace) {
   const library = byId('tutorialLibrary'), search = byId('tutorialSearch'), panel = byId('tutorialCircuit');
   const controls = byId('tutorialControls'), readings = byId('tutorialReadings'), pins = byId('tutorialPins');
   const graph = byId('tutorialGraphPath'), run = byId('tutorialRun');
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const pulseMode = byId('tutorialPulseMode');
   let view, lesson, selected = 'resistor', state, running = false, timer, history = [], traces;
   const limit = 100;
   const workspaces = installWorkspaceLessons({ dialog, circuit: dialog.querySelector('.tutorial-layout'), getWorkspace,
     onCircuit(visible) {
-      if (visible) { select(getSelection()?.type || selected); setRunning(!reduced.matches); }
+      if (visible) { select(getSelection()?.type || selected); setRunning(true); }
       else setRunning(false);
     } });
 
@@ -66,9 +65,9 @@ export function installTutorials(getSelection, getCustomParts, getWorkspace) {
       const flowing = Math.abs(current) > SIGNAL_VISIBLE_CURRENT_A;
       if (!flowing && Math.abs(voltage) < .35) return [];
       const polarity = flowing ? Math.sign(current) : Math.sign(voltage);
-      if (running && !reduced.matches) trace.offset = advancePulseOffset(trace.offset, trace.pitch, polarity, .073);
+      if (running) trace.offset = advancePulseOffset(trace.offset, trace.pitch, polarity, .073);
       return [{ ...trace, color: polarity < 0 && flowing ? '#d87632' : flowing ? '#0da896' : '#8d71d5',
-        intensity: flowing ? .94 : .62, staticPulse: reduced.matches }];
+        intensity: flowing ? .94 : .62 }];
     }) : [];
     view.render(signals);
   }

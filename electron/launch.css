@@ -61,7 +61,3 @@ progress::-webkit-progress-bar { background: #fff9; }
 progress::-webkit-progress-value { background: #327682; border-radius: 6px; transition: width 180ms ease-out; }
 html[data-finishing] body { animation: launch-fade 260ms ease-in-out both; }
 @keyframes launch-fade { from { opacity: 1; } to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  html[data-intro] main, html[data-finishing] body { animation: none; }
-  progress::-webkit-progress-value { transition: none; }
-}

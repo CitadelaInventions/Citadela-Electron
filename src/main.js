@@ -28,6 +28,8 @@ import { createProjectStudio, downloadFile } from './projectStudio.js';
 import { createAccountsStudio } from './accountsStudio.js';
 import { installWorkspaceMotion } from './workspaceMotion.js';
 import { installFileManager } from './fileManager.js';
+import { installNumericSliders } from './numericSliders.js';
+import { installGlowMotion } from './glowMotion.js';
 import { installViewNavigation } from './viewNavigation.js';
 import { createContextToolbar } from './contextToolbar.js';
 import { strFromU8 } from 'fflate';
@@ -2490,6 +2492,11 @@ async function open() {
 }
 
 function frame(now) {
+  // Give an open editor dialog a paint opportunity between circuit updates.
+  if (now - lastFrame < 64 && document.querySelector('dialog[open]')) {
+    frameId = requestAnimationFrame(frame);
+    return;
+  }
   const dt = Math.max(0, (now - lastFrame) / 1000);
   lastFrame = now;
   if (!remotePreview && running && !drag) {
@@ -2590,12 +2597,11 @@ function bindEditor(view, container) {
 
 function start() {
   const startup = previewOnly ? null : window.citadelaStartup;
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (startup) {
     document.body.dataset.startup = 'waiting';
-    startup.onReveal((reduced) => {
-      document.body.dataset.startup = reduced === 'underlay' ? 'underlay' : reduced ? 'ready' : 'revealing';
-      if (reduced !== 'underlay') performance.mark('citadela-splash-finished');
+    startup.onReveal((state) => {
+      document.body.dataset.startup = state === 'underlay' ? 'revealing' : 'ready';
+      if (state !== 'underlay') performance.mark('citadela-splash-finished');
     });
     startup.report('workspace');
   }
@@ -2774,13 +2780,13 @@ function start() {
     frameId = requestAnimationFrame(frame);
     if (startup) {
       performance.mark('citadela-workspace-ready');
-      startup.report('ready', reducedMotion);
+      startup.report('ready');
     }
   } catch (error) {
     console.error(error);
     status(error.message, true);
     $('densityStatus').textContent = 'VIEWER UNAVAILABLE';
-    startup?.report?.('degraded', reducedMotion);
+    startup?.report?.('degraded');
   }
 }
 
@@ -3508,6 +3514,8 @@ window.addEventListener('beforeunload', () => {
 
 const workspaceMotion = installWorkspaceMotion(document.querySelector('.workspace'), $('workspacePanelControls'));
 installFileManager();
+installNumericSliders();
+installGlowMotion();
 const aiIntegrity = $('aiIntegrity'), aiIntegrityStatus = $('aiIntegrityStatus');
 if (aiIntegrity) {
   const showIntegrity = (message) => { aiIntegrityStatus.hidden = false; aiIntegrityStatus.textContent = message; };

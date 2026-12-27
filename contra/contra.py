@@ -27,6 +27,7 @@ ARCHIVE_LIMIT = 64 * 1024**2
 ACCOUNT_QUOTA = 5_000_000_000
 DATABASE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Citadela Contra" / "projects.sqlite3"
 LOCAL_CONNECTION = DATABASE.with_name("connection.json")
+LOCAL_PORT = 8765
 USER = re.compile(r"[a-z0-9][a-z0-9_.-]{2,39}")
 PROJECT = re.compile(r"/v1/projects/([\w-]{16})(/join)?", re.ASCII)
 
@@ -283,6 +284,28 @@ def make_server(host, port, db, cert="", key=""):
     return server
 
 
+def advertise_local_server(port):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=LOCAL_CONNECTION.parent,
+                                     prefix="connection-", suffix=".tmp", delete=False) as file:
+        temporary = Path(file.name)
+        json.dump({"port": port}, file)
+    try:
+        temporary.replace(LOCAL_CONNECTION)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def serve_local():
+    """Run the same account-protected API for the signed-in Windows user."""
+    try:
+        with make_server("127.0.0.1", LOCAL_PORT, Storage()) as server:
+            advertise_local_server(server.server_port)
+            server.serve_forever()
+    except OSError as error:
+        DATABASE.with_name("server-error.log").write_text(str(error), encoding="utf-8")
+        raise
+
+
 def desktop(auto_setup=False):
     root = tk.Tk()
     root.title("Citadela Contra Remote Setup" if auto_setup else "Citadela Contra")
@@ -309,7 +332,7 @@ def desktop(auto_setup=False):
     form.pack(fill="x")
     form.columnconfigure(1, weight=1)
     fields = {}
-    for row, (label, default) in enumerate((("Listen address", "127.0.0.1"), ("Port", "8765"), ("TLS certificate", ""), ("TLS key", ""))):
+    for row, (label, default) in enumerate((("Listen address", "127.0.0.1"), ("Port", str(LOCAL_PORT)), ("TLS certificate", ""), ("TLS key", ""))):
         value = fields[label] = tk.StringVar(value=default)
         ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", pady=4)
         ttk.Entry(form, textvariable=value).grid(row=row, column=1, sticky="ew", padx=8)
@@ -345,9 +368,7 @@ def desktop(auto_setup=False):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             status.set(f"{'https' if cert else 'http'}://{host}:{server.server_port} · accepting connections")
             if host in ("127.0.0.1", "localhost") and not cert:
-                temporary = LOCAL_CONNECTION.with_suffix(".tmp")
-                temporary.write_text(json.dumps({"port": server.server_port}), encoding="utf-8")
-                temporary.replace(LOCAL_CONNECTION)
+                advertise_local_server(server.server_port)
         except (ValueError, OSError) as error:
             status.set(str(error))
             if auto_setup and fields["Listen address"].get().strip() == "127.0.0.1":
@@ -419,6 +440,8 @@ def run_app(auto_setup=False):
             fixture = Storage(Path(folder) / "smoke.sqlite3")
             with make_server("127.0.0.1", 0, fixture) as test_server:
                 assert test_server.server_port
+    elif "--serve" in sys.argv and not auto_setup:
+        serve_local()
     else:
         desktop(auto_setup)
 

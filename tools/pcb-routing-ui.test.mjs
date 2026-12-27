@@ -54,8 +54,8 @@ try {
   assert.equal(await trace.locator('.pcb-trace').getAttribute('stroke-width'), '0.8');
   assert.equal(await trace.locator('.pcb-trace-back').count(), 1);
   assert.match(await page.locator('#inspector').textContent(), /Trace T1/);
-  await page.locator('#inspector').getByLabel('Width (mm)').fill('1.1');
-  await page.locator('#inspector').getByLabel('Width (mm)').press('Tab');
+  await page.locator('#inspector').getByRole('spinbutton', { name: /Width \(mm\)/ }).fill('1.1');
+  await page.locator('#inspector').getByRole('spinbutton', { name: /Width \(mm\)/ }).press('Tab');
   await page.locator('#inspector').getByLabel('Display color').fill('#336699');
   assert.equal(await trace.locator('.pcb-trace').getAttribute('stroke-width'), '1.1');
   assert.equal(await trace.locator('.pcb-trace').getAttribute('stroke'), '#336699');
@@ -64,8 +64,8 @@ try {
   assert.equal(await cnc.isVisible(), true);
   assert.equal(await page.locator('#pcbOptionsPanel').isVisible(), false);
   assert.equal(await cnc.getByLabel('Copper layer').inputValue(), 'B.Cu');
-  await cnc.getByLabel(/Trace T1 isolation/).fill('0.45');
-  await cnc.getByLabel(/Trace T1 isolation/).press('Tab');
+  await cnc.getByRole('spinbutton', { name: /Trace T1 isolation/ }).fill('0.45');
+  await cnc.getByRole('spinbutton', { name: /Trace T1 isolation/ }).press('Tab');
   await cnc.getByRole('button', { name: 'Show isolation' }).click();
   assert.ok((await page.locator('.pcb-isolation').getAttribute('d')).endsWith('Z'));
   await page.locator('#pcbBareBoard').click();

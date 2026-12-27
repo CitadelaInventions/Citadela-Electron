@@ -156,18 +156,9 @@ const animations = {
 
 function cutterAt(x, y) { return `<g transform="translate(${x} ${y})">${cutter()}</g>`; }
 
-export function playLesson(picture, workspace, step, reduced) {
+export function playLesson(picture, workspace, step) {
   picture.innerHTML = animations[workspace][step]();
   for (const item of picture.querySelectorAll('[data-travel], [data-enter], [data-draw], [data-turn]')) {
-    if (reduced) {
-      if (item.hasAttribute('data-travel')) {
-        const segment = document.createElementNS(picture.namespaceURI, 'path');
-        segment.setAttribute('d', item.dataset.travel);
-        const point = segment.getPointAtLength(segment.getTotalLength());
-        item.setAttribute('transform', `translate(${point.x} ${point.y})`);
-      }
-      continue;
-    }
     const delay = Number(item.dataset.cue || 0) + 60;
     const timing = { duration: 920, delay, easing: 'cubic-bezier(.23,.73,.27,1)', fill: 'both' };
     if (item.hasAttribute('data-draw')) {

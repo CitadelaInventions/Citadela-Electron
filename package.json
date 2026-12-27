@@ -1,12 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.60.0",
+  "version": "0.61.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Left-click in Aerodynamics to fire a particle burst through the cursor.",
-    "AI Integrity in Options checks for both local Qwen models and downloads missing models through Ollama.",
-    "Engineering opens with mouse-first drawing and face shaping. 3D Modeling supports Ctrl-click, Tab drag selection and group Booleans.",
-    "Component shells preserve their proportions, with a rebuilt DC motor and axial inductor."
+    "Shape Builder works in the packaged app. Invalid programs get a repair attempt before preview.",
+    "Particle Ray can be switched on or off. Click a face to aim from that side and see the shot pitch and yaw.",
+    "Interface motion stays enabled, and bounded numeric controls combine sliders with exact entry.",
+    "Contra can run at Windows sign-in, and releases replace the standard desktop executable."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -76,7 +76,7 @@
       "src/engineeringModel.js",
       "src/sketchConstraints.js",
       "src/shapeProgram.js",
-      "src/solidCatalog.js",
+      "src/solidDefinitions.js",
       "licenses/**/*"
     ],
     "win": {

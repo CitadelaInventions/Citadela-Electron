@@ -1,13 +1,13 @@
 """Copy the packaged Citadela Electron portable app to the Windows desktop."""
 
 import ctypes
-from datetime import datetime
 import json
 from pathlib import Path
 import shutil
 import struct
 import sys
 import tempfile
+import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,15 +47,17 @@ def publish_portable(portable):
                                              delete=False) as copy:
                 staged = Path(copy.name)
                 shutil.copyfileobj(source, copy)
-        try:
-            staged.replace(destination)
-        except PermissionError as error:
-            if not destination.is_file() or error.winerror not in (5, 32):
-                raise
-            # Windows can keep the previous portable executable locked while it runs.
-            timestamp = datetime.now().strftime("%Y-%m-%d %H%M%S-%f")
-            destination = desktop / f"{portable.stem} ({timestamp}).exe"
-            staged.replace(destination)
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                staged.replace(destination)
+                break
+            except PermissionError as error:
+                if not destination.is_file() or error.winerror not in (5, 32):
+                    raise
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"Windows has locked {destination.name}. Close it and retry desktop publishing.") from error
+                time.sleep(.5)
     finally:
         if staged is not None:
             staged.unlink(missing_ok=True)

@@ -41,7 +41,7 @@ try {
     });
     assert.deepEqual(problems, [], 'The packaged app and bundled dependencies must pass their integrity check.');
   }
-  await page.waitForFunction(() => ['ready', 'revealing'].includes(document.body?.dataset.startup));
+  await page.waitForFunction(() => document.body?.dataset.startup === 'ready');
   assert.ok(await page.evaluate(() => performance.getEntriesByName('citadela-splash-finished')[0].startTime -
     performance.getEntriesByName('citadela-workspace-ready')[0].startTime >= 1950), 'The ready splash should stay visible for two extra seconds.');
   assert.equal(await app.evaluate(({ app: electronApp, BrowserWindow, nativeImage }) => {
@@ -132,9 +132,13 @@ try {
   const paused = await sample();
   await page.waitForTimeout(180);
   assert.deepEqual(await sample(), paused);
-  const openedPreview = app.waitForEvent('window');
-  await page.locator('#popoutPreview').click();
-  const previewWindow = await openedPreview;
+  await page.locator('#popoutPreview').press('Enter');
+  let previewWindow;
+  const previewDeadline = Date.now() + 45000;
+  while (!(previewWindow = app.windows().find((view) => view.url().endsWith('?preview=1'))) && Date.now() < previewDeadline) {
+    await page.waitForTimeout(100);
+  }
+  assert.ok(previewWindow, await page.locator('#statusText').textContent());
   await previewWindow.waitForFunction(({ time, wireDrift, interiorDrift }) =>
     document.querySelector('#simulationTime')?.textContent === time &&
     document.querySelector('#electronFlowReadout')?.dataset.absolutePhysicalTravelMeters === wireDrift &&

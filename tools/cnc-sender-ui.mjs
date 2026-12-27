@@ -181,11 +181,11 @@ export async function checkCncSender(page, app, profile) {
     const sender = options.getByRole('tabpanel', { name: 'Sender Options' });
     await sender.getByLabel('Connection driver').selectOption('tcp');
     await sender.getByLabel('Controller host or IP').fill('127.0.0.1');
-    await sender.getByLabel('Controller TCP port').fill(String(port));
-    await sender.getByLabel('Status interval').fill('100');
+    await sender.getByRole('spinbutton', { name: /Controller TCP port/ }).fill(String(port));
+    await sender.getByRole('spinbutton', { name: /Status interval/ }).fill('100');
     await sender.getByRole('button', { name: 'Save sender options' }).click();
     await page.waitForFunction(() => document.getElementById('cncSenderStatus').textContent === 'Sender options saved.');
-    await sender.getByLabel('Pendant web port').fill(String(pendantPort));
+    await sender.getByRole('spinbutton', { name: /Pendant web port/ }).fill(String(pendantPort));
     await sender.getByRole('button', { name: 'Start pendant' }).click();
     await page.waitForFunction(() => document.getElementById('cncPendantStatus').textContent.startsWith('http://127.0.0.1:'));
     const pendantUrl = await page.locator('#cncPendantStatus').textContent();
@@ -313,13 +313,13 @@ export async function checkCncSender(page, app, profile) {
     assert.equal(received.some((block) => /G0X27Y16/.test(block)), false, 'The drill operation must wait for tool change.');
     const next = toolChange.getByRole('button', { name: 'Run next operation' });
     assert.equal(await next.isDisabled(), true);
-    await toolChange.getByLabel('Touch-off height above stock (mm)').fill('1');
+    await toolChange.getByRole('spinbutton', { name: /Touch-off height/ }).fill('1');
     await toolChange.getByRole('button', { name: 'Set work Z here' }).click();
     await page.waitForFunction(() => document.getElementById('cncToolChangeZ').value === '1.000 mm' &&
       document.getElementById('cncToolChangeStatus').textContent.startsWith('Work Z set.'));
     assert.ok(received.includes('G21 G10 L20 P2 Z1'));
     assert.equal(await next.isDisabled(), true, 'Wait for cutter clearance after touching off.');
-    await toolChange.getByLabel('Z jog step (mm)').fill('1.5');
+    await toolChange.getByRole('spinbutton', { name: /Z jog step/ }).fill('1.5');
     await toolChange.getByRole('button', { name: 'Jog Z+', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('cncToolChangeZ').value === '2.500 mm');
     await next.click();
@@ -423,7 +423,7 @@ export async function checkCncSender(page, app, profile) {
     assert.ok(received.includes('N2G4P1') && received.includes('N3G4P1'));
     await page.getByRole('button', { name: 'Edit macros' }).click();
     assert.equal(await editor.getByRole('tab', { name: 'Block code' }).getAttribute('aria-selected'), 'true');
-    assert.equal(await editor.getByLabel('Times').inputValue(), '2');
+    assert.equal(await editor.getByLabel('Times', { exact: true }).inputValue(), '2');
     await options.getByRole('button', { name: 'Close options' }).click();
 
     const storedMacro = await page.evaluate(() => JSON.parse(localStorage.getItem('citadela-cnc-macros')).find((item) => item.name === 'Block repeat'));
@@ -486,11 +486,11 @@ export async function checkCncSender(page, app, profile) {
     await ai.getByRole('button', { name: 'Run reviewed plan' }).click();
     await toolChange.waitFor();
     assert.equal(received.filter((block) => /G0X27Y16/.test(block)).length, drillBefore);
-    await toolChange.getByLabel('Touch-off height above stock (mm)').fill('1');
+    await toolChange.getByRole('spinbutton', { name: /Touch-off height/ }).fill('1');
     await toolChange.getByRole('button', { name: 'Set work Z here' }).click();
     await page.waitForFunction(() => document.getElementById('cncToolChangeZ').value === '1.000 mm' &&
       document.getElementById('cncToolChangeStatus').textContent.startsWith('Work Z set.'));
-    await toolChange.getByLabel('Z jog step (mm)').fill('2');
+    await toolChange.getByRole('spinbutton', { name: /Z jog step/ }).fill('2');
     await toolChange.getByRole('button', { name: 'Jog Z+', exact: true }).click();
     await next.click();
     await toolChange.waitFor({ state: 'hidden' });
@@ -570,7 +570,9 @@ export async function checkSchemeAiActivity(page) {
   await page.locator('#generateScheme').click();
   await page.waitForFunction(() => !document.getElementById('schemeAssistantDialog').open ||
     document.getElementById('schemeAssistantStatus').classList.contains('is-error'));
-  assert.equal(await dialog.isVisible(), false, await page.locator('#schemeAssistantStatus').textContent());
+  assert.equal(await page.locator('#schemeAssistantDialog').evaluate((element) => element.open), false,
+    await page.locator('#schemeAssistantStatus').textContent());
+  await dialog.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'AI activity', exact: true }).click();
   assert.match(await dialog.locator('#schemeAiLog').textContent(), /Model grouped the design/);
   assert.match(await dialog.locator('#schemeAiLog').textContent(), /Schematic verified/);
@@ -614,7 +616,9 @@ export async function checkAiArduino(page) {
     const recent = (await dialog.locator('#schemeAiLog li').allTextContents()).slice(-12);
     throw new Error(`The Arduino draft did not finish.\n${recent.join('\n')}`, { cause: error });
   }
-  assert.equal(await dialog.isVisible(), false, await page.locator('#schemeAssistantStatus').textContent());
+  assert.equal(await page.locator('#schemeAssistantDialog').evaluate((element) => element.open), false,
+    await page.locator('#schemeAssistantStatus').textContent());
+  await dialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(async () => (await window.previewSync.latest()).components.some((part) =>
     part.id === 'U1' && /^:/.test(part.firmware?.hex || '') && part.firmware?.source.includes('pinMode(9, OUTPUT)')));
   await page.getByRole('button', { name: 'AI activity', exact: true }).click();
@@ -629,7 +633,7 @@ export async function checkPcbTransfer(page) {
   await page.getByRole('tab', { name: 'CNC Manufacturing' }).click();
   const global = page.getByLabel('Use fixed isolation for all traces');
   await global.check();
-  const width = page.getByLabel(/Fixed trace isolation/);
+  const width = page.getByRole('spinbutton', { name: /Fixed trace isolation/ });
   await width.fill('.45');
   await width.press('Tab');
   assert.equal(await width.inputValue(), '0.45');

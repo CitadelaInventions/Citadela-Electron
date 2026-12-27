@@ -720,6 +720,7 @@ try {
     throw new Error('Ask AI did not focus the prompt field');
   }
   const aura = page.locator('#schemeAssistantDialog .scheme-ai-aura');
+  const rim = page.locator('#schemeAssistantDialog .scheme-ai-rim');
   const surface = page.locator('#schemeAssistantDialog .scheme-assistant-surface');
   if (await aura.count() !== 1 || await surface.count() !== 1 ||
       await aura.getAttribute('aria-hidden') !== 'true') {
@@ -727,20 +728,16 @@ try {
   }
   const glowStyle = await aura.evaluate((element) => ({
     pointerEvents: getComputedStyle(element).pointerEvents,
-    animationName: getComputedStyle(element).animationName,
+    running: element.hasAttribute('data-glow-clock'),
   }));
-  if (glowStyle.pointerEvents !== 'none' || glowStyle.animationName === 'none') {
+  if (glowStyle.pointerEvents !== 'none' || !glowStyle.running) {
     throw new Error(`Ask AI glow is not a non-interactive animation: ${JSON.stringify(glowStyle)}`);
   }
   await page.screenshot({ path: path.join(qaDir, 'ai-prompt-dialog.png') });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const reducedGlowAnimation = await aura.evaluate((element) =>
-    getComputedStyle(element).animationName);
-  const reducedSurfaceAnimation = await surface.evaluate((element) =>
-    getComputedStyle(element).animationName);
-  if (reducedGlowAnimation !== 'none' || reducedSurfaceAnimation !== 'none') {
-    throw new Error('Ask AI animation ignores reduced-motion preference');
-  }
+  const angle = await rim.evaluate((element) => Number.parseFloat(getComputedStyle(element).getPropertyValue('--ai-base-angle')));
+  await page.waitForFunction((initial) => Math.abs(Number.parseFloat(getComputedStyle(
+    document.querySelector('#schemeAssistantDialog .scheme-ai-rim')).getPropertyValue('--ai-base-angle')) - initial) > 5, angle);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.locator('#closeSchemeAssistant').click();
   await previewWindow.close();

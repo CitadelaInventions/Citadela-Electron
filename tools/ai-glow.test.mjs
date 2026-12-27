@@ -1,20 +1,24 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { _electron as electron } from 'playwright-core';
-import { firstWorkspaceWindow } from './workspace-window.mjs';
+import { firstWorkspaceWindow, showCircuitTools } from './workspace-window.mjs';
 import electronPath from 'electron';
 
 const root = path.resolve(import.meta.dirname, '..');
-const executable = process.env.ELECTRON_EXECUTABLE;
+const executable = process.argv[2] || process.env.ELECTRON_EXECUTABLE;
+const profile = await mkdtemp(path.join(tmpdir(), 'citadela-glow-'));
 const app = await electron.launch({
   executablePath: executable ? path.resolve(root, executable) : electronPath,
-  args: executable ? [] : ['.'], cwd: root,
+  args: [...(executable ? [] : ['.']), `--user-data-dir=${profile}`], cwd: root,
 });
 
 try {
   const page = await firstWorkspaceWindow(app);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.locator('#openSchemeAssistant').click();
+  await showCircuitTools(page);
+  await page.locator('#openSchemeAssistant').press('Enter');
   const aura = page.locator('#schemeAssistantDialog .scheme-ai-aura');
   const rim = page.locator('#schemeAssistantDialog .scheme-ai-rim');
   const surface = page.locator('#schemeAssistantDialog .scheme-assistant-surface');
@@ -31,14 +35,14 @@ try {
       const style = getComputedStyle(node);
       return {
         angle: Number.parseFloat(style.getPropertyValue('--ai-base-angle')),
-        animation: style.animationName,
+        running: node.hasAttribute('data-glow-clock'),
         gradient: style.backgroundImage,
       };
     });
     const first = await readMotion();
     await page.waitForTimeout(1700);
     const second = await readMotion();
-    assert.equal(first.animation, 'scheme-rim-spectrum');
+    assert.ok(first.running && second.running);
     assert.ok(Number.isFinite(first.angle) && Number.isFinite(second.angle));
     assert.ok(Math.abs(second.angle - first.angle) > 5,
       `The installed rim did not move: ${JSON.stringify({ first, second })}`);
@@ -46,10 +50,13 @@ try {
       (first.gradient.match(/conic-gradient/g) || []).length >= 4,
     'The installed rim must contain the moving colour layers.');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    assert.equal(await aura.evaluate((node) => getComputedStyle(node).animationName), 'none');
-    assert.equal(await rim.evaluate((node) => getComputedStyle(node).animationName), 'none');
+    assert.equal(await aura.getAttribute('data-glow-clock'), '');
+    assert.equal(await rim.getAttribute('data-glow-clock'), '');
+    const continued = await readMotion();
+    await page.waitForTimeout(900);
+    assert.ok(Math.abs((await readMotion()).angle - continued.angle) > 5);
     console.log(JSON.stringify({ packaged: true, firstAngle: first.angle,
-      secondAngle: second.angle, gradientLayers: 4, reducedMotion: true }));
+      secondAngle: second.angle, gradientLayers: 4, remainsAnimated: true }));
   } else {
   await page.screenshot({ path: path.join(root, 'qa', 'ai-glow-in-app.png') });
   // Keep the backdrop static so frame differences come from the Ask AI glow.
@@ -144,18 +151,17 @@ try {
   `The edge glow needs multiple moving colour families: ${JSON.stringify(moving)}`);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  assert.equal(await aura.evaluate((node) => getComputedStyle(node).animationName), 'none');
-  assert.equal(await rim.evaluate((node) => getComputedStyle(node).animationName), 'none');
-  assert.equal(await surface.evaluate((node) => getComputedStyle(node).animationName), 'none');
+  assert.equal(await aura.getAttribute('data-glow-clock'), '');
+  assert.equal(await rim.getAttribute('data-glow-clock'), '');
   await page.waitForTimeout(450);
   const reducedFirst = await capture('ai-glow-reduced.png');
   await page.waitForTimeout(900);
   const reducedSecond = await capture('ai-glow-reduced-second.png');
-  const still = await compare(reducedFirst, reducedSecond);
-  assert.ok(still.changedFraction < .005 && still.meanDelta < 1,
-    `Reduced motion must freeze the glow: ${JSON.stringify(still)}`);
-  console.log(JSON.stringify({ moving, reducedMotion: still }));
+  const continued = await compare(reducedFirst, reducedSecond);
+  assert.ok(continued.changedFraction > .015, `The Windows animation preference must leave the glow moving: ${JSON.stringify(continued)}`);
+  console.log(JSON.stringify({ moving, continued }));
   }
 } finally {
-  await app.close();
+  try { await app.close(); }
+  finally { await rm(profile, { recursive: true, force: true, maxRetries: 5 }); }
 }

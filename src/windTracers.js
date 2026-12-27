@@ -31,6 +31,7 @@ export function createWindTracers(scene, render) {
     age: 0, contact: 0,
   });
   const records = Array.from({ length: capacity }, record), bursts = Array.from({ length: burstCapacity }, record);
+  for (const particle of bursts) particle.heading = new THREE.Vector3();
   const flow = new THREE.Vector3(1, 0, 0), right = new THREE.Vector3(), up = new THREE.Vector3(), origin = new THREE.Vector3();
   const axis = new THREE.Vector3(), normal = new THREE.Vector3(), turn = new THREE.Vector3(), sample = new THREE.Vector3();
   const ray = new THREE.Raycaster();
@@ -69,8 +70,9 @@ export function createWindTracers(scene, render) {
       const { point, velocity, old } = particle, step = jet ? jetStep : streamStep;
       particle.age += dt; particle.contact = Math.max(0, particle.contact - dt * .38);
       sample.subVectors(point, origin);
-      if (sample.dot(flow) > run || Math.abs(sample.dot(right)) > width * 1.5 || Math.abs(sample.dot(up)) > width * 1.5 ||
-          particle.age > (jet ? 5 : 16)) {
+      const outside = jet ? sample.lengthSq() > (run * 2.7) ** 2 :
+        sample.dot(flow) > run || Math.abs(sample.dot(right)) > width * 1.5 || Math.abs(sample.dot(up)) > width * 1.5;
+      if (outside || particle.age > (jet ? 5 : 16)) {
         if (jet) {
           [bursts[i - ambient], bursts[burstCount - 1]] = [bursts[burstCount - 1], particle];
           burstCount--; nextBurst = 0; i--; continue;
@@ -79,7 +81,10 @@ export function createWindTracers(scene, render) {
       }
       for (let k = history - 1; k > 0; k -= 1) old[k].copy(old[k - 1]);
       old[0].copy(point);
-      velocity.lerp(flow, dt * (particle.contact ? .58 : jet ? 1.4 : 2.8)).normalize();
+      if (jet) {
+        if (!particle.hit) velocity.lerp(particle.heading, dt * .34).normalize();
+        else if (speed > 0) velocity.lerp(flow, dt * .38).normalize();
+      } else velocity.lerp(flow, dt * (particle.contact ? .58 : 2.8)).normalize();
       ray.set(point, velocity); ray.far = step + width * .075;
       let near = null;
       for (const entry of solids) {
@@ -93,11 +98,13 @@ export function createWindTracers(scene, render) {
         normal.copy(hit.face.normal);
         if (normal.dot(velocity) > 0) normal.negate();
         axis.subVectors(point, entry.center);
-        axis.addScaledVector(flow, -axis.dot(flow));
+        const direction = jet ? particle.heading : flow;
+        axis.addScaledVector(direction, -axis.dot(direction));
         if (axis.lengthSq() < .01) axis.copy(i % 2 ? right : up).multiplyScalar(i % 4 < 2 ? 1 : -1);
         turnAlongSurface(velocity, normal, axis, turn);
         velocity.copy(turn);
         particle.contact = 1;
+        if (jet) particle.hit = true;
         point.addScaledVector(normal, step * .14);
       }
       point.addScaledVector(velocity, step);
@@ -156,18 +163,23 @@ export function createWindTracers(scene, render) {
     previous = 0;
     if (playing && speed > 0 && !frame) frame = requestAnimationFrame(tick);
   }
-  function launch(target) {
+  function launch(target, direction) {
     sample.subVectors(target, origin);
-    const along = sample.dot(flow), side = sample.dot(right), height = sample.dot(up);
-    if (Math.abs(side) > width * 1.45 || Math.abs(height) > width * 1.45 || Math.abs(along) > run * 1.4) return false;
-    const travel = Math.max(-run * 1.08, Math.min(run * .85, along) - Math.max(12, run * .42));
+    if (sample.lengthSq() > (run * 1.55) ** 2 || direction.lengthSq() < .5) return false;
+    const heading = direction.clone().normalize(), across = new THREE.Vector3(0, 1, 0);
+    if (Math.abs(heading.dot(across)) > .95) across.set(0, 0, 1);
+    across.cross(heading).normalize();
+    const vertical = new THREE.Vector3().crossVectors(heading, across);
+    const nozzle = target.clone().addScaledVector(heading, -Math.max(14, run * .42));
     for (let i = 0; i < 80; i++) {
       const particle = bursts[burstCount < burstCapacity ? burstCount++ : nextBurst++ % burstCapacity];
-      const spread = Math.max(.9, width * .065), angle = Math.random() * Math.PI * 2, radius = Math.sqrt(Math.random());
-      particle.point.copy(origin).addScaledVector(flow, travel - Math.random() * spread * 2)
-        .addScaledVector(right, side + Math.cos(angle) * radius * spread).addScaledVector(up, height + Math.sin(angle) * radius * spread);
-      particle.velocity.copy(flow).addScaledVector(right, Math.cos(angle) * radius * .14)
-        .addScaledVector(up, Math.sin(angle) * radius * .14).normalize();
+      const spread = Math.max(.7, width * .036), angle = Math.random() * Math.PI * 2, radius = Math.sqrt(Math.random());
+      particle.point.copy(nozzle).addScaledVector(heading, -Math.random() * spread * 2)
+        .addScaledVector(across, Math.cos(angle) * radius * spread).addScaledVector(vertical, Math.sin(angle) * radius * spread);
+      particle.heading.copy(heading);
+      particle.velocity.copy(heading).addScaledVector(across, Math.cos(angle) * radius * .035)
+        .addScaledVector(vertical, Math.sin(angle) * radius * .035).normalize();
+      particle.hit = false;
       particle.age = particle.contact = 0;
       for (const point of particle.old) point.copy(particle.point);
     }

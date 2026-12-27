@@ -4,13 +4,8 @@ const percent = document.getElementById('launchPercent');
 const splash = document.querySelector('main');
 
 window.citadelaLaunch.onIntro(() => {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    document.documentElement.dataset.intro = '';
-    requestAnimationFrame(() => requestAnimationFrame(window.citadelaLaunch.introduced));
-  } else {
-    splash.addEventListener('animationend', () => window.citadelaLaunch.introduced(), { once: true });
-    document.documentElement.dataset.intro = '';
-  }
+  splash.addEventListener('animationend', () => window.citadelaLaunch.introduced(), { once: true });
+  document.documentElement.dataset.intro = '';
 });
 
 window.citadelaLaunch.onStatus(({ label, value, finishing }) => {

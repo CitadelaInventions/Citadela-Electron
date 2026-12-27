@@ -4,18 +4,18 @@ contextBridge.exposeInMainWorld('citadelaWindow', {
   control: (action) => ipcRenderer.send('window:control', action),
 });
 
-let reducedMotion;
+let launchReveal;
 let onLaunchReveal;
-ipcRenderer.on('launch:reveal', (_event, reduced) => {
-  reducedMotion = reduced;
-  onLaunchReveal?.(reduced);
+ipcRenderer.on('launch:reveal', (_event, state) => {
+  launchReveal = state;
+  onLaunchReveal?.(state);
 });
 contextBridge.exposeInMainWorld('citadelaStartup', {
   onMaintenance(callback) { ipcRenderer.on('startup:maintenance', (_event, message) => callback(message)); },
-  report: (stage, reduced) => ipcRenderer.send('launch:progress', stage, reduced),
+  report: (stage) => ipcRenderer.send('launch:progress', stage),
   onReveal: (callback) => {
     onLaunchReveal = callback;
-    if (reducedMotion !== undefined) callback(reducedMotion);
+    if (launchReveal !== undefined) callback(launchReveal);
   },
 });
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { solidCatalog } from './solidCatalog.js';
+import { solidNames } from './solidDefinitions.js';
 
 export const modelingLanguage = 'Citadela shape program';
 const binary = { union: 'Union', subtract: 'Subtract', intersect: 'Intersect' };
@@ -78,7 +78,7 @@ export function compileShapeProgram(input) {
     if (!node || --remaining < 0 || depth > 7 || typeof node !== 'object') throw new Error('The program exceeds its geometry or nesting budget.');
     let body;
     if (node.op === 'primitive') {
-      if (!solidCatalog.has(node.shape)) throw new Error('Unknown primitive ' + node.shape + '.');
+      if (!solidNames.has(node.shape)) throw new Error('Unknown primitive ' + node.shape + '.');
       body = { id: id(), shape: node.shape, size: triple(node.size, .1, 500, 'Primitive size'), position: [0, 0, 0], angles: [0, 0, 0] };
       if (Number.isInteger(node.detail)) body.detail = scalar(node.detail, 4, 96, 'Detail');
     } else if (node.op === 'loft') body = loft(node.sections);

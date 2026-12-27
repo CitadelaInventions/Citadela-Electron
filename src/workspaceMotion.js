@@ -1,6 +1,5 @@
 export function installWorkspaceMotion(workspace, controls) {
   const stage = workspace.querySelector('.stage');
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const buttons = [...controls.querySelectorAll('button')];
   let viewAnimation;
   let closed;
@@ -32,7 +31,7 @@ export function installWorkspaceMotion(workspace, controls) {
   return {
     changeView(next) {
       apply(next);
-      if (stage.dataset.view === next || reduced.matches) return;
+      if (stage.dataset.view === next) return;
       viewAnimation?.cancel();
       viewAnimation = stage.animate([{ opacity: .48 }, { opacity: 1 }],
         { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });

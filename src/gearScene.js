@@ -30,7 +30,6 @@ export function createGearScene(host, outline, contactLines) {
   const objects = new Map(), stress = new THREE.Group();
   scene.add(stress);
   let frame, goal, targetId;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const render = () => { if (!host.hidden && host.clientWidth > 1) renderer.render(scene, camera); };
   function resize() {
     if (host.hidden || host.clientWidth < 2 || host.clientHeight < 2) return;
@@ -46,8 +45,8 @@ export function createGearScene(host, outline, contactLines) {
     frame = undefined;
     if (host.hidden || !goal) return;
     const spherical = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
-    spherical.theta = THREE.MathUtils.lerp(spherical.theta, goal.theta, reduced.matches ? 1 : .22);
-    spherical.phi = THREE.MathUtils.lerp(spherical.phi, goal.phi, reduced.matches ? 1 : .22);
+    spherical.theta = THREE.MathUtils.lerp(spherical.theta, goal.theta, .22);
+    spherical.phi = THREE.MathUtils.lerp(spherical.phi, goal.phi, .22);
     const done = Math.abs(spherical.theta - goal.theta) + Math.abs(spherical.phi - goal.phi) < .001;
     if (done) { spherical.theta = goal.theta; spherical.phi = goal.phi; }
     camera.position.setFromSpherical(spherical).add(orbit.target);

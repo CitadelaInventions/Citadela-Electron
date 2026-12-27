@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { _electron as electron } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
 import { readProject, writeProject } from '../src/projectStudio.js';
@@ -12,6 +13,24 @@ const profile = await mkdtemp(path.join(os.tmpdir(), 'ct-studio-'));
 const executable = process.argv[2];
 let app;
 let contra;
+let shapeServer, shapeRequests = 0;
+const testShapeModel = 'qwen3.5:9b-q3_K_M';
+async function localShapeFixture() {
+  shapeServer = createServer((request, response) => {
+    response.setHeader('content-type', 'application/json');
+    if (request.url === '/api/tags') return response.end(JSON.stringify({ models: [{ name: testShapeModel, size: 4700000000 }] }));
+    if (request.url !== '/api/chat') { response.statusCode = 404; return response.end('{}'); }
+    request.resume();
+    request.on('end', () => {
+      const shape = ++shapeRequests === 1 ? 'missing primitive' : 'Rounded box';
+      response.end(JSON.stringify({ message: { content: JSON.stringify({
+        solids: [{ op: 'primitive', shape, size: [20, 10, 4], pos: [25, 5, 0] }],
+      }) } }));
+    });
+  });
+  await new Promise((resolve) => shapeServer.listen(0, '127.0.0.1', resolve));
+  return String(shapeServer.address().port);
+}
 async function fixture(python) {
   contra = spawn(python, [path.join(root, 'tools', 'contra_test.py'), '--fixture', path.join(profile, 'contra-test.sqlite3')],
     { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -23,10 +42,11 @@ async function fixture(python) {
 }
 try {
   const port = process.env.CITADELA_TEST_PYTHON ? await fixture(process.env.CITADELA_TEST_PYTHON) : '';
+  const shapePort = process.env.CITADELA_TEST_SHAPE_AI ? '' : await localShapeFixture();
   app = await electron.launch({
     executablePath: executable ?? path.join(root, 'node_modules/electron/dist/electron.exe'),
     args: [...(executable ? [] : ['.']), `--user-data-dir=${profile}`], cwd: root,
-    env: { ...process.env, ...(port && { CITADELA_CONTRA_PORT: port }) },
+    env: { ...process.env, ...(port && { CITADELA_CONTRA_PORT: port }), ...(shapePort && { CITADELA_LOCAL_AI_PORT: shapePort }) },
   });
   if (!app.windows().length) await app.waitForEvent('window', { timeout: 1500 }).catch(() => {});
   const loading = await app.evaluate(({ BrowserWindow, screen }) => {
@@ -37,6 +57,8 @@ try {
   assert.ok(loading && loading.bounds.width <= 690 && loading.bounds.height <= 415, 'Startup should begin with a small splash window.');
   assert.ok(Math.abs((loading.bounds.x - loading.target.x) * 2 + loading.bounds.width - loading.target.width) <= 2);
   const page = await firstWorkspaceWindow(app);
+  await page.waitForFunction(() => document.body?.dataset.startup === 'ready');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   assert.equal(await page.locator('.view-tabs-group').evaluate((node) => getComputedStyle(node).flexWrap), 'nowrap');
@@ -190,8 +212,12 @@ try {
   assert.match(await model.locator('[data-model=textures]').textContent(), /Oak/);
   const triangles = model.locator('[data-mesh-triangles]');
   assert.equal((await triangles.textContent()).replace(/\D/g, ''), '12');
-  const detail = model.getByLabel('Shape detail');
+  const detail = model.getByLabel('Shape detail', { exact: true });
+  const detailSlider = detail.locator('..').getByRole('slider');
+  await detailSlider.fill('56');
+  assert.equal(await detail.inputValue(), '56');
   await detail.fill('48'); await detail.press('Tab');
+  assert.equal(await detailSlider.inputValue(), '48');
   await page.waitForFunction(() => Number(document.querySelector('[data-mesh-triangles]').textContent.replace(/\D/g, '')) > 12);
   await model.getByRole('tab', { name: 'Vertices', exact: true }).click();
   await model.locator('select[name="vertex"]').selectOption({ index: 1 });
@@ -233,29 +259,28 @@ try {
   const still = await tunnel.screenshot();
   const air = await tunnel.boundingBox();
   await page.mouse.click(air.x + air.width * .50, air.y + air.height * .48);
-  assert.equal(await aero.locator('[data-wind-shot]').textContent(), 'Particle burst fired.');
+  assert.match(await aero.locator('[data-wind-shot]').textContent(), /Particle ray fired · yaw -?\d+° · pitch -?\d+°/);
   await page.waitForTimeout(140);
   assert.ok(!still.equals(await tunnel.screenshot()), 'Firing should draw a burst even with zero background airflow.');
+  const particleRay = aero.getByRole('switch', { name: 'Particle Ray' });
+  await particleRay.uncheck();
+  await page.mouse.click(air.x + air.width * .50, air.y + air.height * .48);
+  assert.equal(await aero.locator('[data-wind-shot]').textContent(), 'Particle Ray is off.');
+  await particleRay.check();
   await aero.getByRole('button', { name: 'Pause particles', exact: true }).click();
   assert.equal(await aero.getByRole('button', { name: 'Resume particles', exact: true }).getAttribute('aria-pressed'), 'true');
   await aero.getByRole('button', { name: 'Resume particles', exact: true }).click();
   await page.locator('#modelTab').click();
   await model.getByRole('button', { name: 'AI Shape Builder' }).click();
   const shapeBuilder = page.locator('.model-ai-dialog');
-  if (process.env.CITADELA_TEST_SHAPE_AI) {
-    await shapeBuilder.locator('[name=shape-ai-model]').selectOption({ label: process.env.CITADELA_TEST_SHAPE_AI });
-    await shapeBuilder.locator('[name=shape-prompt]').fill('Make a 35 by 24 mm flat plate, 4 mm high, with two circular through holes 5 mm in diameter, one at each end.');
-    const generate = shapeBuilder.getByRole('button', { name: 'Generate program' });
-    await generate.click();
-    await page.waitForFunction(() => !document.querySelector('[data-shape-action=generate]').disabled, null, { timeout: 245000 });
-    assert.ok(await shapeBuilder.getByRole('button', { name: 'Add to workspace' }).isEnabled(),
-      await shapeBuilder.locator('output').textContent());
-  } else {
-    await shapeBuilder.locator('[name=shape-program]').fill(JSON.stringify({
-      solids: [{ op: 'primitive', shape: 'Box', size: [20, 10, 4], pos: [25, 5, 0] }],
-    }));
-    await shapeBuilder.getByRole('button', { name: 'Validate preview' }).click();
-  }
+  await shapeBuilder.locator('[name=shape-ai-model]').selectOption({ label: process.env.CITADELA_TEST_SHAPE_AI || testShapeModel });
+  await shapeBuilder.locator('[name=shape-prompt]').fill('Make a 35 by 24 mm flat plate, 4 mm high, with two circular through holes 5 mm in diameter, one at each end.');
+  const generate = shapeBuilder.getByRole('button', { name: 'Generate program' });
+  await generate.click();
+  await page.waitForFunction(() => !document.querySelector('[data-shape-action=generate]').disabled, null, { timeout: 245000 });
+  assert.ok(await shapeBuilder.getByRole('button', { name: 'Add to workspace' }).isEnabled(),
+    await shapeBuilder.locator('output').textContent());
+  if (shapeServer) assert.equal(shapeRequests, 2, 'The broken draft should be corrected automatically.');
   await shapeBuilder.getByRole('button', { name: 'Add to workspace' }).click();
   await shapeBuilder.waitFor({ state: 'hidden' });
   if (process.env.CITADELA_TEST_SHAPE_AI) console.log('The local model generated a validated shape program and added it to the workspace.');
@@ -328,6 +353,7 @@ try {
   console.log('Centered splash, icon tabs, both gear mouse controls, previewed solids, vertices, wind tracers, Python and Contra Accounts passed.');
 } finally {
   await app?.close();
+  if (shapeServer) await new Promise((resolve) => shapeServer.close(resolve));
   if (contra) {
     const exit = new Promise((resolve) => contra.once('exit', resolve));
     if (contra.exitCode === null && contra.kill()) await exit;

@@ -64,7 +64,7 @@ function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorksp
     if (!view.webContents.isDestroyed()) view.webContents.close();
   }
 
-  function reveal(reducedMotion) {
+  function reveal() {
     if (finished || window.isDestroyed()) return;
     finished = true;
     clearTimeout(timeout);
@@ -77,14 +77,13 @@ function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorksp
         window.setMinimumSize(Math.min(target.width, 1080), Math.min(target.height, 680));
       }
       if (window.isDestroyed()) return;
-      if (reducedMotion || view.webContents.isDestroyed()) { finishReveal(); return; }
+      if (view.webContents.isDestroyed()) { finishReveal(); return; }
       window.webContents.send('launch:reveal', 'underlay');
       fadeTimeout = setTimeout(() => {
         show(latest, true);
         fadeTimeout = setTimeout(finishReveal, 550);
       }, 50);
     }
-    if (reducedMotion) { fade(); return; }
     function expand() {
       if (window.isDestroyed()) return;
       const progress = Math.min(1, (performance.now() - startTime) / 340);
@@ -106,19 +105,19 @@ function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorksp
     if (event.sender === view.webContents && finished) finishReveal();
   }
 
-  function schedule(reducedMotion) {
+  function schedule() {
     if (paintedAt === undefined || scheduled) return;
     clearTimeout(timeout);
-    scheduled = setTimeout(() => reveal(reducedMotion), READY_HOLD_MS);
+    scheduled = setTimeout(reveal, READY_HOLD_MS);
   }
 
-  function progress(event, stage, reducedMotion) {
+  function progress(event, stage) {
     const next = Object.hasOwn(STAGES, stage) ? STAGES[stage] : null;
     if (event.sender !== window.webContents || !next || next[1] < latest[1]) return;
     latest = next;
     show(latest);
     if (stage === 'ready' || stage === 'degraded') {
-      schedule(Boolean(reducedMotion));
+      schedule();
     }
   }
   function introduced(event) {
@@ -140,7 +139,7 @@ function startWindow(window, display, workspaceFile, prepareWorkspace, fitWorksp
       if (proceed === false || window.isDestroyed()) return;
       latest = ['Loading workspace', 18];
       show(latest);
-      timeout = setTimeout(() => reveal(false), 18000);
+      timeout = setTimeout(reveal, 18000);
       await window.loadFile(workspaceFile);
     } catch (error) {
       if (!window.isDestroyed()) {

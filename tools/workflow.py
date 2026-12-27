@@ -121,6 +121,7 @@ def build_release(npm, node):
     verify_windows_x64(PACKAGED_APP)
     run_tests(npm, node, "packaged")
     run_step("Packaged Citadela studio UI checks", [node, "tools/studio-ui.mjs", str(PACKAGED_APP)])
+    run_step("Packaged interface animation checks", [node, "tools/ai-glow.test.mjs", str(PACKAGED_APP)])
     run_step("Citadela Contra Windows build and smoke test", [sys.executable, "tools/build_contra.py"])
     for path in artifacts:
         print(f"Built {path.relative_to(ROOT)} ({path.stat().st_size / 1024**2:.1f} MiB)", flush=True)

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { solidDefinitions } from './solidDefinitions.js';
 
 function outline(points) {
   const shape = new THREE.Shape();
@@ -52,43 +53,38 @@ function arch() {
   return extrude(s, .45).rotateX(-Math.PI / 2);
 }
 
-const entries = [
-  ['Box', 'Solids', () => new THREE.BoxGeometry(1, 1, 1), [20, 20, 20]],
-  ['Rounded box', 'Solids', () => new RoundedBoxGeometry(1, 1, 1, 4, .14), [20, 20, 20]],
-  ['Sphere', 'Solids', () => new THREE.SphereGeometry(.5, 32, 20), [20, 20, 20]],
-  ['Hemisphere', 'Solids', () => new THREE.LatheGeometry([
+const geometry = {
+  Box: () => new THREE.BoxGeometry(1, 1, 1),
+  'Rounded box': () => new RoundedBoxGeometry(1, 1, 1, 4, .14),
+  Sphere: () => new THREE.SphereGeometry(.5, 32, 20),
+  Hemisphere: () => new THREE.LatheGeometry([
     new THREE.Vector2(0, 0), ...Array.from({ length: 17 }, (_, i) =>
       new THREE.Vector2(.5 * Math.cos(i * Math.PI / 32), .5 * Math.sin(i * Math.PI / 32))),
-  ], 36), [20, 10, 20]],
-  ['Cylinder', 'Solids', () => new THREE.CylinderGeometry(.5, .5, 1, 32), [20, 20, 20]],
-  ['Cone', 'Solids', () => new THREE.ConeGeometry(.5, 1, 32), [20, 20, 20]],
-  ['Pyramid', 'Solids', () => new THREE.ConeGeometry(.71, 1, 4), [16, 20, 16]],
-  ['Roof', 'Solids', () => extrude(outline([[-.5, -.5], [.5, -.5], [0, .5]])).rotateX(-Math.PI / 2), [24, 14, 20]],
-  ['Wedge', 'Solids', () => extrude(outline([[-.5, -.5], [.5, -.5], [-.5, .5]])).rotateX(-Math.PI / 2), [24, 15, 20]],
-  ['Capsule', 'Solids', () => new THREE.CapsuleGeometry(.25, .5, 8, 24), [16, 29, 16]],
-  ['Torus', 'Openings', () => new THREE.TorusGeometry(.35, .15, 16, 36), [26, 26, 22]],
-  ['Tube', 'Openings', () => washer(1), [20, 19, 20]],
-  ['Washer', 'Openings', () => washer(.16), [24, 4, 24]],
-  ['Arch', 'Openings', arch, [24, 24, 12]],
-  ['Triangular prism', 'Faceted', () => new THREE.CylinderGeometry(.5, .5, 1, 3), [20, 14, 20]],
-  ['Hex prism', 'Faceted', () => new THREE.CylinderGeometry(.5, .5, 1, 6), [22, 14, 22]],
-  ['Octahedron', 'Faceted', () => new THREE.OctahedronGeometry(.5), [20, 20, 20]],
-  ['Dodecahedron', 'Faceted', () => new THREE.DodecahedronGeometry(.5), [20, 20, 20]],
-  ['Icosahedron', 'Faceted', () => new THREE.IcosahedronGeometry(.5), [20, 20, 20]],
-  ['Star', 'Patterns', () => extrude(outline(radial(10, [.5, .24])), .25), [24, 6, 24]],
-  ['Heart', 'Patterns', heart, [24, 7, 24]],
-  ['Arrow', 'Patterns', () => extrude(outline([[-.5, -.15], [.05, -.15], [.05, -.4], [.5, 0], [.05, .4],
-    [.05, .15], [-.5, .15]]), .24), [26, 6, 20]],
-  ['Cross', 'Patterns', () => extrude(outline([[-.5, -.18], [-.18, -.18], [-.18, -.5], [.18, -.5], [.18, -.18],
-    [.5, -.18], [.5, .18], [.18, .18], [.18, .5], [-.18, .5], [-.18, .18], [-.5, .18]]), .22), [24, 6, 24]],
-  ['Cog', 'Patterns', () => {
+  ], 36),
+  Cylinder: () => new THREE.CylinderGeometry(.5, .5, 1, 32),
+  Cone: () => new THREE.ConeGeometry(.5, 1, 32),
+  Pyramid: () => new THREE.ConeGeometry(.71, 1, 4),
+  Roof: () => extrude(outline([[-.5, -.5], [.5, -.5], [0, .5]])).rotateX(-Math.PI / 2),
+  Wedge: () => extrude(outline([[-.5, -.5], [.5, -.5], [-.5, .5]])).rotateX(-Math.PI / 2),
+  Capsule: () => new THREE.CapsuleGeometry(.25, .5, 8, 24),
+  Torus: () => new THREE.TorusGeometry(.35, .15, 16, 36),
+  Tube: () => washer(1), Washer: () => washer(.16), Arch: arch,
+  'Triangular prism': () => new THREE.CylinderGeometry(.5, .5, 1, 3),
+  'Hex prism': () => new THREE.CylinderGeometry(.5, .5, 1, 6),
+  Octahedron: () => new THREE.OctahedronGeometry(.5), Dodecahedron: () => new THREE.DodecahedronGeometry(.5),
+  Icosahedron: () => new THREE.IcosahedronGeometry(.5), Star: () => extrude(outline(radial(10, [.5, .24])), .25),
+  Heart: heart,
+  Arrow: () => extrude(outline([[-.5, -.15], [.05, -.15], [.05, -.4], [.5, 0], [.05, .4], [.05, .15], [-.5, .15]]), .24),
+  Cross: () => extrude(outline([[-.5, -.18], [-.18, -.18], [-.18, -.5], [.18, -.5], [.18, -.18],
+    [.5, -.18], [.5, .18], [.18, .18], [.18, .5], [-.18, .5], [-.18, .18], [-.5, .18]]), .22),
+  Cog: () => {
     const shape = outline(radial(64, [.41, .5, .5, .41]));
     shape.holes.push(outline(radial(24, [.16]).reverse()));
     return extrude(shape, .24);
-  }, [26, 6, 26]],
-];
+  },
+};
 
-export const solidCatalog = new Map(entries.map(([name, family, make, size]) => [name, { name, family, make, size }]));
+export const solidCatalog = new Map(solidDefinitions.map(([name, family, size]) => [name, { name, family, size, make: geometry[name] }]));
 const legacyShapes = new Set(['Box', 'Sphere', 'Cylinder', 'Cone', 'Pyramid', 'Wedge', 'Torus', 'Capsule']);
 const tessellated = {
   Box: (n) => new THREE.BoxGeometry(1, 1, 1, Math.ceil(n / 8), Math.ceil(n / 8), Math.ceil(n / 8)),
