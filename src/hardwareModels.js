@@ -124,8 +124,9 @@ export function attachSimulationShell(owner, part, scale = 'schematic') {
     const span = bounds.getSize(new Vector3());
     const center = bounds.getCenter(new Vector3());
     const board = scale === 'pcb-body';
-    const factor = board ? 1 / Math.max(.001, owner.scale.x) : 1 / MILLIMETRES_PER_SCHEMATIC_UNIT;
-    const plane = board ? -owner.position.z * factor : .15;
+    const reciprocalScale = 1 / Math.max(.001, owner.scale.x);
+    const factor = reciprocalScale * (board ? 1 : 1 / MILLIMETRES_PER_SCHEMATIC_UNIT);
+    const plane = (board ? -owner.position.z : .19 - owner.position.z) * reciprocalScale;
     model.scale.setScalar(factor);
     model.position.set(-center.x * factor, -center.y * factor, plane - (board ? 0 : bounds.min.z * factor));
     owner.userData.hardwareFidelity = asset.match;
@@ -134,7 +135,7 @@ export function attachSimulationShell(owner, part, scale = 'schematic') {
     if (!board) {
       const actuator = owner.userData.actuator;
       if (actuator) {
-        actuator.restZ = Math.max(actuator.restZ, model.position.z + bounds.max.z * factor + .015);
+        actuator.restZ = model.position.z + bounds.max.z * factor + .015 * reciprocalScale;
         actuator.object.position.z = actuator.restZ;
       }
       if (id === 'led') {

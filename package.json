@@ -1,12 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.59.0",
+  "version": "0.60.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Engineering adds freeform constrained sketches, exact planar face push/pull, edge fillets and chamfers, and STEP assembly import and export.",
-    "Plotter Scribble draws pen strokes, plots schematic and SVG outlines, and sends spindle-off jobs to the CNC preview.",
-    "Optical Inspection has a fixed camera and board workspace with dedicated calibration dialogs. The CNC preview has more 3018-PRO mechanical detail.",
-    "3D Modeling adds an editable local AI shape program, the wind tunnel supports 6,000 particles, and the offline component library includes more licensed packages."
+    "Left-click in Aerodynamics to fire a particle burst through the cursor.",
+    "AI Integrity in Options checks for both local Qwen models and downloads missing models through Ollama.",
+    "Engineering opens with mouse-first drawing and face shaping. 3D Modeling supports Ctrl-click, Tab drag selection and group Booleans.",
+    "Component shells preserve their proportions, with a rebuilt DC motor and axial inductor."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

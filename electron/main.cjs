@@ -25,7 +25,7 @@ const { createCncController } = require('./cncController.cjs');
 const { prepareJob } = require('./cncJob.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
 const { cncAiSchema, cncAiMessages, verifiedWorkspace, sameWorkspace, planSettings, compileAiMotion } = require('./cncAiMotion.cjs');
-const { cncModel: preferredLocalModel, schematicModel } = require('./windowsAiSetup.cjs');
+const { cncModel: preferredLocalModel, schematicModel, ensureWindowsAi } = require('./windowsAiSetup.cjs');
 
 // The renderer never chooses the model endpoint. Windows and development use
 // an existing loopback Ollama server; the Mac package starts its bundled copy.
@@ -1199,6 +1199,23 @@ ipcMain.handle('ai:models', async (event) => {
   }
   const { models = [], defaultModel, reason } = await localAiChoices();
   return { models, defaultModel, reason };
+});
+
+let integrityRequest;
+app.on('will-quit', () => integrityRequest?.controller.abort());
+ipcMain.handle('ai:integrity', async (event) => {
+  if (!window || event.sender !== window.webContents) throw new Error('Open Options in the main window.');
+  if (process.platform !== 'win32') throw new Error('AI Integrity is available in the Windows build.');
+  if (!integrityRequest) {
+    const controller = new AbortController();
+    const sender = event.sender;
+    const task = ensureWindowsAi({ root: path.join(app.getPath('userData'), 'maintenance'),
+      signal: controller.signal, base: externalAiBase, interactive: true,
+      report: (message) => { if (!sender.isDestroyed()) sender.send('ai:integrity-progress', message); },
+    }).finally(() => { integrityRequest = null; });
+    integrityRequest = { controller, task };
+  }
+  return integrityRequest.task;
 });
 
 ipcMain.handle('ai:plan', (event, prompt, model) => {

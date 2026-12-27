@@ -11,6 +11,7 @@ const aiBase = 'http://127.0.0.1:11434';
 const cncModel = 'qwen3.5:4b-q4_K_M';
 const schematicModel = 'qwen3.5:9b-q3_K_M';
 const models = [cncModel, schematicModel];
+const jobs = new Map();
 
 async function ollamaExecutable() {
   for (const root of [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'),
@@ -21,9 +22,9 @@ async function ollamaExecutable() {
   return null;
 }
 
-async function availableModels(signal, request) {
+async function availableModels(signal, request, base = aiBase) {
   try {
-    const response = await request(`${aiBase}/api/tags`, {
+    const response = await request(`${base}/api/tags`, {
       redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(2200)]),
     });
     if (!response.ok) return null;
@@ -74,8 +75,8 @@ async function startOllama(executable, signal, report, request) {
   throw new Error('Ollama did not start its local service.');
 }
 
-async function pullModel(model, signal, report, request = fetch) {
-  const response = await request(`${aiBase}/api/pull`, {
+async function pullModel(model, signal, report, request = fetch, base = aiBase) {
+  const response = await request(`${base}/api/pull`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model, stream: true }), redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(3 * 60 * 60 * 1000)]),
@@ -101,10 +102,16 @@ async function pullModel(model, signal, report, request = fetch) {
   if (!success) throw new Error(`Ollama did not finish downloading ${model}.`);
 }
 
-async function ensureWindowsAi({ root, signal, report, request = fetch }) {
-  if (process.env.CITADELA_LOCAL_AI_PORT) return;
-  let available = await availableModels(signal, request);
+function modelsPresent(available = []) {
+  return new Set(available.filter(({ size, remote_model: remote }) => size >= 50_000_000 && !remote).map(({ name }) => name));
+}
+
+async function repairModels({ root, signal, report, request, base }) {
+  report('Checking Ollama for Qwen 9B and 4B…');
+  let available = await availableModels(signal, request, base);
+  signal.throwIfAborted();
   if (!available) {
+    if (base !== aiBase) throw new Error('Ollama is unavailable on the configured local port.');
     let exe = await ollamaExecutable();
     if (!exe) {
       await installOllama(root, signal, report);
@@ -113,14 +120,39 @@ async function ensureWindowsAi({ root, signal, report, request = fetch }) {
     }
     available = await availableModels(signal, request) || await startOllama(exe, signal, report, request);
   }
-  const present = new Set(available.filter(({ size, remote_model: remote }) => size >= 50_000_000 && !remote)
-    .map(({ name }) => name));
+  const present = modelsPresent(available);
   const missing = models.filter((model) => !present.has(model));
   for (const model of missing) {
     report(`Local AI · preparing ${model}`);
-    await pullModel(model, signal, report, request);
+    await pullModel(model, signal, report, request, base);
   }
-  if (missing.length) report('Local AI is ready');
+  if (missing.length) {
+    const confirmed = modelsPresent(await availableModels(signal, request, base) ?? []);
+    if (models.some((model) => !confirmed.has(model))) {
+      throw new Error('Ollama did not confirm both models after downloading. Run AI Integrity to retry.');
+    }
+  }
+  return { installed: [...models], downloaded: missing };
+}
+
+async function ensureWindowsAi({ root, signal, report, request = fetch, base = aiBase, interactive = false }) {
+  if (!interactive && process.env.CITADELA_LOCAL_AI_PORT) return;
+  let job = jobs.get(base);
+  if (!job) {
+    job = { reports: new Set(), latest: '' };
+    jobs.set(base, job);
+    job.promise = repairModels({ root, signal, request, base, report: (message) => {
+      job.latest = message;
+      for (const listener of job.reports) listener(message);
+    } }).finally(() => jobs.delete(base));
+  }
+  job.reports.add(report);
+  try {
+    if (job.latest) report(job.latest);
+    const result = await job.promise;
+    if (!interactive && result.downloaded.length) report('Local AI is ready');
+    return result;
+  } finally { job.reports.delete(report); }
 }
 
 module.exports = { cncModel, schematicModel, ensureWindowsAi, pullModel };

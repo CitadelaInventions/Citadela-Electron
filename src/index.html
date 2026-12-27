@@ -963,7 +963,9 @@
         </div>
       </dialog>
       <dialog id="workspaceOptions" class="workspace-modal" aria-labelledby="workspaceOptionsTitle">
-        <header><h2 id="workspaceOptionsTitle">Options</h2><form method="dialog"><button class="pcb-tool" aria-label="Close options">Close</button></form></header>
+        <header><h2 id="workspaceOptionsTitle">Options</h2><div class="studio-actions"><button id="aiIntegrity" class="pcb-tool" type="button">AI Integrity</button>
+          <form method="dialog"><button class="pcb-tool" aria-label="Close options">Close</button></form></div></header>
+        <p id="aiIntegrityStatus" class="cnc-status" role="status" hidden></p>
         <div class="cnc-panel-tabs" role="tablist" aria-label="Workspace settings"></div>
         <div id="workspaceColorPanels"></div>
         <section id="workspaceUpdatesPanel" class="updates-panel" role="tabpanel" aria-labelledby="workspaceUpdatesTab" hidden>

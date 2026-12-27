@@ -60,8 +60,8 @@ const lessons = {
     ['Transfer a cut profile', 'Send gears to CNC', 'Send 1:1 profiles to CNC Designer and align them on the stock. Review the bore and outer cuts, material settings, and cutter fit before export.'],
   ]],
   engineering: ['Engineering', [
-    ['Draw a constrained profile', 'Freeform', 'Choose a sketch plane. Place vertices with snapping and click the starting point to close the loop. Add constraints in Dimensions or drag a sketch vertex to adjust it.'],
-    ['Build and edit the solid', 'Push/Pull', 'Extrude a closed sketch and drag a planar face to push or pull it. Choose Fillet or Chamfer and select an edge to set its radius or bevel.'],
+    ['Draw an outline', 'Draw outline', 'Drag on the grid to draw a rectangle. Choose Draw circle or Freeform for other shapes. Close a freeform outline by clicking its first point.'],
+    ['Build and shape the solid', 'Make solid', 'Choose Make solid to give your outline thickness. Drag a highlighted flat face to move it. Right-drag to orbit. Fillet and Chamfer are under Advanced.'],
     ['Edit a configuration', 'Parameters', 'Change a linked expression and compare configurations. Earlier edits rebuild the feature history and report missing dependencies.'],
     ['Review the assembly', 'Open model', 'Open a STEP file under Model files to bring in its solid bodies. Position parts with a fixed or hinge mate. Review mass and interference, then use Export STEP to share the result.'],
     ['Prepare a machining profile', 'Send profile to CNC Designer', 'Send the selected sketch at its original millimetre size. Review cutter, stock, and cutting depth before enabling the profile.'],
@@ -69,7 +69,7 @@ const lessons = {
   model: ['3D Modeling', [
     ['Place a solid', 'Shape catalog', 'Choose an illustrated primitive or import a mesh. Move its preview over the workplane and click where you want it.'],
     ['Adjust dimensions', 'Resize', 'Drag a face handle to resize one side. Hold Alt to move both opposite faces or Shift to scale uniformly. Shape detail controls the triangle count.'],
-    ['Combine solids', 'Union', 'Select a body and a second operand. Union combines them, Subtract cuts the operand out, and Intersect keeps shared volume. Separate restores the original bodies.'],
+    ['Combine solids', 'Union', 'Ctrl-click bodies or hold Tab and drag a box to select several. Union combines them, Subtract cuts from the active body, and Separate restores the members of a combined body.'],
     ['Edit vertices', 'Vertices', 'Select a corner and drag the arrows. Welded corners stay together. Changing topology detail is available before editing vertices.'],
     ['Generate a model', 'AI Shape Builder', 'Describe your model to a local Ollama model. Review the generated shape program, change dimensions in the code, and validate the 3D preview before adding it.'],
     ['Export geometry', 'Export mesh', 'Review the model scale and pick a mesh format. The editable solid geometry is also stored with the project.'],
@@ -77,7 +77,7 @@ const lessons = {
   aero: ['Aerodynamics', [
     ['Bring in the model', '3D Modeling', 'Add solids in 3D Modeling and then open Aerodynamics. The tunnel uses those solids and their current transformations.'],
     ['Set airflow conditions', 'Airspeed', 'Change airspeed, yaw and pitch. Use temperature, pressure and humidity to change air density.'],
-    ['Follow the flow', 'Particles', 'Raise Particle count for a denser view. Tracers turn near the model, and warm trails identify close contact. Pause particles to inspect a frame.'],
+    ['Follow the flow', 'Particles', 'Left-click the tunnel to fire a gold burst through the cursor. Raise Particle count for denser background airflow. Pause particles to inspect a frame.'],
     ['Read the estimate', 'Drag coefficient', 'Enter a drag coefficient for the conditions being evaluated. Compare projected area, dynamic pressure, and estimated drag across orientations.'],
   ]],
   project: ['Project', [

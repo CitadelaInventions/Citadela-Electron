@@ -136,15 +136,34 @@ try {
   await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('exact solid bodies'));
   assert.equal(await engineering.locator('.engineering-feature[data-error]').count(), 0);
   const originalMass = await engineering.locator('.engineering-mass').textContent();
+  await engineering.locator('.engineering-parameters summary').click();
   await engineering.getByLabel('Configuration', { exact: true }).selectOption('Wide');
   await page.waitForFunction((previous) => document.querySelector('.engineering-mass').textContent !== previous, originalMass);
-  await engineering.getByRole('button', { name: 'Sketch view', exact: true }).click();
-  assert.ok(await engineering.locator('.engineering-profile').isVisible());
-  await engineering.getByRole('button', { name: 'Sketch', exact: true }).click();
+  await engineering.getByRole('button', { name: 'Draw outline', exact: true }).click();
+  const plan = await engineering.locator('.engineering-plan').boundingBox();
+  await page.mouse.move(plan.x + plan.width * .42, plan.y + plan.height * .42);
+  await page.mouse.down();
+  await page.mouse.move(plan.x + plan.width * .58, plan.y + plan.height * .57, { steps: 4 });
+  await page.mouse.up();
   assert.equal(await engineering.locator('.engineering-feature').count(), 9);
-  await engineering.getByRole('button', { name: 'Extrude', exact: true }).click();
+  await engineering.getByRole('button', { name: 'Make solid', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('exact solid bodies'));
   assert.equal(await engineering.locator('.engineering-feature[data-error]').count(), 0);
   assert.equal(await engineering.locator('.engineering-feature').count(), 10);
+  const engineeringCanvas = engineering.locator('.engineering-solid canvas');
+  const cad = await engineeringCanvas.boundingBox();
+  let face;
+  for (const [x, y] of [[.5,.5],[.47,.52],[.54,.56],[.48,.46]]) {
+    const point = [cad.x + cad.width * x, cad.y + cad.height * y];
+    await page.mouse.move(...point);
+    if (await engineeringCanvas.evaluate((canvas) => canvas.style.cursor === 'grab')) { face = point; break; }
+  }
+  assert.ok(face, 'A visible planar face should highlight in normal editing mode.');
+  await page.mouse.down(); await page.mouse.move(face[0], face[1] - 25, { steps: 4 });
+  assert.match(await engineering.locator('.engineering-status').textContent(), /Face offset/);
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('exact solid bodies'));
+  assert.equal(await engineering.locator('.engineering-feature').count(), 11);
   await page.locator('#modelTab').click();
   const model = page.locator('#modelViewport');
   async function placeBox(x) {
@@ -180,6 +199,25 @@ try {
   await corner.fill('.73'); await corner.press('Tab');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('citadela-solid-studio-v1')).bodies
     .some((body) => body.vertices?.some((point) => point[1] === .73)));
+  await model.getByRole('tab', { name: 'Objects', exact: true }).click();
+  await placeBox(.65);
+  const modelingCanvas = model.locator('.studio-canvas').first(), frame = await modelingCanvas.boundingBox();
+  const at = (x, y) => [frame.x + frame.width * x, frame.y + frame.height * y];
+  const selectedCount = model.locator('.model-selection-count');
+  await page.mouse.move(...at(.24, .26));
+  await page.keyboard.down('Tab'); await page.mouse.down();
+  await page.mouse.move(...at(.74, .82), { steps: 6 });
+  assert.ok(await model.locator('.model-selection-box').isVisible());
+  await page.mouse.up(); await page.keyboard.up('Tab');
+  assert.equal(await selectedCount.textContent(), '3 selected');
+  await page.keyboard.down('Control'); await page.mouse.click(...at(.65, .60)); await page.keyboard.up('Control');
+  assert.equal(await selectedCount.textContent(), '2 selected');
+  await page.keyboard.down('Control'); await page.mouse.click(...at(.65, .60)); await page.keyboard.up('Control');
+  assert.equal(await selectedCount.textContent(), '3 selected');
+  await model.getByRole('button', { name: 'Union', exact: true }).click();
+  assert.equal(await bodies.locator('option').count(), 2);
+  await model.getByRole('button', { name: 'Separate', exact: true }).click();
+  assert.equal(await bodies.locator('option').count(), 4);
   await page.locator('#aeroTab').click();
   const aero = page.locator('#aeroViewport');
   await aero.getByLabel('Humidity (%)', { exact: true }).fill('80');
@@ -190,6 +228,14 @@ try {
   const tunnel = aero.locator('canvas');
   const firstFrame = await tunnel.screenshot();
   assert.ok(!firstFrame.equals(await tunnel.screenshot()), 'Air tracers should move across the rendered viewport.');
+  await aero.getByLabel('Airspeed (m/s)', { exact: true }).fill('0');
+  await page.waitForFunction(() => document.querySelector('#aeroViewport .studio-readout').textContent.startsWith('0.0 m/s'));
+  const still = await tunnel.screenshot();
+  const air = await tunnel.boundingBox();
+  await page.mouse.click(air.x + air.width * .50, air.y + air.height * .48);
+  assert.equal(await aero.locator('[data-wind-shot]').textContent(), 'Particle burst fired.');
+  await page.waitForTimeout(140);
+  assert.ok(!still.equals(await tunnel.screenshot()), 'Firing should draw a burst even with zero background airflow.');
   await aero.getByRole('button', { name: 'Pause particles', exact: true }).click();
   assert.equal(await aero.getByRole('button', { name: 'Resume particles', exact: true }).getAttribute('aria-pressed'), 'true');
   await aero.getByRole('button', { name: 'Resume particles', exact: true }).click();

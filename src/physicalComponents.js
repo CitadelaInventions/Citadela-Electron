@@ -454,29 +454,44 @@ export function physicalComponentModel(component, useCad = true) {
     box(group, 0.08, 0.48, 0.015, 0.21, 0, 0.59, 0xc9d5d7, {}, 0.005);
     text(group, 'C', 0, -0.04, 0.96, 0.25, 0.18);
   } else if (type === 'inductor') {
-    pairLeads(group, 0.43);
-    cylinder(group, 0.18, 0.84, 0, 0, 0.55, 0x313f43, 'x',
+    group.userData.physicalUnits = true;
+    pairLeads(group, .55, .50);
+    cylinder(group, .187, .90, 0, 0, .50, 0x313f43, 'x',
       { metalness: 0.3, roughness: 0.57 });
-    for (const x of [-0.33, -0.24, -0.15, -0.06, 0.03, 0.12, 0.21, 0.30]) {
-      torus(group, 0.193, 0.028, x, 0, 0.55, COPPER);
-    }
+    for (const x of [-.50, .50]) cylinder(group, .225, .10, x, 0, .50, 0x30373a);
+    const winding = Array.from({ length: 193 }, (_, i) => {
+      const t = i / 192, angle = t * Math.PI * 24;
+      return new THREE.Vector3((t - .5) * .88, Math.cos(angle) * .201, .50 + Math.sin(angle) * .201);
+    });
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(winding), 192, .021, 7, false),
+      material(COPPER, { metalness: .8, roughness: .29 })));
   } else if (type === 'dc_motor') {
-    pairLeads(group, 0.46);
-    cylinder(group, 0.32, 0.90, 0, 0, 0.52, 0x8799a2, 'x',
-      { metalness: 0.78, roughness: 0.34 });
-    for (const x of [-0.41, 0.41]) torus(group, 0.30, 0.018, x, 0, 0.52, CASE);
-    const rotor = new THREE.Group();
-    rotor.position.set(0.55, 0, 0.72);
-    group.add(rotor);
-    cylinder(rotor, 0.06, 0.28, 0, 0, 0, STEEL, 'x',
-      { metalness: 0.86, roughness: 0.22 });
-    for (const angle of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) {
-      const spoke = new THREE.Group();
-      spoke.rotation.x = angle;
-      rotor.add(spoke);
-      box(spoke, 0.055, 0.28, 0.08, 0.10, 0.13, 0,
-        0x4d6973, { metalness: 0.5 }, 0.015);
+    // FA-130RA envelope: 25 mm body, Ø20.1 mm rolled can, 15.1 mm flats.
+    group.userData.physicalUnits = true;
+    group.userData.terminals = [[-1.47, -.46, .78], [-1.47, .46, .78]];
+    const profile = new THREE.Shape();
+    for (let i = 0; i < 64; i++) {
+      const angle = 2 * Math.PI * i / 64;
+      const flat = THREE.MathUtils.clamp(Math.cos(angle) * 1.005, -.755, .755), arc = Math.sin(angle) * 1.005;
+      if (i === 0) profile.moveTo(flat, arc); else profile.lineTo(flat, arc);
     }
+    profile.closePath();
+    for (const [x, depth, color, sheen] of [[-1.04, 2.28, 0xbec5c8, .83], [-1.25, .22, 0x3c474c, .12]]) {
+      const can = new THREE.Mesh(new THREE.ExtrudeGeometry(profile, { depth, bevelEnabled: false }), material(color, { metalness: sheen, roughness: .32 }));
+      can.geometry.rotateY(Math.PI / 2);
+      can.position.set(x, 0, .78); group.add(can);
+    }
+    for (const y of [-.46, .46]) {
+      box(group, .31, .12, .035, -1.36, y, .78, 0xc3aa73, { metalness: .78 }, .008);
+      box(group, .14, .21, .22, -1.26, y, .78, CASE, {}, .025);
+    }
+    cylinder(group, .3075, .17, 1.29, 0, .78, 0xa2abb0, 'x', { metalness: .83, roughness: .23 });
+    for (const y of [-.64, .64]) cylinder(group, .08, .015, 1.248, y, .78, CASE);
+    const rotor = new THREE.Group();
+    rotor.position.set(1.70, 0, .78);
+    group.add(rotor);
+    cylinder(rotor, .10, .94, .02, 0, 0, STEEL, 'x', { metalness: .86, roughness: .22 });
+    box(rotor, .40, .044, .013, .25, 0, .091, 0x707b7f, { metalness: .75 }, .002);
     group.userData.rotor = rotor;
   } else if (type === 'servo') {
     boardPins(group, pins);

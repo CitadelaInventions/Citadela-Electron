@@ -3,6 +3,7 @@ import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 
 export const MAX_WIND_PARTICLES = 6000;
 const capacity = MAX_WIND_PARTICLES;
+const burstCapacity = 480;
 const history = 6;
 
 export function turnAlongSurface(direction, normal, outward, result) {
@@ -14,8 +15,8 @@ export function turnAlongSurface(direction, normal, outward, result) {
 }
 
 export function createWindTracers(scene, render) {
-  const head = new THREE.Float32BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
-  const trails = new THREE.Float32BufferAttribute(new Float32Array(capacity * (history - 1) * 6), 3).setUsage(THREE.DynamicDrawUsage);
+  const head = new THREE.Float32BufferAttribute(new Float32Array((capacity + burstCapacity) * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  const trails = new THREE.Float32BufferAttribute(new Float32Array((capacity + burstCapacity) * (history - 1) * 6), 3).setUsage(THREE.DynamicDrawUsage);
   const colors = new THREE.Float32BufferAttribute(new Float32Array(trails.count * 3), 3).setUsage(THREE.DynamicDrawUsage);
   const heads = new THREE.BufferGeometry().setAttribute('position', head);
   const paths = new THREE.BufferGeometry().setAttribute('position', trails).setAttribute('color', colors);
@@ -25,16 +26,17 @@ export function createWindTracers(scene, render) {
     opacity: .54, depthWrite: false }));
   particles.frustumCulled = lines.frustumCulled = false;
   scene.add(lines, particles);
-  const records = Array.from({ length: capacity }, () => ({
+  const record = () => ({
     point: new THREE.Vector3(), velocity: new THREE.Vector3(), old: Array.from({ length: history }, () => new THREE.Vector3()),
     age: 0, contact: 0,
-  }));
+  });
+  const records = Array.from({ length: capacity }, record), bursts = Array.from({ length: burstCapacity }, record);
   const flow = new THREE.Vector3(1, 0, 0), right = new THREE.Vector3(), up = new THREE.Vector3(), origin = new THREE.Vector3();
   const axis = new THREE.Vector3(), normal = new THREE.Vector3(), turn = new THREE.Vector3(), sample = new THREE.Vector3();
   const ray = new THREE.Raycaster();
   ray.firstHitOnly = true;
   let solids = [], bounds = new THREE.Box3(), width = 45, run = 75, stretch = 1, speed = 0, count = 900, playing = true;
-  let frame = 0, previous = 0;
+  let frame = 0, previous = 0, burstCount = 0, nextBurst = 0;
   const inlet = new THREE.Vector3();
 
   function seed(particle, acrossVolume = false) {
@@ -52,22 +54,32 @@ export function createWindTracers(scene, render) {
 
   function tick(now) {
     frame = 0;
-    if (!playing || speed <= 0) return;
+    if (!playing || (speed <= 0 && !burstCount)) return;
     const interval = previous ? (now - previous) / 1000 : 1 / 60;
     if (interval < .024 && previous) { frame = requestAnimationFrame(tick); return; }
     previous = now;
     const dt = Math.min(.055, interval);
-    const step = Math.min(run * .12, (7 + Math.sqrt(speed) * 10) * dt * stretch);
+    const streamStep = Math.min(run * .12, (7 + Math.sqrt(speed) * 10) * dt * stretch);
+    const jetStep = Math.min(run * .12, (23 + Math.sqrt(Math.max(8, speed)) * 11) * dt * stretch);
     const hits = [];
-    for (let i = 0; i < count; i += 1) {
-      const particle = records[i], { point, velocity, old } = particle;
+    const ambient = speed > 0 ? count : 0;
+    let active = ambient;
+    for (let i = 0; i < ambient + burstCount; i += 1) {
+      const jet = i >= ambient, particle = jet ? bursts[i - ambient] : records[i];
+      const { point, velocity, old } = particle, step = jet ? jetStep : streamStep;
       particle.age += dt; particle.contact = Math.max(0, particle.contact - dt * .38);
       sample.subVectors(point, origin);
       if (sample.dot(flow) > run || Math.abs(sample.dot(right)) > width * 1.5 || Math.abs(sample.dot(up)) > width * 1.5 ||
-          particle.age > 16) seed(particle);
+          particle.age > (jet ? 5 : 16)) {
+        if (jet) {
+          [bursts[i - ambient], bursts[burstCount - 1]] = [bursts[burstCount - 1], particle];
+          burstCount--; nextBurst = 0; i--; continue;
+        }
+        seed(particle);
+      }
       for (let k = history - 1; k > 0; k -= 1) old[k].copy(old[k - 1]);
       old[0].copy(point);
-      velocity.lerp(flow, dt * (particle.contact ? .58 : 2.8)).normalize();
+      velocity.lerp(flow, dt * (particle.contact ? .58 : jet ? 1.4 : 2.8)).normalize();
       ray.set(point, velocity); ray.far = step + width * .075;
       let near = null;
       for (const entry of solids) {
@@ -89,18 +101,23 @@ export function createWindTracers(scene, render) {
         point.addScaledVector(normal, step * .14);
       }
       point.addScaledVector(velocity, step);
-      head.setXYZ(i, point.x, point.y, point.z);
+      const index = jet ? active++ : i;
+      head.setXYZ(index, point.x, point.y, point.z);
       for (let k = 0; k < history - 1; k += 1) {
-        const at = (i * (history - 1) + k) * 2;
+        const at = (index * (history - 1) + k) * 2;
         const start = k === 0 ? point : old[k - 1];
         const end = old[k];
         trails.setXYZ(at, start.x, start.y, start.z);
         trails.setXYZ(at + 1, end.x, end.y, end.z);
         const f = 1 - k / history, w = particle.contact;
-        colors.setXYZ(at, (.095 + .91 * w) * f, (.85 - .19 * w) * f, (.8 - .55 * w) * f);
-        colors.setXYZ(at + 1, (.095 + .91 * w) * (f - .11), (.85 - .19 * w) * (f - .11), (.8 - .55 * w) * (f - .11));
+        const red = jet ? 1 : .095 + .91 * w, green = jet ? .8 - .47 * w : .85 - .19 * w;
+        const blue = jet ? .23 + .20 * w : .8 - .55 * w;
+        colors.setXYZ(at, red * f, green * f, blue * f);
+        colors.setXYZ(at + 1, red * (f - .11), green * (f - .11), blue * (f - .11));
       }
     }
+    heads.setDrawRange(0, active); paths.setDrawRange(0, active * (history - 1) * 2);
+    particles.visible = lines.visible = active > 0;
     head.needsUpdate = trails.needsUpdate = colors.needsUpdate = true;
     render();
     frame = requestAnimationFrame(tick);
@@ -132,15 +149,34 @@ export function createWindTracers(scene, render) {
     stretch = Math.max(1, run / 90);
     speed = velocity;
     count = Math.round(Math.max(80, Math.min(capacity, amount)));
-    heads.setDrawRange(0, count); paths.setDrawRange(0, count * (history - 1) * 2);
+    burstCount = nextBurst = 0;
+    heads.setDrawRange(0, 0); paths.setDrawRange(0, 0);
     particles.visible = lines.visible = speed > 0;
     for (const record of records.slice(0, count)) seed(record, true);
     previous = 0;
     if (playing && speed > 0 && !frame) frame = requestAnimationFrame(tick);
   }
-  return { configure, play(value) {
+  function launch(target) {
+    sample.subVectors(target, origin);
+    const along = sample.dot(flow), side = sample.dot(right), height = sample.dot(up);
+    if (Math.abs(side) > width * 1.45 || Math.abs(height) > width * 1.45 || Math.abs(along) > run * 1.4) return false;
+    const travel = Math.max(-run * 1.08, Math.min(run * .85, along) - Math.max(12, run * .42));
+    for (let i = 0; i < 80; i++) {
+      const particle = bursts[burstCount < burstCapacity ? burstCount++ : nextBurst++ % burstCapacity];
+      const spread = Math.max(.9, width * .065), angle = Math.random() * Math.PI * 2, radius = Math.sqrt(Math.random());
+      particle.point.copy(origin).addScaledVector(flow, travel - Math.random() * spread * 2)
+        .addScaledVector(right, side + Math.cos(angle) * radius * spread).addScaledVector(up, height + Math.sin(angle) * radius * spread);
+      particle.velocity.copy(flow).addScaledVector(right, Math.cos(angle) * radius * .14)
+        .addScaledVector(up, Math.sin(angle) * radius * .14).normalize();
+      particle.age = particle.contact = 0;
+      for (const point of particle.old) point.copy(particle.point);
+    }
+    if (playing && !frame) frame = requestAnimationFrame(tick);
+    return true;
+  }
+  return { configure, launch, play(value) {
     playing = value;
     if (!playing && frame) { cancelAnimationFrame(frame); frame = 0; previous = 0; }
-    if (playing && speed > 0 && !frame) frame = requestAnimationFrame(tick);
+    if (playing && (speed > 0 || burstCount) && !frame) frame = requestAnimationFrame(tick);
   } };
 }

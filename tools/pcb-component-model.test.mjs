@@ -3,6 +3,9 @@ import { Box3, Vector3 } from 'three';
 import { COMPONENT_LIST, createComponent } from '../src/componentCatalog.js';
 import { getPcbFootprints, normalizePcbLayout, rotatePcbComponent } from '../src/pcbLayout.js';
 import { createPcbComponentModel } from '../src/pcbComponentModel.js';
+import { getComponentDefinition } from '../src/componentCatalog.js';
+import { physicalComponentModel } from '../src/physicalComponents.js';
+import { sizeSimulationPackage } from '../src/simulationPackages.js';
 
 // Canvas artwork is exercised separately by the Electron renderer checks.
 globalThis.document = { createElement: () => ({ getContext: () => ({
@@ -28,5 +31,14 @@ for (const { type } of COMPONENT_LIST.filter(({ type }) => type !== 'ground')) {
     const extent = new Box3().setFromObject(lead);
     assert.ok(extent.min.z < -1.6 && extent.max.z > .1, `${type} lead must pass through the board`);
   }
+}
+for (const [type, width, height] of [['dc_motor', 2.01, 1.51], ['inductor', .45, .45], ['resistor', .24, .24]]) {
+  const part = createComponent(type, 0, 0, 'QA1'), shell = physicalComponentModel(part, false);
+  for (const child of [...shell.children]) if (child.userData.previewLead || child.userData.modelLabel) child.removeFromParent();
+  sizeSimulationPackage(shell, part, getComponentDefinition(type));
+  assert.equal(shell.scale.x, shell.scale.y);
+  assert.equal(shell.scale.y, shell.scale.z);
+  const actual = new Box3().setFromObject(shell).getSize(new Vector3());
+  assert.ok(Math.abs(actual.y - width) < .035 && Math.abs(actual.z - height) < .035, `${type} cross section is distorted`);
 }
 console.log('All PCB packages use uniform scaling and have through-board leads aligned to their rotated pads.');

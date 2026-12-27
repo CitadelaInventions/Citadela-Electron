@@ -65,6 +65,8 @@ contextBridge.exposeInMainWorld('libraryDatabase', {
 
 contextBridge.exposeInMainWorld('localAI', {
   models: () => ipcRenderer.invoke('ai:models'),
+  integrity: () => ipcRenderer.invoke('ai:integrity'),
+  onIntegrity(callback) { ipcRenderer.on('ai:integrity-progress', (_event, message) => callback(message)); },
   shapeProgram: (prompt, model, repair) => ipcRenderer.invoke('ai:shape-program', prompt, model, repair),
   plan: (prompt, model) => ipcRenderer.invoke('ai:plan', prompt, model),
   planCompact: (prompt, model) => ipcRenderer.invoke('ai:compact-plan', prompt, model),

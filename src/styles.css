@@ -1867,6 +1867,12 @@ html, body, .app-shell, .workspace, .optical-viewport, .project-area { overflow:
 .optical-review-layout .optical-results { display: flex; flex-direction: column; margin: 0; max-height: min(430px,60vh); }
 .optical-review-layout:has(#opticalEvidence[hidden]) .optical-results { grid-column: 1 / -1; }
 #opticalEvidenceImage { width: 100%; max-height: min(330px,50vh); object-fit: contain; background: #173231; }
+.model-selection-box { position: absolute; z-index: 4; pointer-events: none; border: 1px solid #197a70; background: #43b9a52d; }
+.model-selection-count, [data-wind-shot] { color: var(--brand-dark); font-size: 11px; }
+#aeroViewport .studio-canvas { cursor: crosshair; }
+#engineeringAdvanced { flex: 1 0 100%; }
+.engineering-mouse-guide { position: absolute; z-index: 1; bottom: 8px; left: 10px; max-width: min(390px,85%); margin: 0;
+  padding: 6px 9px; font-size: 11px; border-radius: 6px; background: #f7fffdde; color: var(--brand-dark); pointer-events: none; }
 @container optical (max-height: 665px) {
   .optical-controls { grid-template-rows: auto minmax(0,1fr); }
   .optical-control-switch { display: flex; justify-content: stretch; }

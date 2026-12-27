@@ -61,12 +61,19 @@ async function main() {
     assert.deepEqual(await checkIntegrity(root, root, '0.51.0'), ['checked.exe']);
 
     const requests = [];
-    await ensureWindowsAi({ root, signal, report: () => {}, request: async (url, options) => {
-      if (url.endsWith('/api/tags')) return Response.json({ models: [{ name: cncModel, size: 2e9 }] });
+    const installed = await ensureWindowsAi({ root, signal, report: () => {}, request: async (url, options) => {
+      if (url.endsWith('/api/tags')) return Response.json({ models: [{ name: cncModel, size: 2e9 },
+        ...(requests.length ? [{ name: schematicModel, size: 4e9 }] : [])] });
       requests.push(JSON.parse(options.body));
       return new Response('{"status":"downloading","total":10,"completed":4}\n{"status":"success"}\n');
     } });
     assert.deepEqual(requests, [{ model: schematicModel, stream: true }]);
+    assert.deepEqual(installed.downloaded, [schematicModel]);
+    const existing = await ensureWindowsAi({ root, signal, interactive: true, base: 'http://127.0.0.1:1234', report: () => {}, request: async (url) => {
+      assert.equal(url, 'http://127.0.0.1:1234/api/tags');
+      return Response.json({ models: [cncModel, schematicModel].map((name) => ({ name, size: 3e9 })) });
+    } });
+    assert.deepEqual(existing.downloaded, []);
     await assert.rejects(pullModel(cncModel, signal, () => {}, async () =>
       new Response('{"status":"downloading"}\n')), /did not finish/);
 

@@ -3508,4 +3508,20 @@ window.addEventListener('beforeunload', () => {
 
 const workspaceMotion = installWorkspaceMotion(document.querySelector('.workspace'), $('workspacePanelControls'));
 installFileManager();
+const aiIntegrity = $('aiIntegrity'), aiIntegrityStatus = $('aiIntegrityStatus');
+if (aiIntegrity) {
+  const showIntegrity = (message) => { aiIntegrityStatus.hidden = false; aiIntegrityStatus.textContent = message; };
+  window.localAI?.onIntegrity?.(showIntegrity);
+  aiIntegrity.disabled = !window.localAI?.integrity;
+  aiIntegrity.addEventListener('click', async () => {
+    aiIntegrity.disabled = true;
+    showIntegrity('Checking Ollama for Qwen 9B and 4B…');
+    try {
+      const { downloaded } = await window.localAI.integrity();
+      showIntegrity(downloaded.length ? 'Ollama finished installing the missing models. Qwen 9B and 4B are ready.' :
+        'Qwen 9B and 4B are already installed in Ollama.');
+    } catch (error) { showIntegrity(error.message.replace(/^Error invoking remote method .*?: Error: /, '')); }
+    finally { aiIntegrity.disabled = false; }
+  });
+}
 start();

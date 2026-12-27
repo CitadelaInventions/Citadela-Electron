@@ -3,13 +3,13 @@ import * as THREE from 'three';
 // Nominal package dimensions in mm along the model's X, Y and Z axes.
 // The schematic anchor positions represent the ends of the flexible leads.
 const PACKAGES = {
-  resistor: [6.3, 2.4, 2.4], capacitor: [6.3, 6.3, 11], inductor: [8, 8, 5],
+  resistor: [6.3, 2.4, 2.4], capacitor: [6.3, 6.3, 11], inductor: [11, 4.5, 4.5],
   diode: [5.2, 2.7, 2.7], zener: [3.8, 1.8, 1.8], schottky: [5.2, 2.7, 2.7],
   led: [5.8, 5.8, 8.7], rgb_led: [5.8, 5.8, 8.7], photodiode: [5.8, 5.8, 8.7],
   npn: [4.8, 4.8, 4.0], pnp: [4.8, 4.8, 4.0], nmos: [10, 4.5, 15], pmos: [10, 4.5, 15],
   relay: [19, 15.5, 15], potentiometer: [9.5, 9.5, 10], pushbutton: [6, 6, 5],
   switch: [8.6, 4.3, 5.3], spdt_switch: [12, 5, 8], servo: [32, 12, 25],
-  motor: [24, 20, 15], dc_motor: [24, 20, 15], battery: [26.5, 48.5, 17.5],
+  dc_motor: [25, 20.1, 15.1], battery: [26.5, 48.5, 17.5],
   ultrasonic_hcsr04: [45, 20, 15], ultrasonic_ping: [46, 22, 16],
   arduino_uno: [68.6, 53.4, 13], arduino_nano: [45, 18, 8.5],
   microphone: [14, 9, 6], pir_motion: [32, 24, 25], touch_sensor: [24, 15, 5],
@@ -38,14 +38,15 @@ export function sizeSimulationPackage(model, part, definition) {
   const bounds = new THREE.Box3();
   model.updateMatrixWorld(true);
   model.traverse((object) => {
-    if (!object.visible || !object.isMesh || object.userData.previewLead) return;
+    if (!object.visible || !object.isMesh || object.userData.previewLead || object.userData.modelLabel) return;
     object.geometry.computeBoundingBox();
     bounds.union(object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld));
   });
   if (bounds.isEmpty()) return;
   const span = bounds.getSize(new THREE.Vector3());
-  model.scale.set(...dimensions.map((mm, index) => mm / 10 / Math.max(.02, span.getComponent(index))));
-  model.position.z = .19 - bounds.min.z * model.scale.z;
+  const scale = model.userData.physicalUnits ? 1 : Math.min(...dimensions.map((mm, index) => mm / 10 / Math.max(.02, span.getComponent(index))));
+  model.scale.setScalar(scale);
+  model.position.z = .19 - bounds.min.z * scale;
   return dimensions;
 }
 
@@ -53,15 +54,22 @@ export function connectPackageLeads(model, definition) {
   const leads = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ color: 0xb5b3ad, metalness: .66, roughness: .33 });
   const up = new THREE.Vector3(0, 1, 0);
-  for (const pin of definition.pins) {
-    const from = new THREE.Vector3(pin.x, pin.y, .48).multiply(model.scale).add(model.position);
+  for (const [index, pin] of definition.pins.entries()) {
+    const from = new THREE.Vector3(...(model.userData.terminals?.[index] ?? [pin.x, pin.y, .48])).multiply(model.scale).add(model.position);
     const to = new THREE.Vector3(pin.x, pin.y, .55);
-    const delta = to.clone().sub(from);
-    if (delta.lengthSq() < .0004) continue;
-    const lead = new THREE.Mesh(new THREE.CylinderGeometry(.017, .017, delta.length(), 8), material);
-    lead.position.copy(from).lerp(to, .5);
-    lead.quaternion.setFromUnitVectors(up, delta.normalize());
-    leads.add(lead);
+    if (model.userData.terminals) {
+      const tail = from.clone().add(new THREE.Vector3(-.26, Math.sign(from.y) * .40, -.03));
+      const corner = new THREE.Vector3(to.x, tail.y, .25);
+      const curve = new THREE.CatmullRomCurve3([from, tail, corner, to]);
+      leads.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 22, .024, 8, false), material));
+    } else {
+      const delta = to.clone().sub(from);
+      if (delta.lengthSq() < .0004) continue;
+      const lead = new THREE.Mesh(new THREE.CylinderGeometry(.017, .017, delta.length(), 8), material);
+      lead.position.copy(from).lerp(to, .5);
+      lead.quaternion.setFromUnitVectors(up, delta.normalize());
+      leads.add(lead);
+    }
   }
   if (!leads.children.length) material.dispose();
   return leads;

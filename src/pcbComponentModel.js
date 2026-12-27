@@ -69,7 +69,7 @@ export function createPcbComponentModel(component, footprint, thickness) {
   const [width, height] = BODY_MM[type] ?? [footprint.width * .79, footprint.height * .78];
   const nano = type === 'arduino_nano';
   const scale = uno ? UNO_BOARD.widthMm / UNO_BOARD.width : nano
-    ? 1
+    ? 1 : body.userData.physicalUnits ? 10
     : Math.min(width / span.x, height / span.y, footprint.width / span.x, footprint.height / span.y);
   const lift = uno ? 3 : nano ? 1.55 : AXIAL.has(type) ? .34 : .16;
   body.scale.setScalar(scale);
