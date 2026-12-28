@@ -1,3 +1,5 @@
+import { motionEnabled } from './interfaceMotion.js';
+
 const rect = (x, y, w, h, style = 'body', radius = 5) =>
   `<rect class="${style}" x="${x}" y="${y}" width="${w}" height="${h}" rx="${radius}"/>`;
 const dot = (x, y, r = 5, style = 'pin') => `<circle class="${style}" cx="${x}" cy="${y}" r="${r}"/>`;
@@ -169,6 +171,12 @@ const animations = {
     () => frame('Project · exchange revisions', batch(95, 78, 'Your workspace') + batch(321, 78, 'Shared project') +
       motion(dot(0, 0, 6, 'hot'), 'M215 79h102') + motion(dot(0, 0, 5, 'pin'), 'M317 104H215', 680)),
   ],
+  browser: [
+    () => frame('Browser · open a page', enter(batch(100, 79, '+'), '-16px 0px') + enter(rect(283, 62, 151, 62, 'board'), '0px 13px', 550)),
+    () => frame('Browser · address bar', batch(98, 68, 'Website address') + trace('M215 79h84', 'wire', 410) + enter(rect(302, 65, 123, 61, 'board'), '15px 0px', 690)),
+    () => frame('Browser · several pages', batch(94, 60, 'Tab 1') + enter(batch(236, 60, 'Tab 2'), '0px -9px', 420) + trace('M153 104h141', 'dim', 780)),
+    () => frame('Browser · switch back', enter(batch(99, 83, 'Engineering'), '-10px 0px') + trace('M216 94h97', 'wire', 430) + batch(319, 83, 'Browser')),
+  ],
 };
 
 function cutterAt(x, y) { return `<g transform="translate(${x} ${y})">${cutter()}</g>`; }
@@ -188,7 +196,7 @@ export function playNavigation(picture, workspace, [name, keys, , result]) {
     <rect class="key-top" x="85" y="77" width="145" height="42" rx="8"/><text class="key-label" x="157" y="103" text-anchor="middle">${keys}</text></g>` +
     trace('M234 99h37m-6-5 6 5-6 5', 'wire', 510) + diagram +
     enter(rect(283, 133, 157, 22, 'action') + text(292, 148, result), '0px 7px', flowDemo ? 1220 : 780));
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (motionEnabled()) {
     picture.querySelector('[data-keycap]').animate([{ translate: '0 0' }, { translate: '0 4px', offset: .36 },
       { translate: '0 4px', offset: .65 }, { translate: '0 0' }], { delay: 440, duration: 360, easing: 'ease' });
   }
@@ -196,7 +204,7 @@ export function playNavigation(picture, workspace, [name, keys, , result]) {
 }
 
 function animatePicture(picture) {
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = !motionEnabled();
   for (const item of picture.querySelectorAll('[data-travel], [data-enter], [data-draw], [data-turn]')) {
     const delay = Number(item.dataset.cue || 0) + 60;
     const timing = { duration: reduced ? 1 : 920, delay: reduced ? 0 : delay, easing: 'cubic-bezier(.23,.73,.27,1)', fill: 'both' };

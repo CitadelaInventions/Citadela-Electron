@@ -1038,6 +1038,7 @@ const emulatorAssets = app.isPackaged ? path.join(process.resourcesPath, 'esp-em
 const espFirmware = createEspFirmware({ runtime: emulatorAssets, workerFile: app.isPackaged
   ? path.join(emulatorAssets, 'worker.cjs') : path.join(__dirname, 'espFirmwareWorker.cjs') });
 const inWorkspace = (event) => window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame;
+require('./workspaceBrowser.cjs').bindWorkspaceBrowser(() => window, inWorkspace);
 require('./projects.cjs').bindProjects(() => window, inWorkspace);
 const ide = createIde({
   runtime: app.isPackaged ? path.join(process.resourcesPath, 'arduino') : path.join(__dirname, '..', 'build', 'arduino'),

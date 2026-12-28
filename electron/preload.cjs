@@ -43,6 +43,10 @@ contextBridge.exposeInMainWorld('citadelaProjects', {
   save: (name, bytes) => ipcRenderer.invoke('project:save', name, bytes),
   request: (action, input) => ipcRenderer.invoke('project:request', action, input),
 });
+contextBridge.exposeInMainWorld('workspaceBrowser', {
+  command: (name, value) => ipcRenderer.invoke('workspace-browser:command', name, value),
+  onState(callback) { ipcRenderer.on('workspace-browser:state', (_event, state) => callback(state)); },
+});
 contextBridge.exposeInMainWorld('cncMachine', {
   command: (action, request) => ipcRenderer.invoke('cnc:command', action, request),
   onEvent: (callback) => {

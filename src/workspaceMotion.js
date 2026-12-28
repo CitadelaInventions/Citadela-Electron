@@ -1,7 +1,8 @@
+import { motionEnabled } from './interfaceMotion.js';
+
 export function installWorkspaceMotion(workspace, controls) {
   const stage = workspace.querySelector('.stage');
   const buttons = [...controls.querySelectorAll('button')];
-  let viewAnimation;
   let closed;
   try { closed = new Set(JSON.parse(localStorage.getItem('citadela-closed-panels') || '[]')); }
   catch { closed = new Set(); }
@@ -32,9 +33,11 @@ export function installWorkspaceMotion(workspace, controls) {
     changeView(next) {
       apply(next);
       if (stage.dataset.view === next) return;
-      viewAnimation?.cancel();
-      viewAnimation = stage.animate([{ opacity: .48 }, { opacity: 1 }],
-        { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      stage.classList.remove('citadela-workspace-entry');
+      if (motionEnabled()) {
+        void stage.offsetWidth;
+        stage.classList.add('citadela-workspace-entry');
+      }
     },
   };
 }

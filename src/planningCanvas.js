@@ -1,4 +1,5 @@
 import { isConnectable, isPlanningTask, planningKinds, planningStatuses, planningTabs } from './planningModel.js';
+import { motionEnabled } from './interfaceMotion.js';
 
 const svg = (tag, attributes = {}) => {
   const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -52,7 +53,7 @@ export function createPlanningCanvas(canvas, callbacks) {
   }
   function setCamera(nextX, nextY, nextScale, smooth = false) {
     cancelAnimationFrame(cameraFrame);
-    if (!smooth || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!smooth || !motionEnabled()) {
       x = nextX; y = nextY; scale = nextScale;
       camera();
       return;

@@ -1,13 +1,13 @@
 {
   "name": "citadela-electron",
-  "version": "0.64.0",
+  "version": "0.65.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Start on the animated Citadela homepage. Name a new project or reopen a CI2E project from the File Manager or the recent list.",
-    "Engineering animates the face wheel and previews exact push/pull, pad, pocket, fillet, and chamfer edits during a drag.",
-    "Pause airflow with Space, hold to fire Particle Ray, and record visible trajectories for a chosen duration.",
-    "AI Shape Builder streams a live model preview and runs geometry in a worker. It can build a dining fork from a connected utensil profile.",
-    "Every workspace has a navigation and shortcuts tutorial with animated key presses."
+    "New projects open in Planning, and the workspace tabs follow the new order. The plus tab opens an in-app browser with persistent browsing data.",
+    "Engineering restores the right-click wheel and adds a Face tools button. Workspace animations have an explicit Options control.",
+    "Shape Builder shares the Ask AI glow. 3D Modeling reuses existing meshes, and hidden circuit simulation stops using the modeling workspace's time.",
+    "Wind-tunnel samples start with fresh particles and finish paused with only the recorded paths visible.",
+    "Mechanical gears can be moved and rotated in 3D and transferred to 3D Modeling. Accounts has a redesigned sign-in and connection panel."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

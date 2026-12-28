@@ -1,4 +1,4 @@
-import { createGearScene, gearSurfaces } from './gearScene.js';
+import { createGearScene, gearModelAssets, gearSurfaces } from './gearScene.js';
 import { surfaceSwatch } from './surfaceMaterials.js';
 
 const radians = Math.PI / 180;
@@ -103,7 +103,7 @@ function normalizedGear(raw, index) {
   return gear;
 }
 
-export function createMechanicalStudio(panel, sendToDesigner) {
+export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
   const board = svg('svg', { viewBox: '0 0 220 140', class: 'studio-canvas', 'aria-label': 'Interactive gear layout in millimetres' });
   const model = document.createElement('div');
   model.className = 'gear-3d-host';
@@ -117,7 +117,8 @@ export function createMechanicalStudio(panel, sendToDesigner) {
     <button class="pcb-tool" data-action="view" aria-pressed="false">3D preview</button>
     <button class="pcb-tool" data-action="add">Add gear</button><button class="pcb-tool" data-action="mesh">Mesh with selected</button>
     <button class="pcb-tool" data-action="remove">Delete gear</button>
-    <button class="pcb-tool pcb-route-tool" data-action="send">Send gears to CNC Designer</button></div>
+    <button class="pcb-tool" data-action="send">Send gears to CNC Designer</button>
+    <button class="pcb-tool pcb-route-tool" data-action="send-model">Send gears to 3D Modeling</button></div>
     <div class="studio-fields"><label>Selected gear <select name="gear"></select></label>
     <label>Teeth <input name="teeth" type="number" min="12" max="100"></label>
     <label>Module (mm) <input name="module" type="number" min=".25" max="12" step=".25"></label>
@@ -129,7 +130,7 @@ export function createMechanicalStudio(panel, sendToDesigner) {
     <label>Friction coefficient <input name="friction" type="number" min="0" max="1" step=".01" value=".08"></label>
     <label>Stress overlay <input name="overlay" type="checkbox" checked></label></div>
     <output class="studio-readout" aria-live="polite"></output>
-    <p>Left-drag rotates a gear. Right-drag moves it. Scroll over a gear to change its tooth count.</p>`;
+    <p>Left-drag rotates a gear. Right-drag moves it. Scroll over a gear to change its tooth count. In 3D, drag empty space or use the arrow keys to orbit.</p>`;
   panel.append(sidebar);
   const field = (name) => sidebar.querySelector(`[name="${name}"]`);
   const output = sidebar.querySelector('output');
@@ -266,12 +267,18 @@ export function createMechanicalStudio(panel, sendToDesigner) {
     }
     inspect(); draw(); save();
   });
-  sidebar.addEventListener('click', (event) => {
+  sidebar.addEventListener('click', async (event) => {
     const action = event.target.dataset.action, base = chosen();
     if (action === 'view') {
       const next = model.hidden;
       try {
-        if (next) view3d ??= createGearScene(model, gearOutline, gearContactOutlines);
+        if (next) view3d ??= createGearScene(model, gearOutline, gearContactOutlines, {
+          select(id) { selected = id; inspect(); draw(); },
+          move(gear, dx, dy) { gear.x += dx; gear.y += dy; draw(); },
+          rotate(gear, angle) { rotate(gear, angle); draw(); },
+          finish() { draw(); save(); },
+          teeth(gear, delta) { selected = gear.id; resizeTeeth(gear, gear.teeth + delta); inspect(); draw(); save(); },
+        });
         board.toggleAttribute('hidden', next);
         model.toggleAttribute('hidden', !next);
         event.target.setAttribute('aria-pressed', String(next));
@@ -281,10 +288,11 @@ export function createMechanicalStudio(panel, sendToDesigner) {
       } catch (error) { output.textContent = '3D preview unavailable. ' + error.message; }
       return;
     }
-    if (action === 'send') {
+    if (action === 'send' || action === 'send-model') {
       try {
         if (!gears.length) throw new Error('Add a gear before sending it to CNC Designer.');
-        sendToDesigner?.(structuredClone(gears));
+        if (action === 'send') sendToDesigner?.(structuredClone(gears));
+        else await sendToModel?.(gearModelAssets(gears, gearOutline));
       } catch (error) { output.textContent = error.message; }
       return;
     }

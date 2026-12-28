@@ -36,6 +36,7 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
   metric.setAttribute('aria-hidden', 'true');
   stage.append(metric);
   let mode = 'face', arm, drag, context, press, hovered, shape = 'rectangle';
+  let draggedAt = -Infinity;
   let previewTimer, previewBusy = false, previewQueue, hiddenObjects = [];
   const wheel = createEngineeringWheel(stage, choose, dismiss);
   canvas.tabIndex = 0;
@@ -285,7 +286,10 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     canvas.setPointerCapture(event.pointerId);
   }
   function update(event) {
-    if (press) press.moved ||= Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5;
+    if (press) {
+      press.moved ||= Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5;
+      if (context && press.moved) dismiss();
+    }
     if (context) return;
     if (!drag) {
       if (arm && !edgeTools.includes(arm.tool)) return;
@@ -388,6 +392,12 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
   }
 
   stage.addEventListener('contextmenu', (event) => event.preventDefault(), listen);
+  canvas.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    if (drag || context || press?.moved || performance.now() - draggedAt < 160 || !available()) return;
+    const selected = pick(event);
+    if (selected) open(event, selected);
+  }, { ...listen, capture: true });
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button === 2) press = { x: event.clientX, y: event.clientY, moved: false };
     else begin(event);
@@ -397,8 +407,9 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     if (event.button === 0) finish();
     if (event.button !== 2) return;
     const still = press && !press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 5;
+    if (press && !still) draggedAt = performance.now();
     press = undefined;
-    if (still && !drag && available()) {
+    if (still && !drag && !context && available()) {
       const selected = pick(event);
       if (selected) open(event, selected);
       else dismiss();
@@ -415,14 +426,27 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     if (event.key === 'Escape' && (arm || context || drag)) { event.preventDefault(); cancel(); }
     if (event.shiftKey && event.key === 'F10' && event.target === canvas && available()) {
       event.preventDefault();
-      const selected = hovered ?? pick({ clientX: canvas.getBoundingClientRect().x + canvas.clientWidth / 2, clientY: canvas.getBoundingClientRect().y + canvas.clientHeight / 2 });
-      if (!selected) return;
-      const projected = selected.hit.point.clone().project(camera), rect = selected.rect;
-      open({ clientX: rect.x + (projected.x + 1) * rect.width / 2, clientY: rect.y + (1 - projected.y) * rect.height / 2 }, selected);
+      openFocused();
     }
   }, listen);
+  function openFocused() {
+    if (!available()) return false;
+    const area = canvas.getBoundingClientRect();
+    const candidates = [[.5,.5], [.45,.5], [.55,.5], [.5,.43], [.5,.57], [.4,.47], [.6,.47],
+      [.35,.55], [.65,.55], [.55,.65]];
+    let selected = hovered;
+    for (const [x, y] of candidates) {
+      if (selected) break;
+      selected = pick({ clientX: area.x + x * area.width, clientY: area.y + y * area.height });
+    }
+    if (!selected) return false;
+    const point = selected.hit.point.clone().project(camera);
+    open({ clientX: area.x + (point.x + 1) * area.width / 2, clientY: area.y + (1 - point.y) * area.height / 2 }, selected);
+    return true;
+  }
   return {
     cancel,
+    openFocused,
     setMode(tool) { cancel(); mode = tool; },
     setShape(value) { shape = value; sync(); },
     dispose() {

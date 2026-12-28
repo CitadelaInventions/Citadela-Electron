@@ -37,6 +37,8 @@ try {
   await input.fill(name);
   await input.press('Enter');
   await home.waitFor({ state: 'hidden' });
+  await page.locator('#planningViewport').waitFor();
+  await page.locator('#projectTab').click();
   await page.getByRole('button', { name: 'circuits/schematic.json', exact: true }).waitFor();
   await page.locator('#projectViewport').getByRole('button', { name: 'Save CI2E', exact: true }).click();
   await picker.getByLabel('Folder path').fill(profile);

@@ -67,7 +67,7 @@ export function createWindTracers(scene, render) {
 
   function tick(now) {
     frame = 0;
-    if (!playing || (!recording && !burstCount && (speed <= 0 || !lanes.length))) return;
+    if (!recording && (!playing || (!burstCount && (speed <= 0 || !lanes.length)))) return;
     const interval = previous ? (now - previous) / 1000 : 1 / 60;
     if (interval < .024 && previous) { frame = requestAnimationFrame(tick); return; }
     previous = now;
@@ -75,7 +75,7 @@ export function createWindTracers(scene, render) {
     const streamStep = Math.min(run * .12, (7 + Math.sqrt(speed) * 10) * dt * stretch);
     const jetStep = Math.min(run * .12, (23 + Math.sqrt(Math.max(8, speed)) * 11) * dt * stretch);
     const hits = [];
-    const ambient = speed > 0 && lanes.length ? count : 0;
+    const ambient = speed > 0 && lanes.length ? recording ? Math.min(count, 180) : count : 0;
     if (recording) recording.elapsed += dt;
     const takeSample = recording && recording.elapsed - recording.last >= .04;
     let active = ambient;
@@ -145,7 +145,7 @@ export function createWindTracers(scene, render) {
       }
     }
     heads.setDrawRange(0, active); paths.setDrawRange(0, active * (history - 1) * 2);
-    particles.visible = lines.visible = active > 0;
+    particles.visible = lines.visible = active > 0 && !recording;
     head.needsUpdate = trails.needsUpdate = colors.needsUpdate = true;
     if (takeSample) recording.last = recording.elapsed;
     if (recording && recording.elapsed >= recording.duration) {
@@ -153,6 +153,7 @@ export function createWindTracers(scene, render) {
       recording = null;
       traceGeometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
       trace.visible = Boolean(points.length);
+      heads.setDrawRange(0, 0); paths.setDrawRange(0, 0);
       complete(points.length / 6);
     }
     render();
@@ -254,14 +255,25 @@ export function createWindTracers(scene, render) {
     render();
   }
   function samplePaths(duration, complete) {
-    if (!playing || (!burstCount && !(speed > 0 && lanes.length))) return false;
+    if (!(speed > 0 && lanes.length)) return false;
     clearSample();
+    playing = false;
+    previous = 0;
+    burstCount = nextBurst = 0;
+    heads.setDrawRange(0, 0); paths.setDrawRange(0, 0);
+    particles.visible = lines.visible = false;
+    for (const particle of records.slice(0, Math.min(count, 180))) seed(particle, true);
     recording = { duration, elapsed: 0, last: -.04, lastPoints: new WeakMap(), points: [], complete };
+    if (!frame) frame = requestAnimationFrame(tick);
+    render();
     return true;
   }
-  return { configure, launch, clearSample, samplePaths, play(value) {
+  return { configure, launch, clearSample, samplePaths, suspend() {
+    if (recording) clearSample();
+    this.play(false);
+  }, play(value) {
     playing = value;
-    if (!playing && frame) { cancelAnimationFrame(frame); frame = 0; previous = 0; }
+    if (!playing && !recording && frame) { cancelAnimationFrame(frame); frame = 0; previous = 0; }
     if (playing && ((speed > 0 && lanes.length) || burstCount) && !frame) frame = requestAnimationFrame(tick);
   } };
 }

@@ -30,7 +30,9 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     <main class="engineering-main">
       <div class="engineering-toolbar" role="toolbar" aria-label="Engineering tools">
       <button class="pcb-tool" data-eng="draw">Draw outline</button><button class="pcb-tool pcb-route-tool" data-eng="extrude">Make solid</button>
-      <button class="pcb-tool" data-eng="face" aria-pressed="true">Push/Pull</button><button class="pcb-tool" data-eng="orbit" aria-pressed="false">Orbit</button>
+      <button class="pcb-tool" data-eng="face" aria-pressed="true">Push/Pull</button>
+      <button class="pcb-tool" data-eng="wheel" title="Open tools for a visible face">Face tools</button>
+      <button class="pcb-tool" data-eng="orbit" aria-pressed="false">Orbit</button>
       <button class="pcb-tool" data-eng="undo">Undo</button><button class="pcb-tool" data-eng="redo">Redo</button>
       <button class="pcb-tool" data-eng="more" aria-controls="engineeringAdvanced" aria-expanded="false">Advanced</button>
       <div id="engineeringAdvanced" class="studio-actions" hidden>${['sketch', 'revolve', 'pattern', 'mate', 'fillet', 'chamfer'].map((id) =>
@@ -193,6 +195,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       control.disabled = !window.engineeringCAD || pendingCad || !exactParts.length;
     }
     button('step-export').disabled = !window.engineeringCAD || pendingCad || !exactParts.length;
+    button('wheel').disabled = !renderer || pendingCad || !exactParts.length;
     button('orbit').setAttribute('aria-pressed', String(!edgeMode && !sketchMode));
     button('extrude').disabled = !built?.sketches.size;
     button('height-extrude').disabled = pendingCad || !selectedSketch();
@@ -620,6 +623,11 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
         const advanced = find('#engineeringAdvanced');
         advanced.hidden = !advanced.hidden;
         button('more').setAttribute('aria-expanded', String(!advanced.hidden)); return;
+      }
+      if (action === 'wheel') {
+        if (sketchMode) { sketchMode = false; syncSketchMode(); fitView(); }
+        if (!gestures?.openFocused()) status.textContent = 'Bring a solid face into view, then choose Face tools.';
+        return;
       }
       if (action === 'orbit' || action === 'draw') {
         sketchMode = action === 'draw';

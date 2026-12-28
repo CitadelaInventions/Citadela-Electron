@@ -38,6 +38,7 @@ export const shortcuts = {
   ],
   mechanical: [
     ['Orbit the 3D gears', 'Arrow keys', 'In 3D preview, focus the gear canvas and use the arrow keys to circle the assembly.', 'Gear camera orbited'],
+    ['Move a gear in 3D', 'Right drag', 'Right-drag a gear to move it on the workplane. Left-drag to turn the gear train.', 'Gear moved'],
     ['Change the tooth count', 'Wheel', 'Roll the mouse wheel over a gear to change its tooth count.', 'Tooth count changed'],
   ],
   engineering: [
@@ -56,6 +57,10 @@ export const shortcuts = {
   project: [
     ['Open a file from the tree', 'Tab + Enter', 'Tab to the file in the project tree and press Enter to export a copy through Citadela File Manager.', 'File browser opened'],
     ['Navigate the file picker', '↑ / ↓', 'In Citadela File Manager, focus the file list and use Up or Down to move between entries.', 'Next file highlighted'],
+  ],
+  browser: [
+    ['Navigate to a website', 'Enter', 'Press Enter after typing in the address bar to open the website or search.', 'Page opened'],
+    ['Reach the browser controls', 'Tab', 'Use Tab in the browser toolbar to reach Back, Forward, Reload and the address field.', 'Next control focused'],
   ],
 };
 

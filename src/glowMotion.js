@@ -1,10 +1,11 @@
+import { motionEnabled } from './interfaceMotion.js';
+
 const loopDuration = { aura: 18000, rim: 12000 };
 
 export function installGlowMotion() {
   const prompt = document.getElementById('schemeAssistantDialog');
   const ide = document.getElementById('ideAskAi');
-  const hosts = [prompt, ide].filter(Boolean).map((host) => ({ host, aura: host.querySelector('.scheme-ai-aura'),
-    rim: host.querySelector('.scheme-ai-rim'), active: false, started: 0 }));
+  const hosts = [];
   let interval;
 
   function draw() {
@@ -24,7 +25,7 @@ export function installGlowMotion() {
 
   function update() {
     for (const entry of hosts) {
-      const enabled = entry.host === prompt ? prompt.open : ide.getAttribute('aria-busy') === 'true';
+      const enabled = motionEnabled() && entry.host.isConnected && entry.enabled();
       if (enabled === entry.active) continue;
       entry.active = enabled;
       entry.started = performance.now();
@@ -37,6 +38,16 @@ export function installGlowMotion() {
     } else { clearInterval(interval); interval = undefined; }
   }
   const observer = new MutationObserver(update);
-  for (const { host } of hosts) observer.observe(host, { attributes: true, attributeFilter: ['open', 'aria-busy'] });
-  update();
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-interface-motion'] });
+  function register(host, enabled) {
+    if (!host) return;
+    const aura = host.querySelector('.scheme-ai-aura'), rim = host.querySelector('.scheme-ai-rim');
+    if (!aura || !rim) return;
+    hosts.push({ host, enabled, aura, rim, active: false, started: 0 });
+    observer.observe(host, { attributes: true, attributeFilter: ['open', 'aria-busy'] });
+    update();
+  }
+  register(prompt, () => prompt.open);
+  register(ide, () => ide.getAttribute('aria-busy') === 'true');
+  return register;
 }

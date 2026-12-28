@@ -1,3 +1,5 @@
+import { motionEnabled } from './interfaceMotion.js';
+
 const tools = [
   ['face', 'Push/Pull', 'M12 19V5m-5 5 5-5 5 5M5 19h14', true],
   ['pad', 'Add pad', 'M4 13h16v7H4zm5 0V7h6v6m-3-7V3', true],
@@ -30,6 +32,7 @@ export function createEngineeringWheel(stage, choose, dismiss) {
     const [x, y] = polar(102, angle);
     const button = svg('g', { role: 'menuitem', tabindex: '-1', 'aria-label': title, 'data-face-tool': tool });
     const caption = svg('text', { x, y: y + 20 });
+    button.style.setProperty('--wheel-order', index);
     caption.textContent = title;
     button.append(svg('path', { class: 'engineering-wedge', d: wedge(angle - .378, angle + .378) }),
       svg('path', { class: 'engineering-wheel-icon', d: icon, transform: 'translate(' + (x - 11) + ' ' + (y - 11) + ') scale(.92)' }), caption);
@@ -54,18 +57,16 @@ export function createEngineeringWheel(stage, choose, dismiss) {
   });
   menu.append(ring);
   stage.append(menu);
-  let motion;
-  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let closing;
   return {
     element: menu,
     close() {
       if (menu.hidden || menu.inert) return;
       menu.inert = true;
-      motion?.cancel();
-      if (reduced()) { menu.hidden = true; return; }
-      motion = ring.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: .86, rotate: '4deg' }],
-        { duration: 135, easing: 'ease-in', fill: 'forwards' });
-      motion.onfinish = () => { if (menu.inert) menu.hidden = true; };
+      menu.classList.remove('is-opening');
+      if (!motionEnabled()) { menu.hidden = true; return; }
+      menu.classList.add('is-closing');
+      closing = setTimeout(() => { if (menu.inert) menu.hidden = true; }, 135);
     },
     open(clientX, clientY, flat) {
       const rect = stage.getBoundingClientRect();
@@ -76,15 +77,13 @@ export function createEngineeringWheel(stage, choose, dismiss) {
       menu.style.left = Math.max(radius + 8, Math.min(rect.width - radius - 8, clientX - rect.x)) + 'px';
       menu.style.top = Math.max(radius + 8, Math.min(rect.height - radius - 8, clientY - rect.y)) + 'px';
       for (const { button, planar } of items) button.setAttribute('aria-disabled', String(Boolean(planar && !flat)));
-      motion?.cancel();
+      clearTimeout(closing);
+      menu.classList.remove('is-opening', 'is-closing');
       menu.inert = false;
       menu.hidden = false;
-      if (!reduced()) {
-        motion = ring.animate([{ opacity: 0, scale: .74, rotate: '-13deg' }, { opacity: 1, scale: 1.035, rotate: '1deg', offset: .78 },
-          { opacity: 1, scale: 1, rotate: '0deg' }], { duration: 235, easing: 'cubic-bezier(.18,.75,.32,1)' });
-        for (const [index, { button }] of items.entries()) {
-          button.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 135, delay: index * 13, fill: 'backwards' });
-        }
+      if (motionEnabled()) {
+        void ring.getBoundingClientRect();
+        menu.classList.add('is-opening');
       }
       center.focus({ preventScroll: true, focusVisible: false });
       return true;

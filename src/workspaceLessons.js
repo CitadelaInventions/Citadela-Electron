@@ -63,8 +63,8 @@ const lessons = {
   mechanical: ['Mechanical', [
     ['Design the gear', 'Add gear', 'Set module, tooth count, face width and shaft bore. Roll the mouse wheel over a gear to change its tooth count directly.'],
     ['Mesh a pair', 'Mesh with selected', 'Mesh a new gear against the selection. Left-drag to rotate through a meshed train and right-drag to move a gear.'],
-    ['Check contact', 'Stress overlay', 'Choose material and enter torque, RPM, and friction. The stress overlay follows the working tooth flanks. Open 3D preview to inspect face width and materials, and orbit with the arrow keys.'],
-    ['Transfer a cut profile', 'Send gears to CNC', 'Send 1:1 profiles to CNC Designer and align them on the stock. Review the bore and outer cuts, material settings, and cutter fit before export.'],
+    ['Check contact', 'Stress overlay', 'Choose material and enter torque, RPM, and friction. The overlay follows the working tooth flanks. In 3D, left-drag a gear to turn it, right-drag to move it, and drag empty space or use arrow keys to orbit.'],
+    ['Transfer the gears', 'Send gears to 3D Modeling', 'Send solid gears with their shaft bores and dimensions to 3D Modeling. Use Send gears to CNC Designer for 1:1 cutting profiles.'],
   ]],
   engineering: ['Engineering', [
     ['Draw an outline', 'Draw outline', 'Choose New for a blank outline or a practice model. Drag a rectangle or circle on the grid. Drag its center to move it or pull a handle to resize it. Close a freeform outline by clicking its first point.'],
@@ -93,6 +93,12 @@ const lessons = {
     ['Attach source files', 'Add files', 'Use the file tree to inspect or download project files. Attach source drawings and data that should travel with the project.'],
     ['Connect an account', 'Accounts', 'Open Accounts and sign in to Contra. For another network, paste the private connection code from the host into Pair.'],
     ['Exchange revisions', 'Push revision', 'Share the project code. Pull a collaborator’s revision before pushing new edits. Save a local CI2E copy before replacing your workspace.'],
+  ]],
+  browser: ['Browser', [
+    ['Open the browser', '+', 'Choose the plus tab at the far right. The browser has its own row of pages.'],
+    ['Open a page', 'Go', 'Enter a website address or a search in the address bar, then press Enter or click Go.'],
+    ['Switch pages', 'New browser tab', 'Click the inner plus for another page. Use the tab strip to switch or close pages.'],
+    ['Browse while working', 'Workspace tabs', 'Switch to an engineering workspace to hide the browser. Return through the plus tab to resume browsing.'],
   ]],
 };
 

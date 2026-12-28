@@ -61,9 +61,12 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  assert.equal(await page.locator('.view-tabs-group').evaluate((node) => getComputedStyle(node).flexWrap), 'nowrap');
-  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 14);
+  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 15);
   assert.equal(await page.locator('.view-tabs-group [role=tab]').first().getAttribute('id'), 'planningTab');
+  assert.deepEqual(await page.locator('.view-tabs-group [role=tab]').evaluateAll((tabs) => tabs.map(({ id }) => id)), [
+    'planningTab', 'schematicTab', 'previewTab', 'pcbTab', 'ideTab', 'engineeringTab', 'mechanicalTab', 'modelTab',
+    'aeroTab', 'cncDesignerTab', 'cncTab', 'opticalTab', 'plotterTab', 'projectTab', 'browserTab',
+  ]);
   assert.equal(await page.locator('#moreViews').count(), 0);
   assert.equal(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).maxInlineSize), '0px');
   await page.locator('#modelTab').hover();
@@ -236,6 +239,11 @@ try {
   }
   assert.ok(face, 'A visible planar face should highlight in normal editing mode.');
   const wheel = engineering.getByRole('menu', { name: 'Face tools' });
+  await engineering.getByRole('button', { name: 'Face tools', exact: true }).click();
+  await wheel.waitFor();
+  assert.equal(await wheel.evaluate((node) => getComputedStyle(node).animationName), 'engineering-wheel-appear');
+  await page.keyboard.press('Escape');
+  await wheel.waitFor({ state: 'hidden' });
   await page.mouse.click(...face, { button: 'right' });
   await wheel.waitFor();
   assert.equal(await wheel.getByRole('menuitem').count(), 9);
@@ -358,9 +366,12 @@ try {
   await aero.getByRole('slider', { name: 'Path sample duration', exact: true }).fill('1');
   await aero.getByRole('button', { name: 'Sample paths', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('[data-wind-shot]').textContent.includes('Recorded paths over 1 s.'));
+  assert.equal(await aero.getAttribute('data-sample-state'), 'traces-only');
+  assert.equal(await aero.getByRole('button', { name: 'Resume particles', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.locator('#modelTab').click();
   await model.getByRole('button', { name: 'AI Shape Builder' }).click();
   const shapeBuilder = page.locator('.model-ai-dialog');
+  await page.waitForFunction(() => document.querySelector('.model-ai-dialog .scheme-ai-aura')?.hasAttribute('data-glow-clock'));
   await shapeBuilder.locator('[name=shape-ai-model]').selectOption({ label: process.env.CITADELA_TEST_SHAPE_AI || testShapeModel });
   await shapeBuilder.locator('[name=shape-prompt]').fill('Make a 35 by 24 mm flat plate, 4 mm high, with two circular through holes 5 mm in diameter, one at each end.');
   const generate = shapeBuilder.getByRole('button', { name: 'Generate program' });
@@ -378,7 +389,7 @@ try {
   assert.equal(await tutorials.getByRole('tab', { name: 'Aerodynamics', exact: true }).getAttribute('aria-selected'), 'true');
   await tutorials.getByRole('button', { name: 'Navigation & shortcuts', exact: true }).click();
   assert.match(await tutorials.locator('.lesson-picture').textContent(), /Space.*Particles paused/);
-  for (const workspace of ['Planning', 'Schematic', 'PCB', 'IDE', 'CNC Designer', 'CNC', 'Optical Inspection', 'Plotter Scribble', 'Mechanical', 'Engineering', '3D Modeling', 'Aerodynamics', 'Project', '3D View']) {
+  for (const workspace of ['Planning', 'Schematic', 'PCB', 'IDE', 'CNC Designer', 'CNC', 'Optical Inspection', 'Plotter Scribble', 'Mechanical', 'Engineering', '3D Modeling', 'Aerodynamics', 'Project', '3D View', 'Browser']) {
     await tutorials.getByRole('tab', { name: workspace, exact: true }).click();
     assert.ok(await tutorials.locator('.lesson-demo-target').isVisible());
     assert.ok(await tutorials.locator('.lesson-steps button').count() >= 4);
@@ -394,6 +405,9 @@ try {
   await offscreen.click();
   assert.equal(await library.evaluate((element) => element.scrollTop), oldScroll);
   await tutorials.getByRole('button', { name: 'Close tutorials' }).click();
+  await page.locator('#mechanicalTab').click();
+  await top.getByRole('button', { name: /Send gears to 3D/ }).click();
+  await page.locator('#modelViewport [name=body] option').filter({ hasText: 'Gear 1' }).waitFor({ state: 'attached' });
   await page.locator('#ideTab').click();
   assert.ok(await top.getByRole('combobox', { name: 'IDE toolbar · Board', exact: true }).isVisible());
   await page.getByLabel('Sketch language').selectOption('python');

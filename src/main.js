@@ -26,6 +26,7 @@ import { engineeringStorage, normalizeEngineering } from './engineeringModel.js'
 import { createMechanicalStudio } from './mechanicalStudio.js';
 import { createProjectStudio, downloadFile, writeProject } from './projectStudio.js';
 import { installProjectHome } from './projectHome.js';
+import { createBrowserStudio } from './browserStudio.js';
 import { createPlanningStudio } from './planningStudio.js';
 import { normalizePlanning, planningStorage } from './planningModel.js';
 import { createAccountsStudio } from './accountsStudio.js';
@@ -33,6 +34,7 @@ import { installWorkspaceMotion } from './workspaceMotion.js';
 import { installFileManager } from './fileManager.js';
 import { installNumericSliders } from './numericSliders.js';
 import { installGlowMotion } from './glowMotion.js';
+import { installInterfaceMotion } from './interfaceMotion.js';
 import { installViewNavigation } from './viewNavigation.js';
 import { createContextToolbar } from './contextToolbar.js';
 import { strFromU8 } from 'fflate';
@@ -276,9 +278,9 @@ let thermalState = createThermalState(visualSettings.ambientC);
 let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, engineState = null;
 let activeTab = 'preview';
 const contextToolbar = createContextToolbar($('contextToolbar'), $('circuitToolbar'));
-const additionalViews = { planning: 'Project planning', plotter: 'Plotter Scribble', mechanical: 'Mechanical simulation', engineering: 'Engineering CAD', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files' };
+const additionalViews = { planning: 'Project planning', plotter: 'Plotter Scribble', mechanical: 'Mechanical simulation', engineering: 'Engineering CAD', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files', browser: 'Browser' };
 let plotterStudio;
-let mechanicalStudio, modelStudio, loadingModel, projectStudio, planningStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft;
+let mechanicalStudio, modelStudio, loadingModel, projectStudio, planningStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft, browserStudio;
 let pcbSelectedId = null;
 let pcb3DNeedsUpdate = false;
 let pcbSelectedTraceId = null;
@@ -556,6 +558,7 @@ function switchView(next) {
   for (const name of Object.keys(additionalViews)) $(`${name}Viewport`).hidden = next !== name;
   document.querySelector('.topbar').dataset.workspace = next;
   if (next !== 'model' && next !== 'aero') modelStudio?.hide();
+  if (next !== 'browser') browserStudio?.hide();
   if (Object.hasOwn(additionalViews, next)) showStudio(next);
   contextToolbar.show(next);
   document.querySelector('.toolbar-hint').textContent = next === 'pcb'
@@ -652,10 +655,27 @@ function getMechanicalStudio() {
     if (!cncDesigner) throw new Error('Open the desktop CNC Designer before transferring gears.');
     cncDesigner.importGears(gears);
     switchView('designer');
+  }, async (gears) => {
+    const modeling = await getModelStudio();
+    modeling.addAssets(gears);
+    switchView('model');
+    status(`${gears.length} ${gears.length === 1 ? 'gear' : 'gears'} added to 3D Modeling`);
   });
+}
+function getModelStudio() {
+  if (modelStudio) return Promise.resolve(modelStudio);
+  loadingModel ??= import('./modelStudio.js').then(({ createModelStudio }) => {
+    modelStudio = createModelStudio($('modelViewport'), $('aeroViewport'), downloadFile, registerGlow);
+    return modelStudio;
+  }).catch((error) => { loadingModel = null; throw error; });
+  return loadingModel;
 }
 
 function showStudio(view) {
+  if (view === 'browser') {
+    browserStudio ??= createBrowserStudio($('browserViewport'));
+    browserStudio.show();
+  }
   if (view === 'planning') {
     planningStudio ??= createPlanningStudio($('planningViewport'), storedStudio(planningStorage), switchView);
     planningStudio.show();
@@ -684,13 +704,9 @@ function showStudio(view) {
   }
   if (view === 'model' || view === 'aero') {
     if (modelStudio) modelStudio.show();
-    else {
-      loadingModel ??= import('./modelStudio.js').then(({ createModelStudio }) => {
-        modelStudio = createModelStudio($('modelViewport'), $('aeroViewport'), downloadFile);
-        modelStudio.show();
-        if (activeTab === 'model' || activeTab === 'aero') contextToolbar.show(activeTab);
-      }).catch((error) => { loadingModel = null; status(error.message, true); });
-    }
+    else void getModelStudio().then((studio) => {
+      if (activeTab === 'model' || activeTab === 'aero') { studio.show(); contextToolbar.show(activeTab); }
+    }).catch((error) => status(error.message, true));
   }
 }
 
@@ -2511,7 +2527,8 @@ function frame(now) {
   const dt = Math.max(0, (now - lastFrame) / 1000);
   lastFrame = now;
   const atHome = document.body.classList.contains('on-launch');
-  if (!atHome && !remotePreview && running && !drag) {
+  const liveCircuit = ['preview', 'schematic', 'pcb'].includes(activeTab) || ideSimulationVisible() || previewObserving;
+  if (!atHome && liveCircuit && !remotePreview && running && !drag) {
     try {
       const frameStarted = performance.now();
       const report = modelClock.advance(dt, visualSettings.timeScale, (step) => {
@@ -2542,7 +2559,7 @@ function frame(now) {
   if (!atHome && (activeTab === 'preview' || previewOnly || ideSimulationVisible())) scene.render(modelClock.simulatedSeconds);
   else if (activeTab === 'schematic') schematic?.render(scene.getSignalWires());
   else if (activeTab === 'pcb' && pcbViewMode === '3d') pcb3DView?.render();
-  updateElectronFlowReadout();
+  if (activeTab === 'preview') updateElectronFlowReadout();
   frameId = requestAnimationFrame(frame);
 }
 
@@ -3047,7 +3064,10 @@ $('ideTab').addEventListener('click', () => switchView('ide'));
 installViewNavigation(document.querySelector('.view-tabs-group'), $('accountsButton'));
 getAccounts();
 contextToolbar.show(activeTab);
-for (const name of Object.keys(additionalViews)) $(`${name}Tab`).addEventListener('click', () => switchView(name));
+for (const name of Object.keys(additionalViews)) $(`${name}Tab`).addEventListener('click', () => {
+  if (name === 'browser' && activeTab === 'browser') browserStudio?.show(true);
+  else switchView(name);
+});
 $('cncBoardImportFiles').addEventListener('change', (event) => {
   const files = [...event.target.files];
   if (files.length) void getProjectStudio().addSourceFiles('pcb/source', files).catch((error) => status(error.message, true));
@@ -3531,7 +3551,7 @@ installFileManager();
 if (!previewOnly) installProjectHome({
   create(title) {
     getProjectStudio().openBytes(writeProject(title, { 'circuits/schematic.json': JSON.stringify({ title, components: [], wires: [] }) }));
-    switchView('project');
+    switchView('planning');
   },
   open(bytes) {
     getProjectStudio().openBytes(bytes);
@@ -3539,7 +3559,8 @@ if (!previewOnly) installProjectHome({
   },
 });
 installNumericSliders();
-installGlowMotion();
+installInterfaceMotion($('interfaceMotion'));
+const registerGlow = installGlowMotion();
 const aiIntegrity = $('aiIntegrity'), aiIntegrityStatus = $('aiIntegrityStatus');
 if (aiIntegrity) {
   const showIntegrity = (message) => { aiIntegrityStatus.hidden = false; aiIntegrityStatus.textContent = message; };

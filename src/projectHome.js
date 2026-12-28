@@ -1,5 +1,6 @@
 import './projectHome.css';
 import logo from './assets/citadela-logo.png';
+import { motionEnabled } from './interfaceMotion.js';
 
 export function installProjectHome({ create, open }) {
   const shell = document.querySelector('.app-shell');
@@ -68,7 +69,7 @@ export function installProjectHome({ create, open }) {
         document.body.classList.remove('leaving-launch');
         document.querySelector('.view-tab.is-active')?.focus({ preventScroll: true });
       };
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) leave();
+      if (!motionEnabled()) leave();
       else home.animate([{ opacity: 1 }, { opacity: 0, scale: 1.025 }], {
         duration: 370, easing: 'cubic-bezier(.22,.7,.25,1)', fill: 'forwards',
       }).finished.then(leave, leave);

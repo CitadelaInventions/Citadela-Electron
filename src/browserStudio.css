@@ -1,0 +1,20 @@
+#browserViewport { display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); background: #edf6f3; }
+#browserViewport[hidden], #browserViewport [hidden] { display: none; }
+.browser-tabbar, .browser-toolbar { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border-bottom: 1px solid #cadfd9; }
+.browser-tabbar { background: #e6f2ee; }
+.browser-tabs { display: flex; gap: 5px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.browser-tab-item { display: flex; align-items: center; flex: 0 0 auto; border: 1px solid #ccdfda; border-radius: 9px;
+  background: #f5fbf9; animation: citadela-control-in 165ms ease both; }
+.browser-tab-item:has([aria-selected=true]) { border-color: #83b3a9; background: #fff; }
+.browser-tab-item button { color: #295e55; padding: 6px 8px; border: 0; background: transparent; cursor: pointer; font: inherit; font-size: 11px; }
+.browser-tab-item button[role=tab] { max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.browser-tab-item button[role=tab]:hover, .browser-tab-item button[data-browser=close]:hover { color: #134e43; background: #e6f1ee; border-radius: 7px; }
+.browser-tab-item[data-loading] { border-bottom-color: #138575; }
+.browser-toolbar { background: #f9fdfb; }
+.browser-toolbar input { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid #b2d2c8; border-radius: 9px; background: #f1f8f6; color: #153f39; font: inherit; }
+.browser-page { min-height: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 34%, #f7fffd, #e1efeb); }
+.browser-empty { text-align: center; color: #2d6259; }
+.browser-empty h2 { margin: 4px 0 6px; font-size: 20px; }
+.browser-empty p { margin: 0; font-size: 12px; }
+.browser-empty svg { margin-inline: auto; width: 43px; fill: none; stroke: #4a8f83; stroke-width: 1.4; }
+.browser-status { padding: 5px 11px; border-top: 1px solid #cee1dc; font-size: 11px; background: #f7fcfa; }

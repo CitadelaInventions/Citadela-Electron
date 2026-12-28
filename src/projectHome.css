@@ -48,6 +48,4 @@ body.leaving-launch .app-shell { animation: project-workspace-in 370ms cubic-bez
 @keyframes project-center-in { from { opacity: 0; translate: 0 14px; scale: .98; } }
 @keyframes project-recent-in { from { opacity: 0; translate: 0 -6px; } }
 @keyframes project-workspace-in { from { opacity: .35; scale: .985; } to { opacity: 1; scale: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  .project-home *, body.leaving-launch .app-shell { animation-duration: 1ms !important; transition-duration: 1ms !important; }
-}
+[data-interface-motion=reduced] :is(.project-home *, body.leaving-launch .app-shell) { animation-duration: 1ms !important; transition-duration: 1ms !important; }

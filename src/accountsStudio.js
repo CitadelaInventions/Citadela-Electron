@@ -13,23 +13,40 @@ export function readContraInvite(invite) {
 }
 
 export function createAccountsStudio(dialog, launcher) {
-  dialog.innerHTML = `<header><div><h2 id="accountsTitle">Accounts</h2><p>Citadela Contra</p></div>
+  dialog.innerHTML = `<header><div class="account-title">
+    <span class="account-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>
+    <div><h2 id="accountsTitle">Accounts</h2><p>Citadela Contra</p></div></div>
     <button class="pcb-tool" type="button" data-account-action="close">Close</button></header>
-    <section class="account-connection"><div><strong data-account-host>This computer</strong><small data-account-connection>Checking Contra…</small></div>
-    <button class="pcb-tool" type="button" data-account-action="local">Use this PC</button></section>
-    <form class="account-pair-form"><label>Contra connection code <input name="invite" type="text" autocomplete="off" spellcheck="false"
-      placeholder="CT1.…" maxlength="270"></label><button class="pcb-tool" type="submit">Pair</button></form>
-    <form class="account-auth-form"><div class="studio-fields"><label>Account <input name="account" autocomplete="username" maxlength="40" required></label>
-    <label>Password <input name="password" type="password" autocomplete="current-password" maxlength="256" required></label></div>
-    <div class="studio-actions"><button class="pcb-tool pcb-route-tool" type="submit" value="login">Sign in</button>
-    <button class="pcb-tool" type="submit" value="register">Create account</button></div></form>
-    <section class="account-signed" hidden><div><strong data-account-name></strong><small>5 GB project storage allowance</small></div>
-    <button class="pcb-tool" type="button" data-account-action="logout">Sign out</button></section>
-    <output class="studio-readout" aria-live="polite"></output>`;
+    <div class="account-layout">
+      <form class="account-auth-form">
+        <h3>Sign in</h3><div class="studio-fields">
+          <label>Account <input name="account" autocomplete="username" maxlength="40" required></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+        </div>
+        <div class="studio-actions"><button class="pcb-tool pcb-route-tool" type="submit" value="login">Sign in</button>
+        <button class="pcb-tool" type="submit" value="register">Create account</button></div>
+      </form>
+      <section class="account-signed" hidden><div class="account-identity">
+        <span class="account-avatar" data-account-avatar aria-hidden="true"></span>
+        <div><strong data-account-name></strong><small>5 GB project storage allowance</small></div>
+        </div><button class="pcb-tool" type="button" data-account-action="logout">Sign out</button>
+      </section>
+      <section class="account-connection" data-connection-state="checking">
+        <div class="account-connection-head"><span class="account-dot" aria-hidden="true"></span>
+          <div><strong data-account-host>This computer</strong><small data-account-connection>Checking Contra…</small></div>
+        </div>
+        <details class="account-connections"><summary>Connection settings</summary>
+          <button class="pcb-tool" type="button" data-account-action="local">Use this PC</button>
+          <form class="account-pair-form"><label>Contra connection code <input name="invite" type="text" autocomplete="off" spellcheck="false"
+            placeholder="CT1.…" maxlength="270"></label><button class="pcb-tool" type="submit">Pair</button></form>
+        </details>
+      </section>
+    </div><output class="studio-readout" role="status" hidden></output>`;
   const api = window.citadelaProjects;
   const pair = dialog.querySelector('.account-pair-form'), auth = dialog.querySelector('.account-auth-form');
   const signed = dialog.querySelector('.account-signed'), output = dialog.querySelector('output');
   const host = dialog.querySelector('[data-account-host]'), connection = dialog.querySelector('[data-account-connection]');
+  const connectionCard = dialog.querySelector('.account-connection');
   const listeners = new Set();
   let busy = false, change = 0, session = null, origin = localContra;
   const isLocal = (server) => server.startsWith('http://127.0.0.1:');
@@ -38,19 +55,24 @@ export function createAccountsStudio(dialog, launcher) {
     const saved = localStorage.getItem(storage);
     if (saved && /^https:\/\//.test(saved) && hostnamePattern.test(new URL(saved).hostname)) origin = new URL(saved).origin;
   } catch { /* use local Contra */ }
-  function report(message = '') { output.textContent = message; output.hidden = !message; }
+  function report(message = '', failed = false) {
+    output.textContent = message; output.hidden = !message;
+    output.toggleAttribute('data-error', failed);
+  }
   function paint() {
     auth.hidden = Boolean(session);
     signed.hidden = !session;
     launcher.classList.toggle('is-signed-in', Boolean(session));
     launcher.title = session ? `Accounts · ${session.account}` : 'Accounts';
     dialog.querySelector('[data-account-name]').textContent = session?.account ?? '';
+    dialog.querySelector('[data-account-avatar]').textContent = session?.account?.slice(0, 2).toUpperCase() ?? '';
     host.textContent = isLocal(origin) ? 'This computer' : new URL(origin).hostname;
     for (const listener of listeners) listener(session);
   }
   async function check(candidate, quiet = false) {
     const step = ++change;
     connection.textContent = 'Checking Contra…';
+    connectionCard.dataset.connectionState = 'checking';
     try {
       if (!api) throw new Error('Open the Windows app to connect to Contra.');
       if (isLocal(candidate)) candidate = await findLocal();
@@ -63,18 +85,21 @@ export function createAccountsStudio(dialog, launcher) {
       try { localStorage.setItem(storage, origin); } catch { /* pairing holds for the session */ }
       paint();
       connection.textContent = isLocal(candidate) ? 'Local host connected' : 'Private remote host connected';
+      connectionCard.dataset.connectionState = 'connected';
       if (!quiet) report('Paired with Contra.');
     } catch (error) {
       if (step !== change) return;
       connection.textContent = 'Contra is unavailable';
+      connectionCard.dataset.connectionState = 'unavailable';
       if (!quiet) throw error;
     }
   }
   async function task(run) {
     if (busy) return;
     busy = true;
-    try { await run(); } catch (error) { report(error.message.replace(/^Error invoking remote method .*?: Error: /, '')); }
-    finally { busy = false; }
+    dialog.setAttribute('aria-busy', 'true');
+    try { await run(); } catch (error) { report(error.message.replace(/^Error invoking remote method .*?: Error: /, ''), true); }
+    finally { busy = false; dialog.removeAttribute('aria-busy'); }
   }
   const open = () => {
     if (!dialog.open) dialog.showModal();
@@ -99,7 +124,7 @@ export function createAccountsStudio(dialog, launcher) {
     });
   });
   dialog.addEventListener('click', (event) => {
-    const action = event.target.dataset.accountAction;
+    const action = event.target.closest('[data-account-action]')?.dataset.accountAction;
     if (action === 'close') dialog.close();
     if (action === 'local') void task(() => check(localContra));
     if (action === 'logout') void task(async () => {

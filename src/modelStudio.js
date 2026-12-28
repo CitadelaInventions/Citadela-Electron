@@ -7,8 +7,8 @@ import { PLYExporter } from 'three/addons/exporters/PLYExporter.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Evaluator } from 'three-bvh-csg';
 import { solidCatalog, solidGeometry, solidThumbnail, supportsSolidDetail } from './solidCatalog.js';
-import { applyVertexEdits, writeVertex } from './solidVertices.js';
-import { modelExtensions, readSolidFiles, validMeshCoordinates } from './solidImport.js';
+import { applyVertexEdits, vertexGroups, writeVertex } from './solidVertices.js';
+import { meshGeometry, modelExtensions, readSolidFiles, validMeshCoordinates } from './solidImport.js';
 import { createFaceResizer } from './solidFaceResize.js';
 import { createSurfacePicker, ensureSurfaceUV, surfaceCatalog, surfaceMaterial } from './surfaceMaterials.js';
 import { forkProgram } from './shapeProgram.js';
@@ -19,6 +19,7 @@ const storage = 'citadela-solid-studio-v1';
 const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const triple = (array, min, max, fallback) => [0, 1, 2].map((i) => clamp(array?.[i], min, max, fallback));
 const hash = () => crypto.randomUUID();
+const modelNodes = (body) => 1 + (body.parts ?? []).reduce((sum, item) => sum + modelNodes(item), 0);
 
 function normalizeBody(body, depth = 0, budget = { left: 80 }) {
   if (!body || depth >= 9 || --budget.left < 0) return null;
@@ -87,17 +88,26 @@ function viewport(parent, target, tone) {
   const sun = new THREE.DirectionalLight('#fff8e9', 2.2);
   sun.position.set(25, 100, 65);
   scene.add(target, sun, new THREE.HemisphereLight('#ffffff', '#356365', 2), new THREE.GridHelper(500, 50, '#7dafaa', '#bbd7d4'));
-  const render = () => { if (!parent.hidden) renderer.render(scene, camera); };
+  let drawnWidth = 0, drawnHeight = 0;
+  const visible = () => parent.isConnected && parent.clientWidth && parent.clientHeight &&
+    !parent.closest('[hidden], dialog:not([open])');
+  const render = () => { if (visible()) renderer.render(scene, camera); };
   orbit.addEventListener('change', render);
-  new ResizeObserver(() => {
-    if (!renderer.domElement.clientWidth || !renderer.domElement.clientHeight) return;
+  const observer = new ResizeObserver(() => {
+    if (!visible()) return;
     const { clientWidth: width, clientHeight: height } = renderer.domElement;
+    if (!width || !height || (drawnWidth === width && drawnHeight === height)) return;
+    drawnWidth = width; drawnHeight = height;
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     render();
-  }).observe(parent);
-  return { scene, renderer, camera, orbit, render };
+  });
+  observer.observe(parent);
+  return { scene, renderer, camera, orbit, render, dispose() {
+    observer.disconnect(); orbit.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+    for (const entry of scene.children) if (entry.type === 'GridHelper') entry.dispose();
+  } };
 }
 
 export function moistAir({ temperature, humidity, pressure }) {
@@ -148,7 +158,7 @@ function projectedArea(meshes, flow) {
   return count * width * height / 190 ** 2 / 1e6;
 }
 
-export function createModelStudio(model, aero, download) {
+export function createModelStudio(model, aero, download, registerGlow) {
   model.innerHTML = `<aside class="studio-tools model-tools"><h2>3D Modeling</h2>
     <button class="pcb-tool model-catalog-trigger" data-model="catalog">＋ Shape catalog</button><button class="pcb-tool model-ai-trigger" data-model="ai" type="button">AI Shape Builder</button>
     <div class="model-editor-tabs" role="tablist" aria-label="Model editing">
@@ -187,9 +197,10 @@ export function createModelStudio(model, aero, download) {
     <label class="catalog-search">Find a shape <input type="search" name="shape-search" placeholder="Box, arch, star…"></label>
     <div class="solid-catalog-results"></div></dialog>`;
   const shapeDialog = document.createElement('dialog');
-  shapeDialog.className = 'workspace-modal model-ai-dialog';
+  shapeDialog.className = 'scheme-assistant-dialog model-ai-dialog';
   shapeDialog.setAttribute('aria-label', 'AI Shape Builder');
-  shapeDialog.innerHTML = `<div class="scheme-ai-rim model-ai-glow" aria-hidden="true"></div>
+  shapeDialog.innerHTML = `<div class="scheme-ai-aura" aria-hidden="true"></div><div class="scheme-ai-rim" aria-hidden="true"></div>
+    <div class="scheme-assistant-surface model-ai-surface">
     <header><h2>AI Shape Builder</h2><form method="dialog"><button class="pcb-tool">Close</button></form></header>
     <div class="model-ai-layout"><section>
       <label>Local model <select name="shape-ai-model"></select></label>
@@ -198,8 +209,9 @@ export function createModelStudio(model, aero, download) {
       <button class="pcb-tool" data-shape-action="check">Validate preview</button></div>
       <label>Shape program <textarea name="shape-program" spellcheck="false" rows="8"></textarea></label>
     </section><div class="model-ai-preview" aria-label="Generated model preview"><span data-draft-phase>3D preview</span></div></div>
-    <footer><output role="status"></output><button class="pcb-tool pcb-route-tool" data-shape-action="apply" disabled>Add to workspace</button></footer>`;
+    <footer><output role="status"></output><button class="pcb-tool pcb-route-tool" data-shape-action="apply" disabled>Add to workspace</button></footer></div>`;
   model.append(shapeDialog);
+  registerGlow?.(shapeDialog, () => shapeDialog.open);
   const aeroFields = [['speed', 'Airspeed (m/s)', 0, 100, .1, 20], ['temperature', 'Temperature (°C)', -20, 50, 1, 20],
     ['humidity', 'Humidity (%)', 0, 100, 1, 50], ['pressure', 'Pressure (kPa)', 60, 110, .1, 101.3],
     ['yaw', 'Yaw (°)', -180, 180, 1, 0], ['pitch', 'Pitch (°)', -90, 90, 1, 0], ['cd', 'Drag coefficient', .01, 3, .01, 1.05]];
@@ -244,7 +256,7 @@ export function createModelStudio(model, aero, download) {
   model.append(selectionBox);
   let bodies = [], selected, mode = 'objects', tool = 'translate', vertex = null, ghost, placement, movedGizmo = false;
   let selection = new Set();
-  let windPaused = false;
+  let windPaused = false, modelRevision = 0, windKey, areaKey, area;
   const get = () => bodies.find(({ id }) => id === selected);
   const mesh = () => models.children.find((part) => part.userData.body === selected);
   function choose(ids, primary) {
@@ -269,6 +281,7 @@ export function createModelStudio(model, aero, download) {
   const generateShape = shapeDialog.querySelector('[data-shape-action=generate]');
   const draftGroup = new THREE.Group();
   let draftView, ShapePreviewWorker, approvedProgram, draftBodies, activePreview, lastDraftError = '', generation = 0, generating = false;
+  let shapeRequest = 0, streamingRequest;
   const draftPhase = shapeDialog.querySelector('[data-draft-phase]');
   function displayBounds() {
       const bounds = new THREE.Box3().setFromObject(draftGroup);
@@ -299,6 +312,7 @@ export function createModelStudio(model, aero, download) {
       activePreview = { worker, cancel: () => stop(false) };
       worker.onerror = () => stop(false, 'The geometry preview worker stopped. Simplify the program and try again.');
       worker.onmessage = ({ data }) => {
+        if (activePreview?.worker !== worker) return;
         if (data.type === 'error') { stop(false, data.message); return; }
         if (data.type === 'body') {
           if (!built.length) clear(draftGroup);
@@ -347,18 +361,26 @@ export function createModelStudio(model, aero, download) {
   maker.addEventListener('change', () => { try { localStorage.setItem('citadela-shape-ai-model', maker.value); } catch {} });
   programField.addEventListener('input', () => { activePreview?.cancel(); addGenerated.disabled = true; });
   window.localAI?.onShapeProgress?.(({ requestId, code, message }) => {
-    if (requestId !== generation || !generating || !shapeDialog.open) return;
+    if (requestId !== streamingRequest || !generating || !shapeDialog.open) return;
     makerStatus.textContent = message;
     if (code) void validateDraft(code, { provisional: true });
   });
   shapeDialog.addEventListener('close', () => {
-    if (generating) void window.localAI?.cancelShape?.(generation).catch(() => {});
+    if (shapeDialog.open) return;
+    if (streamingRequest) void window.localAI?.cancelShape?.(streamingRequest).catch(() => {});
+    streamingRequest = undefined;
     generation++;
     generating = false;
     activePreview?.cancel();
     shapeDialog.removeAttribute('aria-busy');
     maker.disabled = programField.disabled = false;
+    releaseDraftViewport();
   });
+  function releaseDraftViewport() {
+    clear(draftGroup);
+    draftView?.dispose();
+    draftView = null;
+  }
   shapeDialog.addEventListener('click', async (event) => {
     const action = event.target.closest('[data-shape-action]')?.dataset.shapeAction;
     if (action === 'check' && !generating && ShapePreviewWorker) await validateDraft();
@@ -381,7 +403,10 @@ export function createModelStudio(model, aero, download) {
       makerStatus.textContent = 'The local model is writing the geometry program…';
       try {
         for (let attempt = 0; attempt < 2; attempt++) {
-          const result = await window.localAI.shapeProgram(prompt, maker.value, lastDraftError, current);
+          const request = ++shapeRequest;
+          streamingRequest = request;
+          const result = await window.localAI.shapeProgram(prompt, maker.value, lastDraftError, request);
+          if (streamingRequest === request) streamingRequest = undefined;
           if (current !== generation || !shapeDialog.open) return;
           if (!result.available) { lastDraftError = result.reason; makerStatus.textContent = result.reason; break; }
           programField.value = result.code;
@@ -396,6 +421,7 @@ export function createModelStudio(model, aero, download) {
       } catch (error) { if (current === generation) makerStatus.textContent = error.message; }
       finally {
         if (current === generation) {
+          streamingRequest = undefined;
           generating = false;
           shapeDialog.removeAttribute('aria-busy');
           generateShape.disabled = false; maker.disabled = programField.disabled = false;
@@ -403,18 +429,26 @@ export function createModelStudio(model, aero, download) {
       }
     }
     if (action === 'apply' && draftBodies?.length && approvedProgram === programField.value) {
-      if (bodies.length + draftBodies.length > 32) { makerStatus.textContent = 'The workspace can hold up to 32 solid bodies.'; return; }
-      const budget = { left: 80 };
-      const count = (body) => 1 + (body.parts ?? []).reduce((sum, item) => sum + count(item), 0);
-      if ([...bodies, ...draftBodies].reduce((sum, body) => sum + count(body), 0) > budget.left) {
-        makerStatus.textContent = 'This program is too complex to add to the current model history.';
-        return;
-      }
-      const approved = draftBodies.map((part) => normalizeBody({ ...part, recipe: approvedProgram }, 0, budget));
-      if (approved.some((body) => !body)) { makerStatus.textContent = 'The solid tree could not be saved.'; return; }
-      bodies.push(...approved); choose(approved.map(({ id }) => id), approved[0].id); rebuild(); persist(); shapeDialog.close();
+      try {
+        const approved = prepareAssets(draftBodies.map((part) => ({ ...part, recipe: approvedProgram })));
+        releaseDraftViewport(); shapeDialog.close(); placeAssets(approved);
+      } catch (error) { makerStatus.textContent = error.message; }
     }
   });
+  function prepareAssets(items) {
+    if (bodies.length + items.length > 32) throw new Error('The workspace can hold up to 32 solid bodies.');
+    const budget = { left: 80 - bodies.reduce((sum, body) => sum + modelNodes(body), 0) };
+    const next = items.map((part) => normalizeBody(part, 0, budget));
+    if (next.some((body) => !body)) throw new Error('The imported shapes exceed the workspace geometry or feature limit.');
+    return next;
+  }
+  function placeAssets(next) {
+    if (!next.length) return;
+    cancelPlacement();
+    if (mode === 'vertices') setMode('objects');
+    bodies.push(...next); choose(next.map(({ id }) => id), next[0].id);
+    rebuild(); persist();
+  }
   function report(message = '') { error.textContent = message; error.hidden = !message; }
   function showCatalog() {
     const filter = field('shape-search').value.trim().toLowerCase();
@@ -498,16 +532,21 @@ export function createModelStudio(model, aero, download) {
     objectFields();
   }
   function wind() {
-    if (aero.hidden) { tracers.play(false); return; }
+    if (aero.hidden) { tracers.suspend(); return; }
     const { air } = snapshot(), { speed, temperature, humidity, pressure, yaw, pitch, cd } = air;
     const theta = THREE.MathUtils.degToRad(yaw), tilt = THREE.MathUtils.degToRad(pitch);
     const direction = new THREE.Vector3(Math.cos(tilt) * Math.cos(theta), Math.sin(tilt), Math.cos(tilt) * Math.sin(theta));
     const density = moistAir({ temperature, humidity, pressure: pressure * 1000 });
     models.updateMatrixWorld(true);
-    const area = projectedArea(models.children, direction), q = density * speed ** 2 / 2;
+    const nextAreaKey = [modelRevision, yaw, pitch].join('/');
+    if (nextAreaKey !== areaKey) { areaKey = nextAreaKey; area = projectedArea(models.children, direction); }
+    const q = density * speed ** 2 / 2;
     aero.querySelector('output.studio-readout').textContent = models.children.length
       ? `${speed.toFixed(1)} m/s · ${temperature} °C · ${humidity}% RH · ${pressure.toFixed(1)} kPa\nYaw ${yaw}° · pitch ${pitch}° · Cd ${cd.toFixed(2)}\nAir density ${density.toFixed(3)} kg/m³\nProjected area ${(area * 1e6).toFixed(1)} mm²\nDynamic pressure ${q.toFixed(1)} Pa\nEstimated drag ${(q * area * cd).toFixed(4)} N`
       : 'Add a solid in 3D Modeling to measure its projected area and estimated drag.';
+    const amount = slider('tracers').valueAsNumber, nextKey = [modelRevision, speed, yaw, pitch, amount].join('/');
+    if (windKey === nextKey) { tracers.play(!windPaused); flowView.render(); return; }
+    windKey = nextKey;
     clear(tunnel);
     for (const original of models.children) {
       const geometry = original.geometry.clone().applyMatrix4(original.matrixWorld), normals = geometry.getAttribute('normal'), colors = [];
@@ -520,7 +559,6 @@ export function createModelStudio(model, aero, download) {
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       tunnel.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, side: THREE.DoubleSide })));
     }
-    const amount = slider('tracers').valueAsNumber;
     aero.querySelector('[data-particle-count]').textContent = amount.toLocaleString();
     tracers.configure(tunnel.children, direction, speed, amount);
     tracers.play(!windPaused);
@@ -528,18 +566,40 @@ export function createModelStudio(model, aero, download) {
   }
   function rebuild() {
     gizmo.detach();
-    clear(models);
-    for (const body of bodies) {
-      const geometry = generate(body, evaluator, true, true);
-      ensureSurfaceUV(geometry);
-      const material = surfaceMaterial(body.texture, body.color);
-      if (selection.has(body.id)) { material.emissive.set('#2a9b91'); material.emissiveIntensity = body.id === selected ? .29 : .20; }
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.fromArray(body.position);
-      mesh.rotation.set(...body.angles.map(THREE.MathUtils.degToRad));
-      mesh.scale.fromArray(body.size);
-      mesh.name = body.shape; mesh.userData.body = body.id; models.add(mesh);
+    const available = new Map(models.children.map((part) => [part.userData.body, part]));
+    let changed = false;
+    function retire(part) {
+      models.remove(part); part.geometry.dispose(); part.material.dispose(); changed = true;
     }
+    for (const body of bodies) {
+      const signature = [body.shape, body.detail, body.mesh, body.parts, body.vertices];
+      let mesh = available.get(body.id);
+      available.delete(body.id);
+      if (mesh && signature.some((value, index) => value !== mesh.userData.geometryKey[index])) { retire(mesh); mesh = null; }
+      if (!mesh) {
+        const geometry = generate(body, evaluator, true);
+        ensureSurfaceUV(geometry);
+        mesh = new THREE.Mesh(geometry);
+        mesh.userData.body = body.id; mesh.userData.geometryKey = signature;
+        models.add(mesh); changed = true;
+      }
+      const materialKey = [body.texture, body.color].join('/');
+      if (mesh.userData.materialKey !== materialKey) {
+        mesh.material.dispose(); mesh.material = surfaceMaterial(body.texture, body.color); mesh.userData.materialKey = materialKey;
+      }
+      mesh.material.emissive.set('#2a9b91');
+      mesh.material.emissiveIntensity = selection.has(body.id) ? body.id === selected ? .29 : .20 : 0;
+      const angles = body.angles.map(THREE.MathUtils.degToRad);
+      if (body.position.some((value, axis) => value !== mesh.position.getComponent(axis)) ||
+        body.size.some((value, axis) => value !== mesh.scale.getComponent(axis)) ||
+        angles.some((value, axis) => value !== mesh.rotation.toArray()[axis])) changed = true;
+      mesh.position.fromArray(body.position);
+      mesh.rotation.set(...angles);
+      mesh.scale.fromArray(body.size);
+      mesh.name = body.shape;
+    }
+    for (const part of available.values()) retire(part);
+    if (changed) modelRevision++;
     models.updateMatrixWorld(true);
     inspect(); refreshTools(); view.render(); wind();
   }
@@ -586,8 +646,12 @@ export function createModelStudio(model, aero, download) {
   }
   function pickVertex(index) {
     const part = mesh();
-    vertex = part?.geometry.userData.vertexGroups[index] ? index : null;
-    field('vertex').value = vertex ?? '';
+    vertex = part?.geometry.userData.vertexGroups?.[index] ? index : null;
+    const selector = field('vertex');
+    if (vertex !== null && !Array.from(selector.options).some(({ value }) => Number(value) === vertex && value !== '')) {
+      selector.add(new Option(`Vertex ${vertex + 1}`, String(vertex)));
+    }
+    selector.value = vertex ?? '';
     gizmo.detach();
     if (vertex !== null) {
       part.localToWorld(vertexHandle.position.copy(localPoint(part, vertex)));
@@ -603,7 +667,8 @@ export function createModelStudio(model, aero, download) {
     faceResizer(mode === 'objects' && tool === 'scale' && !placement && selection.size === 1 ? part : undefined);
     markers.visible = mode === 'vertices' && Boolean(part);
     if (markers.visible) {
-      const options = part.geometry.userData.vertexGroups.map((_, index) => new Option(`Vertex ${index + 1}`, String(index)));
+      const groups = part.geometry.userData.vertexGroups ??= vertexGroups(part.geometry.attributes.position);
+      const options = groups.slice(0, 1000).map((_, index) => new Option(`Vertex ${index + 1}`, String(index)));
       field('vertex').replaceChildren(new Option('Click a vertex', ''), ...options);
       gizmo.setMode('translate');
       gizmo.setSpace('world');
@@ -635,6 +700,7 @@ export function createModelStudio(model, aero, download) {
     if (!saved.has(vertex) && saved.size >= 4096) return report('This solid has reached the vertex edit limit.');
     saved.set(vertex, clamped);
     body.vertices = [...saved].map(([index, coords]) => [index, ...coords]);
+    modelRevision++;
     writeVertex(part.geometry.attributes.position, groups[vertex], clamped);
     part.geometry.computeVertexNormals();
     part.geometry.computeBoundingSphere();
@@ -650,6 +716,7 @@ export function createModelStudio(model, aero, download) {
     body.size = triple(part.scale.toArray(), body.parts ? .05 : .1, body.parts ? 50 : 500, 1);
     body.position = triple(part.position.toArray(), -2000, 2000, 0);
     body.angles = part.rotation.toArray().slice(0, 3).map(THREE.MathUtils.radToDeg);
+    modelRevision++;
     part.position.fromArray(body.position);
     part.scale.fromArray(body.size);
     objectFields();
@@ -967,12 +1034,15 @@ export function createModelStudio(model, aero, download) {
   });
   window.addEventListener('blur', stopFiring);
   const pauseWind = aero.querySelector('[data-wind="pause"]');
-  function toggleWind() {
-    windPaused = !windPaused;
+  function setWindPaused(value) {
+    windPaused = value;
     stopFiring();
     pauseWind.setAttribute('aria-pressed', String(windPaused));
     pauseWind.textContent = windPaused ? 'Resume particles' : 'Pause particles';
     tracers.play(!windPaused && !aero.hidden);
+  }
+  function toggleWind() {
+    if (!pauseWind.disabled) setWindPaused(!windPaused);
   }
   pauseWind.addEventListener('click', toggleWind);
   document.addEventListener('keydown', (event) => {
@@ -984,15 +1054,22 @@ export function createModelStudio(model, aero, download) {
   const sampleButton = aero.querySelector('[data-wind-sample]');
   sampleButton.addEventListener('click', () => {
     const duration = slider('sample-duration').valueAsNumber;
-    const started = !windPaused && tracers.samplePaths(duration, (count) => {
+    const started = tracers.samplePaths(duration, (count) => {
       sampleButton.disabled = false;
+      pauseWind.disabled = false;
+      aero.dataset.sampleState = count ? 'traces-only' : 'idle';
       display.textContent = count ? `Recorded paths over ${duration} s.` : 'Path sample cleared.';
     });
+    if (started) {
+      setWindPaused(true);
+      pauseWind.disabled = true;
+      aero.dataset.sampleState = 'recording';
+    }
     display.textContent = started ? `Sampling ${duration} s of particle movement…` : 'Run airflow over a model to sample paths.';
     sampleButton.disabled = started;
   });
   aero.querySelector('[data-wind-clear]').addEventListener('click', () => {
-    tracers.clearSample(); display.textContent = 'Path sample cleared.';
+    tracers.clearSample(); aero.dataset.sampleState = 'idle'; display.textContent = 'Path sample cleared.';
   });
   let windFrame;
   aero.addEventListener('input', (event) => {
@@ -1008,5 +1085,6 @@ export function createModelStudio(model, aero, download) {
     cancelAnimationFrame(windFrame); windFrame = requestAnimationFrame(() => { wind(); persist(); });
   });
   try { load(JSON.parse(localStorage.getItem(storage))); } catch { load(); }
-  return { snapshot, load, show() { view.render(); wind(); }, hide() { stopFiring(); tracers.play(false); } };
+  return { snapshot, load, addAssets(items) { placeAssets(prepareAssets(items)); },
+    show() { view.render(); wind(); }, hide() { stopFiring(); tracers.suspend(); } };
 }

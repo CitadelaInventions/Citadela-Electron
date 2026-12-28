@@ -1816,8 +1816,11 @@ dialog[open]::backdrop { opacity: 1; }
 .model-ai-trigger { margin-block: 4px; }
 .model-ai-dialog { width: min(940px,calc(100vw - 30px)); }
 .model-ai-dialog[open] { animation: shape-dialog-in 250ms cubic-bezier(.21,.76,.24,1) both; }
-.model-ai-dialog .model-ai-glow { inset: 0; border-radius: inherit; opacity: .46; transition: opacity 240ms ease, filter 240ms ease; }
-.model-ai-dialog[aria-busy=true] .model-ai-glow { opacity: 1; padding: 4px; filter: saturate(1.47) brightness(1.2) drop-shadow(0 0 9px #8b75f9); }
+.model-ai-dialog .model-ai-surface { padding: clamp(13px, 2.2vw, 23px); }
+.model-ai-dialog .model-ai-surface header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.model-ai-dialog .model-ai-surface h2 { margin: 0; }
+.model-ai-dialog[aria-busy=true] .scheme-ai-aura { opacity: 1; filter: blur(20px) saturate(1.35); }
+.model-ai-dialog[aria-busy=true] .scheme-ai-rim { filter: saturate(1.48) brightness(1.22); }
 .model-ai-preview [data-draft-phase] { position: absolute; z-index: 1; top: 10px; left: 10px; padding: 5px 8px; border-radius: 6px;
   background: #f7fffdef; color: #295951; font-size: 11px; pointer-events: none; }
 @keyframes shape-dialog-in { from { opacity: 0; scale: .978; translate: 0 6px; } }
@@ -1912,6 +1915,54 @@ html, body, .app-shell, .workspace, .optical-viewport, .project-area { overflow:
 .engineering-wheel svg { display: block; width: 100%; overflow: visible; }
 .engineering-wheel svg, .engineering-wheel [role="menuitem"] { transform-origin: center; }
 .engineering-wheel[inert] [role="menuitem"] { pointer-events: none; }
+.engineering-wheel.is-opening > svg { animation: engineering-wheel-appear 255ms cubic-bezier(.15,.75,.22,1) both; }
+.engineering-wheel.is-opening [data-face-tool] { animation: citadela-control-in 115ms ease both; animation-delay: calc(var(--wheel-order) * 13ms); }
+.engineering-wheel.is-closing > svg { animation: engineering-wheel-dismiss 130ms ease-in both; }
+@keyframes engineering-wheel-appear { from { opacity: 0; transform: scale(.7) rotate(-17deg); } 78% { transform: scale(1.025) rotate(1deg); } to { opacity: 1; transform: none; } }
+@keyframes engineering-wheel-dismiss { to { opacity: 0; transform: scale(.84) rotate(7deg); } }
+@keyframes citadela-control-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes citadela-workspace-enter { from { opacity: .46; } to { opacity: 1; } }
+.citadela-workspace-entry { animation: citadela-workspace-enter 225ms cubic-bezier(.2,.8,.2,1) both; }
+.interface-motion-option { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+.view-tabs-group #browserTab { margin-inline-start: auto; }
+.view-tabs-group #browserTab .view-tab-label { display: none; }
+.studio-panel .studio-tools { border-color: #bedbd4; background: #f7fcfa; }
+.studio-panel .studio-tools h2 { color: #1e544a; letter-spacing: -.015em; }
+.studio-panel .studio-actions .pcb-tool { transition: background-color 155ms ease, border-color 155ms ease, box-shadow 155ms ease; }
+.studio-panel .studio-fields :is(select, input:not([type=checkbox],[type=range],[type=color])) { width: 100%; min-width: 0;
+  padding: 5px 7px; border: 1px solid #bdd8cf; border-radius: 6px; background: #fcfffd; color: #234e44; font: inherit; }
+[data-interface-motion=reduced] :is(.studio-panel *, #accountsDialog, .scheme-ai-aura, .scheme-ai-rim),
+[data-interface-motion=reduced] .scheme-ai-rim::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+#accountsDialog { width: min(660px, calc(100vw - 32px)); padding: clamp(14px, 2vw, 22px); }
+#accountsDialog[open] { animation: account-open 210ms cubic-bezier(.2,.8,.2,1) both; }
+@keyframes account-open { from { opacity: 0; transform: translateY(9px) scale(.98); } }
+.account-title, .account-identity, .account-connection-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.account-icon, .account-avatar { width: 40px; height: 40px; display: grid; place-items: center; flex: none; border-radius: 12px;
+  background: #dcedea; color: #1d6b5b; border: 1px solid #b8d7ce; font-weight: 750; }
+.account-icon svg { width: 21px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; }
+#accountsDialog .account-title h2, #accountsDialog .account-title p { margin: 0; }
+#accountsDialog .account-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; gap: 12px; }
+#accountsDialog :is(.account-auth-form,.account-signed,.account-connection) { padding: 14px; border: 1px solid #ccdfda;
+  background: #fcfffe; border-radius: 12px; margin: 0; }
+#accountsDialog .account-connection { display: grid; gap: 10px; }
+#accountsDialog .account-connection-head strong { overflow-wrap: anywhere; }
+#accountsDialog .account-signed { align-items: center; flex-wrap: wrap; }
+.account-auth-form h3 { margin: 0 0 10px; font-size: 15px; color: #214f45; }
+#accountsDialog .account-auth-form .studio-fields label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; font-weight: 650; color: #315d52; }
+#accountsDialog :is(.account-auth-form, .account-pair-form) input { width: 100%; min-width: 0; padding: 8px 9px;
+  border: 1px solid #b9d6cd; border-radius: 7px; font: inherit; background: #f7fcfa; color: #1d473e; }
+#accountsDialog .account-auth-form [value=login] { background: #1f6c60; border-color: #1f6c60; color: white; }
+#accountsDialog .account-auth-form [value=login]:hover { background: #15574e; }
+.account-connection small, .account-identity small { display: block; margin-top: 3px; color: #53746a; }
+.account-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #dab063; box-shadow: 0 0 0 4px #f6edd6; }
+[data-connection-state=connected] .account-dot { background: #2a9974; box-shadow: 0 0 0 4px #def3e9; }
+[data-connection-state=unavailable] .account-dot { background: #a36347; box-shadow: 0 0 0 4px #f6e8df; }
+.account-connections summary { width: fit-content; color: #226356; cursor: pointer; }
+.account-connections[open] summary { margin-bottom: 8px; }
+#accountsDialog .account-pair-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin: 8px 0 0; }
+#accountsDialog .account-pair-form label { min-width: 0; }
+#accountsDialog output[data-error] { color: #853d2d; background: #fff4f0; border-color: #e6cdc0; }
+@media (max-width: 620px) { #accountsDialog .account-layout { grid-template-columns: 1fr; } }
 .engineering-wheel [role="menuitem"] { pointer-events: auto; cursor: pointer; outline: none; }
 .engineering-wheel [role="menuitem"][aria-disabled="true"] { cursor: default; opacity: .63; }
 .engineering-wedge, .engineering-wheel circle { fill: #f4fcfa; stroke: #91b9b1; stroke-width: 1; transition: fill var(--motion-fast), stroke var(--motion-fast); }
@@ -1930,7 +1981,6 @@ html, body, .app-shell, .workspace, .optical-viewport, .project-area { overflow:
 .engineering-starter strong { font-size: 12px; }
 .engineering-starter span { font-size: 11px; }
 @keyframes engineering-starters-in { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .engineering-starters section { animation-duration: 1ms; } }
 @container optical (max-height: 665px) {
   .optical-controls { grid-template-rows: auto minmax(0,1fr); }
   .optical-control-switch { display: flex; justify-content: stretch; }
@@ -1956,8 +2006,8 @@ html, body, .app-shell, .workspace, .optical-viewport, .project-area { overflow:
 .engineering-constraint { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
 .engineering-constraint label { display: grid; gap: 3px; }
 
-.view-tabs-group { overflow: clip; }
-@container (max-width: 730px) {
+.view-tabs-group { overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; }
+@container (max-width: 980px) {
   .view-tabs-group { flex-wrap: wrap; row-gap: 2px; }
   .view-tabs-group .view-tab { padding-inline: 5px; }
 }
