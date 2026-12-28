@@ -1722,6 +1722,11 @@ dialog[open]::backdrop { opacity: 1; }
 .lesson-picture text { font: 11px system-ui, sans-serif; fill: #255951; stroke: none; }
 .lesson-picture .screen-label { font-size: 11px; font-weight: 760; }
 .lesson-picture .code { font: 12px ui-monospace, monospace; fill: #266d65; }
+.lesson-mode { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+.lesson-mode [aria-pressed=true] { border-color: #77aaa1; background: #dcedea; }
+.lesson-picture .key-shadow { fill: #7eaaa1; stroke: none; }
+.lesson-picture .key-top { fill: #fcfffe; stroke: #77a9a0; stroke-width: 1.4; }
+.lesson-picture .key-label { font-weight: 750; fill: #164b42; }
 
 .workspace-panel-controls .view-inspect { font-size: 11px; }
 @container (max-width: 485px) {
@@ -1810,6 +1815,13 @@ dialog[open]::backdrop { opacity: 1; }
 
 .model-ai-trigger { margin-block: 4px; }
 .model-ai-dialog { width: min(940px,calc(100vw - 30px)); }
+.model-ai-dialog[open] { animation: shape-dialog-in 250ms cubic-bezier(.21,.76,.24,1) both; }
+.model-ai-dialog .model-ai-glow { inset: 0; border-radius: inherit; opacity: .46; transition: opacity 240ms ease, filter 240ms ease; }
+.model-ai-dialog[aria-busy=true] .model-ai-glow { opacity: 1; padding: 4px; filter: saturate(1.47) brightness(1.2) drop-shadow(0 0 9px #8b75f9); }
+.model-ai-preview [data-draft-phase] { position: absolute; z-index: 1; top: 10px; left: 10px; padding: 5px 8px; border-radius: 6px;
+  background: #f7fffdef; color: #295951; font-size: 11px; pointer-events: none; }
+@keyframes shape-dialog-in { from { opacity: 0; scale: .978; translate: 0 6px; } }
+.engineering-drag-measure[data-preview=invalid] { background: #875239; }
 .model-ai-layout { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(220px,1fr); gap: 12px; }
 .model-ai-layout label { display: grid; gap: 4px; margin-block: 6px; font-size: 11px; }
 .model-ai-layout :is(select,textarea) { padding: 6px; border: 1px solid #b1d5ce; border-radius: 6px; color: var(--text); background: #fcfffe; resize: none; }
@@ -1893,9 +1905,13 @@ html, body, .app-shell, .workspace, .optical-viewport, .project-area { overflow:
 .engineering-height output { text-align: end; font-variant-numeric: tabular-nums; }
 .engineering-height input[type="range"] { grid-column: 1 / -1; margin: 0; padding: 0; accent-color: #12796e; background: transparent; border: 0; cursor: ew-resize; }
 .engineering-height button { grid-column: 1 / -1; }
+.engineering-extrusion-preview { position: absolute; top: 53px; right: 12px; width: min(174px, 31%); z-index: 1; pointer-events: none;
+  border: 1px solid #afcec6; border-radius: 9px; background: #f7fffdef; box-shadow: 0 3px 12px #19494012; }
 .engineering-wheel { position: absolute; z-index: 6; transform: translate(-50%, -50%); pointer-events: none; aspect-ratio: 1;
-  filter: drop-shadow(0 6px 11px #153d3a33); animation: engineering-wheel-in 130ms ease-out; }
+  filter: drop-shadow(0 6px 11px #153d3a33); }
 .engineering-wheel svg { display: block; width: 100%; overflow: visible; }
+.engineering-wheel svg, .engineering-wheel [role="menuitem"] { transform-origin: center; }
+.engineering-wheel[inert] [role="menuitem"] { pointer-events: none; }
 .engineering-wheel [role="menuitem"] { pointer-events: auto; cursor: pointer; outline: none; }
 .engineering-wheel [role="menuitem"][aria-disabled="true"] { cursor: default; opacity: .63; }
 .engineering-wedge, .engineering-wheel circle { fill: #f4fcfa; stroke: #91b9b1; stroke-width: 1; transition: fill var(--motion-fast), stroke var(--motion-fast); }
@@ -1913,9 +1929,8 @@ html, body, .app-shell, .workspace, .optical-viewport, .project-area { overflow:
 .engineering-starter:hover { border-color: #78aaa0; background: #dff3ee; }
 .engineering-starter strong { font-size: 12px; }
 .engineering-starter span { font-size: 11px; }
-@keyframes engineering-wheel-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.91); } }
 @keyframes engineering-starters-in { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .engineering-wheel, .engineering-starters section { animation-duration: 1ms; } }
+@media (prefers-reduced-motion: reduce) { .engineering-starters section { animation-duration: 1ms; } }
 @container optical (max-height: 665px) {
   .optical-controls { grid-template-rows: auto minmax(0,1fr); }
   .optical-control-switch { display: flex; justify-content: stretch; }

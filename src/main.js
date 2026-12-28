@@ -24,7 +24,8 @@ import { createPlotterStudio } from './plotterStudio.js';
 import { plotterStorage } from './plotterModel.js';
 import { engineeringStorage, normalizeEngineering } from './engineeringModel.js';
 import { createMechanicalStudio } from './mechanicalStudio.js';
-import { createProjectStudio, downloadFile } from './projectStudio.js';
+import { createProjectStudio, downloadFile, writeProject } from './projectStudio.js';
+import { installProjectHome } from './projectHome.js';
 import { createPlanningStudio } from './planningStudio.js';
 import { normalizePlanning, planningStorage } from './planningModel.js';
 import { createAccountsStudio } from './accountsStudio.js';
@@ -2509,7 +2510,8 @@ function frame(now) {
   }
   const dt = Math.max(0, (now - lastFrame) / 1000);
   lastFrame = now;
-  if (!remotePreview && running && !drag) {
+  const atHome = document.body.classList.contains('on-launch');
+  if (!atHome && !remotePreview && running && !drag) {
     try {
       const frameStarted = performance.now();
       const report = modelClock.advance(dt, visualSettings.timeScale, (step) => {
@@ -2537,7 +2539,7 @@ function frame(now) {
     $('simulationTime').textContent = formatModelTime(modelClock.simulatedSeconds);
   }
   if (ideSimulationVisible()) { ide?.sync(); espFirmwareBench?.sync(); }
-  if (activeTab === 'preview' || previewOnly || ideSimulationVisible()) scene.render(modelClock.simulatedSeconds);
+  if (!atHome && (activeTab === 'preview' || previewOnly || ideSimulationVisible())) scene.render(modelClock.simulatedSeconds);
   else if (activeTab === 'schematic') schematic?.render(scene.getSignalWires());
   else if (activeTab === 'pcb' && pcbViewMode === '3d') pcb3DView?.render();
   updateElectronFlowReadout();
@@ -3434,6 +3436,7 @@ $('newCircuit').addEventListener('click', () => {
   select(null); status('New blank circuit');
 });
 window.appMenu?.onAction((action) => {
+  if (document.body.classList.contains('on-launch')) return;
   if (action === 'new') $('newCircuit').click();
   else if (action === 'open') open();
   else if (action === 'save') save();
@@ -3478,7 +3481,7 @@ $('toggleSimulation').addEventListener('click', () => {
   publishSimulationFrame(true);
 });
 window.addEventListener('keydown', (event) => {
-  if (event.defaultPrevented || event.isComposing ||
+  if (document.body.classList.contains('on-launch') || event.defaultPrevented || event.isComposing ||
       event.target.closest?.('input, textarea, select, [contenteditable], [role="textbox"]')) return;
   if ($('workspaceOptions').open || $('cncImageDialog').open || event.target.closest?.('dialog')) return;
   if (activeTab === 'designer') { cncDesigner?.keyboard(event); return; }
@@ -3525,6 +3528,16 @@ window.addEventListener('beforeunload', () => {
 
 const workspaceMotion = installWorkspaceMotion(document.querySelector('.workspace'), $('workspacePanelControls'));
 installFileManager();
+if (!previewOnly) installProjectHome({
+  create(title) {
+    getProjectStudio().openBytes(writeProject(title, { 'circuits/schematic.json': JSON.stringify({ title, components: [], wires: [] }) }));
+    switchView('project');
+  },
+  open(bytes) {
+    getProjectStudio().openBytes(bytes);
+    switchView('planning');
+  },
+});
 installNumericSliders();
 installGlowMotion();
 const aiIntegrity = $('aiIntegrity'), aiIntegrityStatus = $('aiIntegrityStatus');

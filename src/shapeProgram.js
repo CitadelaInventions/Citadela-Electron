@@ -61,6 +61,35 @@ function groupTransform(body, transform) {
   return body;
 }
 
+export function forkProgram(prompt) {
+  if (!/\b(?:(?:dining|table|dinner|salad|eating)\s+fork|fork\s+(?:for eating|utensil)|fork)\b/i.test(prompt) ||
+      /\b(?:bicycle|bike|motorcycle|suspension|forklift|tuning|repository|software|forked)\b/i.test(prompt)) return null;
+  const found = prompt.match(/\b(\d{1,3}(?:\.\d+)?)\s*(mm|cm)\s+(?:long|length)\b/i);
+  const length = found ? Math.max(50, Math.min(380, Number(found[1]) * (found[2].toLowerCase() === 'cm' ? 10 : 1))) : 185;
+  const tineMatch = prompt.match(/\b([2-8]|two|three|four|five|six|seven|eight)[ -]+(?:tines?|prongs?)\b/i);
+  const words = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+  const count = tineMatch ? Number(tineMatch[1]) || words.indexOf(tineMatch[1].toLowerCase()) + 2 : 4;
+  return JSON.stringify({ solids: [{ op: 'fork', size: [length * .15, length, 2.6], tines: count, color: '#b7c8cd' }] }, null, 2);
+}
+
+function utensilFork(node) {
+  const [width, length, thickness] = triple(node.size, .6, 380, 'Fork width, length and thickness');
+  const count = scalar(node.tines ?? 4, 2, 8, 'Tine count');
+  if (!Number.isInteger(count)) throw new Error('Tine count must be an integer.');
+  const points = [[-.14,-.5],[-.18,-.474],[-.13,-.05],[-.17,.085],[-.27,.155],[-.48,.235],[-.5,.477],[-.479,.5]];
+  const gap = .29 / (count - 1), tooth = .958 - gap * (count - 1);
+  for (let i = 0; i < count; i++) {
+    const end = -.479 + tooth * (i + 1) / count + gap * i;
+    points.push([end - .008,.5], [end,.476]);
+    if (i < count - 1) points.push([end,.293], [end + gap,.293], [end + gap,.476], [end + gap + .008,.5]);
+  }
+  points.push([.5,.453],[.48,.235],[.27,.155],[.17,.085],[.13,-.05],[.18,-.474],[.14,-.5]);
+  const profile = points.map(([x, z]) => [x * width, z * length]);
+  const body = loft([{ y: -thickness / 2, points: profile }, { y: thickness / 2, points: profile }]);
+  body.name = 'Dining fork';
+  return body;
+}
+
 export function compileShapeProgram(input) {
   if (typeof input !== 'string' || input.length > 60000) throw new Error('The shape program exceeds 60,000 characters.');
   const document = JSON.parse(input);
@@ -82,6 +111,7 @@ export function compileShapeProgram(input) {
       body = { id: id(), shape: node.shape, size: triple(node.size, .1, 500, 'Primitive size'), position: [0, 0, 0], angles: [0, 0, 0] };
       if (Number.isInteger(node.detail)) body.detail = scalar(node.detail, 4, 96, 'Detail');
     } else if (node.op === 'loft') body = loft(node.sections);
+    else if (node.op === 'fork') body = utensilFork(node);
     else if (Object.hasOwn(binary, node.op)) {
       if (!Array.isArray(node.items) || node.items.length < 2 || node.items.length > 14 || (node.op === 'subtract' && node.items.length !== 2)) {
         throw new Error('Boolean operations need 2–14 solids. Subtract takes one body and one cutter.');

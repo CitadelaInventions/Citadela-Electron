@@ -5,17 +5,17 @@ import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
 import { PLYExporter } from 'three/addons/exporters/PLYExporter.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
+import { Evaluator } from 'three-bvh-csg';
 import { solidCatalog, solidGeometry, solidThumbnail, supportsSolidDetail } from './solidCatalog.js';
 import { applyVertexEdits, writeVertex } from './solidVertices.js';
-import { meshGeometry, modelExtensions, readSolidFiles, validMeshCoordinates } from './solidImport.js';
+import { modelExtensions, readSolidFiles, validMeshCoordinates } from './solidImport.js';
 import { createFaceResizer } from './solidFaceResize.js';
 import { createSurfacePicker, ensureSurfaceUV, surfaceCatalog, surfaceMaterial } from './surfaceMaterials.js';
-import { compileShapeProgram } from './shapeProgram.js';
+import { forkProgram } from './shapeProgram.js';
+import { evaluateSolid as generate, solidOperations as operations } from './solidEvaluation.js';
 import { createWindTracers, MAX_WIND_PARTICLES } from './windTracers.js';
 
 const storage = 'citadela-solid-studio-v1';
-const operations = { Union: ADDITION, Subtract: SUBTRACTION, Intersect: INTERSECTION };
 const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const triple = (array, min, max, fallback) => [0, 1, 2].map((i) => clamp(array?.[i], min, max, fallback));
 const hash = () => crypto.randomUUID();
@@ -70,23 +70,6 @@ function copyBody(body) {
   function rekey(part) { part.id = hash(); part.parts?.forEach(rekey); }
   rekey(copy);
   return copy;
-}
-
-function generate(body, evaluator, local = false, capture = false) {
-  let geometry;
-  if (body.parts) {
-    const [left, right] = body.parts.map((part) => new Brush(generate(part, evaluator)));
-    left.updateMatrixWorld(); right.updateMatrixWorld();
-    geometry = evaluator.evaluate(left, right, operations[body.shape]).geometry;
-    left.geometry.dispose(); right.geometry.dispose();
-  } else geometry = body.mesh ? meshGeometry(body.mesh) : solidGeometry(body.shape, body.detail);
-  geometry.clearGroups();
-  applyVertexEdits(geometry, body.vertices, capture);
-  if (!local) {
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...body.angles.map(THREE.MathUtils.degToRad)));
-    geometry.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...body.position), q, new THREE.Vector3(...body.size)));
-  }
-  return geometry;
 }
 
 function viewport(parent, target, tone) {
@@ -206,14 +189,15 @@ export function createModelStudio(model, aero, download) {
   const shapeDialog = document.createElement('dialog');
   shapeDialog.className = 'workspace-modal model-ai-dialog';
   shapeDialog.setAttribute('aria-label', 'AI Shape Builder');
-  shapeDialog.innerHTML = `<header><h2>AI Shape Builder</h2><form method="dialog"><button class="pcb-tool">Close</button></form></header>
+  shapeDialog.innerHTML = `<div class="scheme-ai-rim model-ai-glow" aria-hidden="true"></div>
+    <header><h2>AI Shape Builder</h2><form method="dialog"><button class="pcb-tool">Close</button></form></header>
     <div class="model-ai-layout"><section>
       <label>Local model <select name="shape-ai-model"></select></label>
       <label>Describe the model <textarea name="shape-prompt" maxlength="2000" rows="3" placeholder="A 60 × 40 mm mounting plate with four 5 mm through-holes"></textarea></label>
-      <div class="studio-actions"><button class="pcb-tool pcb-route-tool" data-shape-action="generate">Generate program</button>
+      <div class="studio-actions"><button class="pcb-tool pcb-route-tool" data-shape-action="generate" disabled>Generate program</button>
       <button class="pcb-tool" data-shape-action="check">Validate preview</button></div>
       <label>Shape program <textarea name="shape-program" spellcheck="false" rows="8"></textarea></label>
-    </section><div class="model-ai-preview" aria-label="Generated model preview"></div></div>
+    </section><div class="model-ai-preview" aria-label="Generated model preview"><span data-draft-phase>3D preview</span></div></div>
     <footer><output role="status"></output><button class="pcb-tool pcb-route-tool" data-shape-action="apply" disabled>Add to workspace</button></footer>`;
   model.append(shapeDialog);
   const aeroFields = [['speed', 'Airspeed (m/s)', 0, 100, .1, 20], ['temperature', 'Temperature (°C)', -20, 50, 1, 20],
@@ -224,8 +208,11 @@ export function createModelStudio(model, aero, download) {
     <div class="studio-fields"><label>Particle count <output data-particle-count>900</output>
     <input type="range" name="tracers" aria-label="Particle count" min="80" max="${MAX_WIND_PARTICLES}" step="20" value="900"></label></div>
     <div class="studio-actions"><label class="particle-switch"><input type="checkbox" role="switch" name="particle-ray" checked><span>Particle Ray</span></label>
-      <button class="pcb-tool" data-wind="pause" aria-pressed="false">Pause particles</button></div>
-    <output class="studio-readout" aria-live="polite"></output><p>Click a surface to fire along its inward normal. Click open space to aim along the view. Drag to orbit.</p><output data-wind-shot role="status"></output></aside>`;
+      <button class="pcb-tool" data-wind="pause" aria-pressed="false" title="Pause or resume with Space">Pause particles</button></div>
+    <div class="studio-fields"><label>Path sample <output data-sample-duration>3 s</output>
+      <input type="range" name="sample-duration" aria-label="Path sample duration" min="1" max="30" step="1" value="3"></label></div>
+    <div class="studio-actions"><button class="pcb-tool" data-wind-sample>Sample paths</button><button class="pcb-tool" data-wind-clear>Clear paths</button></div>
+    <output class="studio-readout" aria-live="polite"></output><p>Hold left-click on the model to fire. Right-drag to orbit. Press Space to pause or resume.</p><output data-wind-shot role="status"></output></aside>`;
   const models = new THREE.Group(), tunnel = new THREE.Group(), evaluator = new Evaluator();
   evaluator.useGroups = false;
   evaluator.attributes = ['position', 'normal'];
@@ -281,46 +268,71 @@ export function createModelStudio(model, aero, download) {
   const makerStatus = shapeDialog.querySelector('output'), addGenerated = shapeDialog.querySelector('[data-shape-action=apply]');
   const generateShape = shapeDialog.querySelector('[data-shape-action=generate]');
   const draftGroup = new THREE.Group();
-  let draftView, approvedProgram, draftBodies, lastDraftError = '';
-  function validateDraft() {
-    addGenerated.disabled = true;
-    clear(draftGroup);
-    try {
-      const proposed = compileShapeProgram(programField.value);
-      const built = proposed.map((body) => {
-        const geometry = generate(body, evaluator);
-        if (!geometry.attributes.position?.count || geometry.attributes.position.count > 240000 ||
-            !geometry.attributes.position.array.every(Number.isFinite)) {
-          geometry.dispose(); throw new Error('A Boolean produced an empty or oversized solid.');
-        }
-        const mesh = new THREE.Mesh(geometry, surfaceMaterial(null, body.color));
-        draftGroup.add(mesh);
-        return body;
-      });
+  let draftView, ShapePreviewWorker, approvedProgram, draftBodies, activePreview, lastDraftError = '', generation = 0, generating = false;
+  const draftPhase = shapeDialog.querySelector('[data-draft-phase]');
+  function displayBounds() {
       const bounds = new THREE.Box3().setFromObject(draftGroup);
       const center = bounds.getCenter(new THREE.Vector3()), radius = Math.max(12, bounds.getSize(new THREE.Vector3()).length() / 2);
       draftView.orbit.target.copy(center);
       draftView.camera.position.copy(center).add(new THREE.Vector3(1, .77, 1.15).multiplyScalar(radius * 1.65));
       draftView.orbit.update(); draftView.render();
-      draftBodies = built; approvedProgram = programField.value;
-      addGenerated.disabled = false;
-      makerStatus.textContent = built.length + ' validated bodies. Orbit the preview before adding them.';
-      lastDraftError = '';
-      return true;
-    } catch (error) {
-      clear(draftGroup); draftView.render();
-      lastDraftError = error.message;
-      makerStatus.textContent = error.message;
-      return false;
-    }
+  }
+  function validateDraft(code = programField.value, { provisional = false, fallback = false } = {}) {
+    activePreview?.cancel();
+    addGenerated.disabled = true;
+    const worker = new ShapePreviewWorker();
+    const built = [];
+    draftPhase.textContent = provisional ? 'Working preview' : 'Validating preview';
+    return new Promise((resolve) => {
+      function stop(ok, message) {
+        clearTimeout(deadline);
+        worker.terminate();
+        if (activePreview?.worker === worker) activePreview = null;
+        if (message && !provisional) {
+          lastDraftError = message;
+          makerStatus.textContent = message;
+          draftPhase.textContent = 'Preview needs attention';
+        }
+        resolve(ok);
+      }
+      const deadline = setTimeout(() => stop(false, 'Geometry took too long to build. Use fewer operations or lower the detail.'), 14000);
+      activePreview = { worker, cancel: () => stop(false) };
+      worker.onerror = () => stop(false, 'The geometry preview worker stopped. Simplify the program and try again.');
+      worker.onmessage = ({ data }) => {
+        if (data.type === 'error') { stop(false, data.message); return; }
+        if (data.type === 'body') {
+          if (!built.length) clear(draftGroup);
+          const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+          geometry.computeVertexNormals();
+          draftGroup.add(new THREE.Mesh(geometry, surfaceMaterial(null, data.body.color)));
+          built.push(data.body);
+          draftPhase.textContent = `${provisional ? 'Draft' : 'Validating'} · ${built.length}/${data.total} bodies`;
+          displayBounds();
+        }
+        if (data.type === 'done') {
+          if (!provisional) {
+            draftBodies = built; approvedProgram = code;
+            addGenerated.disabled = programField.value !== code;
+            draftPhase.textContent = 'Validated preview';
+            const count = built.length + (built.length === 1 ? ' validated body.' : ' validated bodies.');
+            makerStatus.textContent = fallback ? 'Built a dining fork from the local utensil profile. ' + count : count + ' Orbit the preview before adding it.';
+            lastDraftError = '';
+          }
+          stop(true);
+        }
+      };
+      worker.postMessage({ code });
+    });
   }
   async function openShapeAI() {
     shapeDialog.showModal();
+    ShapePreviewWorker ??= (await import('./shapePreviewClient.js')).default;
+    if (!shapeDialog.open) return;
     draftView ??= viewport(shapeDialog.querySelector('.model-ai-preview'), draftGroup, '#dcefeb');
     programField.value ||= get()?.recipe || '';
-    if (programField.value) validateDraft();
+    if (programField.value) void validateDraft();
     generateShape.disabled = true;
-    if (!window.localAI?.models) { makerStatus.textContent = 'Local AI is available in the desktop app. You can edit and validate a program here.'; return; }
+    if (!window.localAI?.models) { makerStatus.textContent = 'Use the dining fork template or validate a shape program here.'; generateShape.disabled = false; return; }
     try {
       const info = await window.localAI.models();
       const saved = localStorage.getItem('citadela-shape-ai-model');
@@ -329,30 +341,66 @@ export function createModelStudio(model, aero, download) {
       maker.value = [saved, 'qwen3.5:9b-q3_K_M', 'qwen3.5:4b-q4_K_M', info.defaultModel].find((name) => names.includes(name)) ?? '';
       if (!maker.value && maker.options.length) maker.selectedIndex = 0;
       if (!maker.options.length) makerStatus.textContent = info.reason ?? 'No local AI model is available.';
-      generateShape.disabled = !maker.value;
-    } catch (error) { makerStatus.textContent = error.message; }
+      generateShape.disabled = false;
+    } catch (error) { makerStatus.textContent = error.message; generateShape.disabled = false; }
   }
   maker.addEventListener('change', () => { try { localStorage.setItem('citadela-shape-ai-model', maker.value); } catch {} });
-  programField.addEventListener('input', () => { addGenerated.disabled = true; });
+  programField.addEventListener('input', () => { activePreview?.cancel(); addGenerated.disabled = true; });
+  window.localAI?.onShapeProgress?.(({ requestId, code, message }) => {
+    if (requestId !== generation || !generating || !shapeDialog.open) return;
+    makerStatus.textContent = message;
+    if (code) void validateDraft(code, { provisional: true });
+  });
+  shapeDialog.addEventListener('close', () => {
+    if (generating) void window.localAI?.cancelShape?.(generation).catch(() => {});
+    generation++;
+    generating = false;
+    activePreview?.cancel();
+    shapeDialog.removeAttribute('aria-busy');
+    maker.disabled = programField.disabled = false;
+  });
   shapeDialog.addEventListener('click', async (event) => {
     const action = event.target.closest('[data-shape-action]')?.dataset.shapeAction;
-    if (action === 'check') validateDraft();
+    if (action === 'check' && !generating && ShapePreviewWorker) await validateDraft();
     if (action === 'generate') {
-      if (!window.localAI?.shapeProgram) { makerStatus.textContent = 'Open Citadela Electron to use your Ollama model.'; return; }
       const prompt = shapeDialog.querySelector('[name=shape-prompt]').value.trim();
       if (!prompt) { makerStatus.textContent = 'Describe the shape you want to make.'; return; }
-      generateShape.disabled = true; addGenerated.disabled = true; maker.disabled = true;
+      const fallback = forkProgram(prompt);
+      if (!maker.value || !window.localAI?.shapeProgram) {
+        if (!fallback) { makerStatus.textContent = 'Select an installed Ollama model to generate this shape.'; return; }
+        programField.value = fallback;
+        await validateDraft(fallback, { fallback: true });
+        return;
+      }
+      const current = ++generation;
+      generating = true;
+      generateShape.disabled = true; addGenerated.disabled = true; maker.disabled = programField.disabled = true;
+      shapeDialog.setAttribute('aria-busy', 'true');
+      lastDraftError = '';
+      if (fallback) void validateDraft(fallback, { provisional: true });
       makerStatus.textContent = 'The local model is writing the geometry program…';
       try {
         for (let attempt = 0; attempt < 2; attempt++) {
-          const result = await window.localAI.shapeProgram(prompt, maker.value, lastDraftError);
+          const result = await window.localAI.shapeProgram(prompt, maker.value, lastDraftError, current);
+          if (current !== generation || !shapeDialog.open) return;
           if (!result.available) { lastDraftError = result.reason; makerStatus.textContent = result.reason; break; }
           programField.value = result.code;
-          if (validateDraft() || !shapeDialog.open || attempt) break;
+          if (await validateDraft()) return;
+          if (current !== generation || !shapeDialog.open || attempt) break;
           makerStatus.textContent = 'The first draft needs a geometry correction. Retrying…';
         }
-      } catch (error) { makerStatus.textContent = error.message; }
-      finally { generateShape.disabled = !maker.value; maker.disabled = false; }
+        if (fallback && current === generation && shapeDialog.open) {
+          programField.value = fallback;
+          await validateDraft(fallback, { fallback: true });
+        }
+      } catch (error) { if (current === generation) makerStatus.textContent = error.message; }
+      finally {
+        if (current === generation) {
+          generating = false;
+          shapeDialog.removeAttribute('aria-busy');
+          generateShape.disabled = false; maker.disabled = programField.disabled = false;
+        }
+      }
     }
     if (action === 'apply' && draftBodies?.length && approvedProgram === programField.value) {
       if (bodies.length + draftBodies.length > 32) { makerStatus.textContent = 'The workspace can hold up to 32 solid bodies.'; return; }
@@ -873,48 +921,92 @@ export function createModelStudio(model, aero, download) {
   window.addEventListener('blur', () => { marqueeHeld = false; stopMarquee(); });
 
   const airCanvas = flowView.renderer.domElement, airRay = new THREE.Raycaster();
-  let airClick;
-  airCanvas.addEventListener('pointerdown', (event) => {
-    if (raySwitch.checked && event.button === 0) airClick = { id: event.pointerId, x: event.clientX, y: event.clientY };
-  });
-  airCanvas.addEventListener('pointercancel', () => { airClick = null; });
-  airCanvas.addEventListener('pointerup', (event) => {
-    const start = airClick; airClick = null;
-    if (!raySwitch.checked || event.button !== 0 || start?.id !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return;
-    const display = aero.querySelector('[data-wind-shot]');
-    if (windPaused) { display.textContent = 'Resume particles to fire a burst.'; return; }
-    const rect = airCanvas.getBoundingClientRect(), normal = flowView.camera.getWorldDirection(new THREE.Vector3());
+  airCanvas.tabIndex = 0;
+  flowView.orbit.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+  airCanvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  const display = aero.querySelector('[data-wind-shot]');
+  let airAim, firing;
+  function stopFiring() {
+    clearInterval(firing);
+    firing = airAim = null;
+  }
+  function fire(event) {
+    const rect = airCanvas.getBoundingClientRect();
     const aim = new THREE.Vector2((event.clientX - rect.x) * 2 / rect.width - 1, 1 - (event.clientY - rect.y) * 2 / rect.height);
     airRay.setFromCamera(aim, flowView.camera);
     const hit = airRay.intersectObjects(tunnel.children)[0];
-    const target = hit?.point ?? airRay.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(normal, flowView.orbit.target), new THREE.Vector3());
+    if (!hit?.face) { display.textContent = 'Aim at a surface on the model.'; return; }
     const direction = airRay.ray.direction.clone();
-    if (hit?.face) {
-      const inward = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-      if (inward.dot(direction) < 0) inward.negate();
-      direction.copy(inward);
-    }
+    const inward = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    if (inward.dot(direction) < 0) inward.negate();
+    direction.copy(inward);
     const yaw = Math.round(THREE.MathUtils.radToDeg(Math.atan2(direction.z, direction.x)));
     const pitch = Math.round(THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(direction.y, -1, 1))));
-    display.textContent = target && tracers.launch(target, direction) ?
-      `Particle ray fired · yaw ${yaw}° · pitch ${pitch}°${hit ? ' · surface' : ''}` : 'Aim inside the wind tunnel.';
+    if (tracers.launch(hit.point, direction)) {
+      display.textContent = `Particle ray fired · yaw ${yaw}° · pitch ${pitch}° · surface`;
+      airCanvas.dataset.rayPulses = String(Number(airCanvas.dataset.rayPulses ?? 0) + 1);
+    }
+    else display.textContent = 'Aim toward the middle of a surface.';
+  }
+  airCanvas.addEventListener('pointerdown', (event) => {
+    if (!raySwitch.checked || event.button !== 0) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    airCanvas.focus({ preventScroll: true });
+    if (windPaused) { display.textContent = 'Resume particles to fire the ray.'; return; }
+    airCanvas.setPointerCapture(event.pointerId);
+    airAim = event;
+    fire(airAim);
+    firing = setInterval(() => {
+      if (aero.hidden || windPaused || !airAim) { stopFiring(); return; }
+      fire(airAim);
+    }, 75);
+  }, true);
+  airCanvas.addEventListener('pointermove', (event) => { if (airAim?.pointerId === event.pointerId) airAim = event; });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) airCanvas.addEventListener(type, (event) => {
+    if (airAim?.pointerId === event.pointerId) stopFiring();
   });
-  aero.querySelector('[data-wind]').addEventListener('click', (event) => {
+  window.addEventListener('blur', stopFiring);
+  const pauseWind = aero.querySelector('[data-wind="pause"]');
+  function toggleWind() {
     windPaused = !windPaused;
-    event.target.setAttribute('aria-pressed', String(windPaused));
-    event.target.textContent = windPaused ? 'Resume particles' : 'Pause particles';
+    stopFiring();
+    pauseWind.setAttribute('aria-pressed', String(windPaused));
+    pauseWind.textContent = windPaused ? 'Resume particles' : 'Pause particles';
     tracers.play(!windPaused && !aero.hidden);
+  }
+  pauseWind.addEventListener('click', toggleWind);
+  document.addEventListener('keydown', (event) => {
+    if (event.code !== 'Space' || aero.hidden || event.repeat || document.querySelector('dialog[open]') ||
+      event.target.closest?.('input, textarea, select, [contenteditable=true]')) return;
+    event.preventDefault();
+    toggleWind();
+  });
+  const sampleButton = aero.querySelector('[data-wind-sample]');
+  sampleButton.addEventListener('click', () => {
+    const duration = slider('sample-duration').valueAsNumber;
+    const started = !windPaused && tracers.samplePaths(duration, (count) => {
+      sampleButton.disabled = false;
+      display.textContent = count ? `Recorded paths over ${duration} s.` : 'Path sample cleared.';
+    });
+    display.textContent = started ? `Sampling ${duration} s of particle movement…` : 'Run airflow over a model to sample paths.';
+    sampleButton.disabled = started;
+  });
+  aero.querySelector('[data-wind-clear]').addEventListener('click', () => {
+    tracers.clearSample(); display.textContent = 'Path sample cleared.';
   });
   let windFrame;
   aero.addEventListener('input', (event) => {
     if (event.target === raySwitch) {
-      aero.toggleAttribute('data-particle-ray', raySwitch.checked); airClick = null;
+      aero.toggleAttribute('data-particle-ray', raySwitch.checked); stopFiring();
       aero.querySelector('[data-wind-shot]').textContent = raySwitch.checked ? '' : 'Particle Ray is off.';
       persist(); return;
+    }
+    if (event.target.name === 'sample-duration') {
+      aero.querySelector('[data-sample-duration]').textContent = event.target.value + ' s'; return;
     }
     if (event.target.type !== 'range') return;
     cancelAnimationFrame(windFrame); windFrame = requestAnimationFrame(() => { wind(); persist(); });
   });
   try { load(JSON.parse(localStorage.getItem(storage))); } catch { load(); }
-  return { snapshot, load, show() { view.render(); wind(); }, hide() { tracers.play(false); } };
+  return { snapshot, load, show() { view.render(); wind(); }, hide() { stopFiring(); tracers.play(false); } };
 }

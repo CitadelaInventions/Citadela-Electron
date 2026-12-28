@@ -1,0 +1,62 @@
+const tabs = ['Switch workspaces', '← / →', 'Focus a workspace tab and press Left or Right. Home and End jump to the first and last tabs.', 'Next workspace opened'];
+export const shortcuts = {
+  planning: [
+    ['Undo a board edit', 'Ctrl + Z', 'Focus the board. Undo the latest edit with Ctrl+Z, or redo it with Ctrl+Y.', 'Previous board restored'],
+    ['Cancel a connection', 'Esc', 'Press Escape when drawing an arrow to cancel the connection in progress.', 'Connection cancelled'],
+  ],
+  schematic: [
+    ['Rotate a part', 'R', 'Select a component and press R to rotate it.', 'Part rotated'],
+    ['Remove a selection', 'Delete', 'Select a part or wire and press Delete to remove it. Ctrl+Z undoes the edit.', 'Selection removed'],
+  ],
+  preview: [
+    ['Orbit the circuit', 'Drag', 'Drag empty space to orbit. Scroll to zoom around the circuit.', 'Camera orbited'],
+    ['Operate a focused control', 'Space', 'Focus an interactive control such as a push button and press Space or Enter to operate it.', 'Control operated'],
+  ],
+  pcb: [
+    ['Cancel a route', 'Esc', 'Press Escape to cancel placement or finish moving the route preview before selecting another tool.', 'Route preview cleared'],
+    ['Undo an edit', 'Ctrl + Z', 'Undo the last board edit with Ctrl+Z. Use Ctrl+Y to redo it.', 'Board edit reversed'],
+  ],
+  ide: [
+    ['Resize the output area', '↑ / ↓', 'Focus the divider above Output and Serial Monitor. Up increases its height, Down reduces it.', 'Output area resized'],
+    ['Use the command bar', 'Tab', 'Tab to Verify or Upload on the command bar, then activate the button with Enter.', 'Focused action activated'],
+  ],
+  designer: [
+    ['Cancel placement', 'Esc', 'Press Escape to leave the current placement tool.', 'Placement cancelled'],
+    ['Remove an object', 'Delete', 'Select a design object and press Delete outside a text field.', 'Object removed'],
+  ],
+  cnc: [
+    ['Jog on X or Y', 'Arrow keys', 'Enable keyboard jog, connect and home the machine, then use an arrow key for the configured XY step.', 'XY jog command'],
+    ['Jog on Z', 'PgUp / PgDn', 'With keyboard jog enabled, Page Up raises Z and Page Down lowers it by the configured step.', 'Z jog command'],
+  ],
+  plotter: [
+    ['Draw on the page', 'Left drag', 'Choose Pen and drag across the sheet to add a stroke.', 'Stroke drawn'],
+    ['Activate a plotter command', 'Tab', 'Tab to a button in the Plotter toolbar. Press Enter to activate it.', 'Focused action activated'],
+  ],
+  optical: [
+    ['Nudge the crosshair', 'Arrow keys', 'Focus the camera overlay and use the arrow keys to move the crosshair one step at a time.', 'Crosshair nudged'],
+    ['Activate a camera command', 'Tab', 'Tab to Detect board or Use outline on the command bar. Press Enter to activate it.', 'Focused action activated'],
+  ],
+  mechanical: [
+    ['Orbit the 3D gears', 'Arrow keys', 'In 3D preview, focus the gear canvas and use the arrow keys to circle the assembly.', 'Gear camera orbited'],
+    ['Change the tooth count', 'Wheel', 'Roll the mouse wheel over a gear to change its tooth count.', 'Tooth count changed'],
+  ],
+  engineering: [
+    ['Open the face wheel', 'Shift + F10', 'Focus the 3D canvas and point at a face. Shift+F10 opens the face wheel. Use arrows to choose and Enter to activate.', 'Face wheel opened'],
+    ['Cancel a shape edit', 'Esc', 'Press Escape while dragging or while a face tool is active to discard the preview.', 'Original solid restored'],
+  ],
+  model: [
+    ['Select a group', 'Tab + drag', 'Hold Tab with the pointer over the modeling canvas and drag a box around items.', 'Objects selected'],
+    ['Add or remove from selection', 'Ctrl + click', 'Hold Ctrl and click an object to toggle its membership in the selection.', 'Selection updated'],
+  ],
+  aero: [
+    ['Freeze the particles', 'Space', 'Press Space while the wind tunnel is active to pause. Press it again to resume. Sliders and text fields keep their normal controls.', 'Particles paused'],
+    ['Fire the particle ray', 'Hold left', 'Enable Particle Ray and hold the left mouse button on the model. Move over its surface to aim as you fire.', 'Continuous particle ray'],
+    ['Orbit without firing', 'Right drag', 'Drag with the right mouse button to inspect the model and recorded particle paths.', 'Camera orbited'],
+  ],
+  project: [
+    ['Open a file from the tree', 'Tab + Enter', 'Tab to the file in the project tree and press Enter to export a copy through Citadela File Manager.', 'File browser opened'],
+    ['Navigate the file picker', '↑ / ↓', 'In Citadela File Manager, focus the file list and use Up or Down to move between entries.', 'Next file highlighted'],
+  ],
+};
+
+export function navigationSteps(workspace) { return [...(shortcuts[workspace] ?? []), tabs]; }

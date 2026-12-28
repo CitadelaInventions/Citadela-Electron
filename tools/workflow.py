@@ -69,6 +69,7 @@ def run_tests(npm, node, suite):
         run_step("Contra collaboration, access and account quota", [sys.executable, "tools/contra_test.py"])
         run_step("Studio interface build", [npm, "run", "build"])
         run_step("Citadela studio UI checks", [node, "tools/studio-ui.mjs"])
+        run_step("Project homepage, File Manager and recent projects", [node, "tools/project-home-ui.mjs"])
     elif suite == "esp":
         run_step("Espressif emulator and test firmware preparation", [sys.executable, "tools/prepare-esp-emulator.py", "--fixtures"])
         run_step("Compiled ESP32 firmware runtime", [node, "tools/esp-firmware.test.cjs"])
@@ -121,6 +122,7 @@ def build_release(npm, node):
     verify_windows_x64(PACKAGED_APP)
     run_tests(npm, node, "packaged")
     run_step("Packaged Citadela studio UI checks", [node, "tools/studio-ui.mjs", str(PACKAGED_APP)])
+    run_step("Packaged project homepage and recent projects", [node, "tools/project-home-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged interface animation checks", [node, "tools/ai-glow.test.mjs", str(PACKAGED_APP)])
     run_step("Citadela Contra Windows build and smoke test", [sys.executable, "tools/build_contra.py"])
     for path in artifacts:

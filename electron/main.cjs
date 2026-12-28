@@ -1160,11 +1160,23 @@ ipcMain.handle('cad:exact', (event, model, action) => {
   });
 });
 
-ipcMain.handle('ai:shape-program', async (event, prompt, requestedModel, repair) => {
+const shapeRequests = new Map();
+const { streamShape } = require('./shapeStreaming.cjs');
+ipcMain.handle('ai:cancel-shape', (event, requestId) => {
+  if (window && event.sender === window.webContents) shapeRequests.get(requestId)?.abort();
+});
+ipcMain.handle('ai:shape-program', async (event, prompt, requestedModel, repair, requestId) => {
   if (!window || event.sender !== window.webContents) throw new Error('Open 3D Modeling in the main window.');
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000) throw new Error('Enter a modeling request under 2,000 characters.');
   const { base, model, reason } = await resolveLocalAiModel(requestedModel);
   if (!model) return { available: false, reason };
+  const controller = new AbortController();
+  if (Number.isSafeInteger(requestId)) shapeRequests.set(requestId, controller);
+  const report = (message, code) => {
+    if (!event.sender.isDestroyed() && !controller.signal.aborted) {
+      event.sender.send('ai:shape-progress', { requestId, message, code });
+    }
+  };
   try {
     const [{ solidNames }, { compileShapeProgram }] = await Promise.all([
       import('../src/solidDefinitions.js'), import('../src/shapeProgram.js'),
@@ -1176,17 +1188,16 @@ ipcMain.handle('ai:shape-program', async (event, prompt, requestedModel, repair)
     'Use {"op":"union","items":[a,b,...]}, {"op":"subtract","items":[body,cutter]}, {"op":"intersect","items":[a,b]}. Keep interacting solids overlapping deliberately. A cutter for a through hole extends past both sides.',
     'Linear repeat {"op":"linear","count":4,"step":[12,0,0],"item":expression}. Radial repeat {"op":"radial","count":8,"degrees":360,"item":expression} rotates the item and its offset around Y. Both join repeated shapes, so use separate output solids for independent parts.',
     'Use {"op":"loft","sections":[{"y":0,"points":[[x,z], ...]}, {"y":25,"points":[[x,z], ...]}]} for custom closed profiles, tapered, swept or stepped shapes. Use matching vertex counts and order, no duplicate last point, 3–72 points per ring, ascending Y.',
+    'For a dining fork use {"op":"fork","size":[28,185,2.6],"tines":4}. The dimensions are width, length and thickness. It has a connected handle and separated tines without fragile Boolean cuts.',
     'Use at most 50 expanded primitive pieces and keep scale and references feasible. Do not output JavaScript, imports, file operations or prose.',
     ].join('\n');
     const messages = [{ role: 'system', content: system }, { role: 'user', content: prompt.trim() +
       (typeof repair === 'string' && repair.trim() ? '\nFix this geometry error: ' + repair.slice(0, 380) : '') }];
     for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await localAiRequest(base, '/api/chat', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, stream: false, format: 'json', keep_alive: '5m', think: false,
-          options: { temperature: .15, num_ctx: 8192, num_predict: 4200 }, messages }),
-      }, 110000);
-      const code = response?.message?.content;
+      report(attempt ? 'Correcting the shape program…' : 'Writing the shape program…');
+      const code = await streamShape(base, { model, format: 'json', keep_alive: '5m', think: false,
+        options: { temperature: .15, num_ctx: 8192, num_predict: 4200 }, messages },
+      AbortSignal.any([controller.signal, AbortSignal.timeout(110000)]), report);
       try {
         if (typeof code !== 'string' || code.length > 60000) throw new Error('The model did not return a complete geometry program.');
         compileShapeProgram(code);
@@ -1199,7 +1210,7 @@ ipcMain.handle('ai:shape-program', async (event, prompt, requestedModel, repair)
     }
   } catch (error) {
     return { available: false, model, reason: String(error.message).slice(0, 390) };
-  }
+  } finally { if (shapeRequests.get(requestId) === controller) shapeRequests.delete(requestId); }
 });
 
 ipcMain.handle('ai:models', async (event) => {

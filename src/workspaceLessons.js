@@ -1,4 +1,5 @@
-import { playLesson } from './workspaceLessonPlayer.js';
+import { playLesson, playNavigation } from './workspaceLessonPlayer.js';
+import { navigationSteps } from './workspaceShortcuts.js';
 
 const lessons = {
   planning: ['Planning', [
@@ -84,7 +85,7 @@ const lessons = {
   aero: ['Aerodynamics', [
     ['Bring in the model', '3D Modeling', 'Add solids in 3D Modeling and then open Aerodynamics. The tunnel uses those solids and their current transformations.'],
     ['Set airflow conditions', 'Airspeed', 'Change airspeed, yaw and pitch. Use temperature, pressure and humidity to change air density.'],
-    ['Aim particles', 'Particle Ray', 'Turn on Particle Ray and click a surface. The shot approaches from the side you clicked. The readout shows the shot’s yaw and pitch.'],
+    ['Aim particles', 'Particle Ray', 'Turn on Particle Ray and hold left-click on a surface. The ray approaches from the side you point at.'],
     ['Read the estimate', 'Drag coefficient', 'Enter a drag coefficient for the conditions being evaluated. Compare projected area, dynamic pressure, and estimated drag across orientations.'],
   ]],
   project: ['Project', [
@@ -99,7 +100,10 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
   const nav = document.createElement('div'), panel = document.createElement('section');
   nav.className = 'lesson-tabs'; nav.setAttribute('role', 'tablist'); nav.setAttribute('aria-label', 'Tutorial workspaces');
   panel.className = 'workspace-lesson'; panel.id = 'workspaceLesson'; panel.setAttribute('role', 'tabpanel'); panel.hidden = true;
-  panel.innerHTML = `<div class="lesson-player"><div class="lesson-demo" aria-hidden="true">
+  panel.innerHTML = `<div class="lesson-player"><nav class="lesson-mode" aria-label="Tutorial type">
+    <button class="pcb-tool" type="button" data-lesson="workflow" aria-pressed="true">Workspace demo</button>
+    <button class="pcb-tool" type="button" data-lesson="navigation" aria-pressed="false">Navigation &amp; shortcuts</button></nav>
+    <div class="lesson-demo" aria-hidden="true">
     <div class="lesson-demo-toolbar"></div><svg viewBox="0 0 530 180" class="lesson-picture"></svg>
     <svg viewBox="0 0 24 30" class="lesson-cursor"><path d="m3 2 17 14-9 1-4 9Z"/></svg></div>
     <div class="lesson-caption"><h3></h3><p></p></div><div class="lesson-transport">
@@ -111,7 +115,8 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
   circuit.setAttribute('role', 'tabpanel');
   dialog.querySelector('header').after(nav);
   circuit.after(panel);
-  let current = 'circuit', step = 0, timer;
+  let current = 'circuit', step = 0, timer, mode = 'workflow';
+  const stepsFor = () => mode === 'navigation' ? navigationSteps(current) : lessons[current]?.[1] ?? [];
   const pause = panel.querySelector('[data-lesson="play"]');
   for (const [id, title] of [['circuit', 'Circuit parts'], ...Object.entries(lessons).map(([id, [title]]) => [id, title])]) {
     const tab = document.createElement('button');
@@ -120,13 +125,16 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
     nav.append(tab);
   }
   function draw() {
-    const [title, steps] = lessons[current];
+    const [title] = lessons[current], steps = stepsFor();
     panel.querySelector('h3').textContent = steps[step][0];
     panel.querySelector('.lesson-caption p').textContent = steps[step][2];
     panel.querySelector('.lesson-demo-toolbar').replaceChildren(...[
       ['Citadela', 'lesson-demo-brand'], [title, 'lesson-demo-view'], [steps[step][1], 'lesson-demo-target'],
     ].map(([label, name]) => Object.assign(document.createElement('span'), { className: name, textContent: label })));
-    playLesson(panel.querySelector('.lesson-picture'), current, step);
+    for (const button of panel.querySelectorAll('.lesson-mode button')) button.setAttribute('aria-pressed', String(button.dataset.lesson === mode));
+    const picture = panel.querySelector('.lesson-picture');
+    if (mode === 'navigation') playNavigation(picture, title, steps[step]);
+    else playLesson(picture, current, step);
     panel.querySelector('.lesson-demo').dataset.workspace = current;
     panel.querySelector('ol').replaceChildren(...steps.map(([name], index) => {
       const row = document.createElement('li'), button = document.createElement('button');
@@ -140,9 +148,10 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
     const demo = panel.querySelector('.lesson-demo'), target = demo.querySelector('.lesson-demo-target');
     const cursor = demo.querySelector('.lesson-cursor');
     const from = demo.getBoundingClientRect(), to = target.getBoundingClientRect();
+    cursor.hidden = mode === 'navigation';
     cursor.style.left = `${to.left - from.left + to.width * .7}px`;
     cursor.style.top = `${to.top - from.top + to.height * .65}px`;
-    cursor.animate([{ translate: '-38px 38px' }, { translate: '0px 0px' }, { scale: .88 }, { scale: 1 }],
+    if (!cursor.hidden) cursor.animate([{ translate: '-38px 38px' }, { translate: '0px 0px' }, { scale: .88 }, { scale: 1 }],
       { duration: 720, easing: 'ease-out' });
   }
   function stop() {
@@ -150,7 +159,7 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
     pause.textContent = 'Play demo';
   }
   function show(id) {
-    stop(); current = id; step = 0;
+    stop(); current = id; mode = 'workflow'; step = 0;
     for (const tab of nav.children) tab.setAttribute('aria-selected', String(tab.dataset.topic === id));
     panel.hidden = id === 'circuit'; circuit.hidden = id !== 'circuit';
     (id === 'circuit' ? circuit : panel).setAttribute('aria-labelledby', `tutorial-tab-${id}`);
@@ -162,7 +171,8 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
     if (id) show(id);
   });
   panel.addEventListener('click', (event) => {
-    const action = event.target.dataset.lesson, last = lessons[current]?.[1].length - 1;
+    const action = event.target.dataset.lesson, last = stepsFor().length - 1;
+    if (['workflow', 'navigation'].includes(action)) { stop(); mode = action; step = 0; draw(); return; }
     if (action === 'replay') { stop(); draw(); }
     if (action === 'prev' && step > 0) { step -= 1; draw(); }
     if (action === 'next' && step < last) { step += 1; draw(); }

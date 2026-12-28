@@ -54,9 +54,19 @@ export function createEngineeringWheel(stage, choose, dismiss) {
   });
   menu.append(ring);
   stage.append(menu);
+  let motion;
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
     element: menu,
-    close() { menu.hidden = true; },
+    close() {
+      if (menu.hidden || menu.inert) return;
+      menu.inert = true;
+      motion?.cancel();
+      if (reduced()) { menu.hidden = true; return; }
+      motion = ring.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: .86, rotate: '4deg' }],
+        { duration: 135, easing: 'ease-in', fill: 'forwards' });
+      motion.onfinish = () => { if (menu.inert) menu.hidden = true; };
+    },
     open(clientX, clientY, flat) {
       const rect = stage.getBoundingClientRect();
       const size = Math.min(310, rect.width - 16, rect.height - 16);
@@ -66,7 +76,16 @@ export function createEngineeringWheel(stage, choose, dismiss) {
       menu.style.left = Math.max(radius + 8, Math.min(rect.width - radius - 8, clientX - rect.x)) + 'px';
       menu.style.top = Math.max(radius + 8, Math.min(rect.height - radius - 8, clientY - rect.y)) + 'px';
       for (const { button, planar } of items) button.setAttribute('aria-disabled', String(Boolean(planar && !flat)));
+      motion?.cancel();
+      menu.inert = false;
       menu.hidden = false;
+      if (!reduced()) {
+        motion = ring.animate([{ opacity: 0, scale: .74, rotate: '-13deg' }, { opacity: 1, scale: 1.035, rotate: '1deg', offset: .78 },
+          { opacity: 1, scale: 1, rotate: '0deg' }], { duration: 235, easing: 'cubic-bezier(.18,.75,.32,1)' });
+        for (const [index, { button }] of items.entries()) {
+          button.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 135, delay: index * 13, fill: 'backwards' });
+        }
+      }
       center.focus({ preventScroll: true, focusVisible: false });
       return true;
     },

@@ -244,6 +244,7 @@ try {
   await page.mouse.move(...face);
   await page.mouse.down(); await page.mouse.move(face[0], face[1] - 25, { steps: 4 });
   assert.match(await engineering.locator('.engineering-status').textContent(), /Face offset/);
+  await page.waitForFunction(() => document.querySelector('#engineeringViewport canvas').dataset.geometryPreview === 'face');
   await page.mouse.up();
   await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('exact solid bodies'));
   assert.equal(await engineering.locator('.engineering-feature').count(), 11);
@@ -331,18 +332,32 @@ try {
   await page.waitForFunction(() => document.querySelector('#aeroViewport .studio-readout').textContent.startsWith('0.0 m/s'));
   const still = await tunnel.screenshot();
   const air = await tunnel.boundingBox();
-  await page.mouse.click(air.x + air.width * .50, air.y + air.height * .48);
+  let aim;
+  for (const [x, y] of [[.5,.48],[.5,.54],[.44,.52],[.56,.52],[.46,.57],[.54,.57],[.5,.61]]) {
+    const point = [air.x + air.width * x, air.y + air.height * y];
+    await page.mouse.click(...point);
+    if ((await aero.locator('[data-wind-shot]').textContent()).startsWith('Particle ray fired')) { aim = point; break; }
+  }
+  assert.ok(aim, 'At least one point on the visible model should fire the particle ray.');
   assert.match(await aero.locator('[data-wind-shot]').textContent(), /Particle ray fired · yaw -?\d+° · pitch -?\d+°/);
-  await page.waitForTimeout(140);
+  const pulses = Number(await tunnel.getAttribute('data-ray-pulses'));
+  await page.mouse.move(...aim); await page.mouse.down();
+  await page.waitForFunction((pulses) => Number(document.querySelector('#aeroViewport canvas').dataset.rayPulses) >= pulses + 3, pulses);
+  await page.mouse.up();
   assert.ok(!still.equals(await tunnel.screenshot()), 'Firing should draw a burst even with zero background airflow.');
   const particleRay = aero.getByRole('switch', { name: 'Particle Ray' });
   await particleRay.uncheck();
   await page.mouse.click(air.x + air.width * .50, air.y + air.height * .48);
   assert.equal(await aero.locator('[data-wind-shot]').textContent(), 'Particle Ray is off.');
   await particleRay.check();
-  await aero.getByRole('button', { name: 'Pause particles', exact: true }).click();
+  await tunnel.click({ button: 'right' });
+  await page.keyboard.press('Space');
   assert.equal(await aero.getByRole('button', { name: 'Resume particles', exact: true }).getAttribute('aria-pressed'), 'true');
-  await aero.getByRole('button', { name: 'Resume particles', exact: true }).click();
+  await page.keyboard.press('Space');
+  await aero.getByLabel('Airspeed (m/s)', { exact: true }).fill('20');
+  await aero.getByRole('slider', { name: 'Path sample duration', exact: true }).fill('1');
+  await aero.getByRole('button', { name: 'Sample paths', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('[data-wind-shot]').textContent.includes('Recorded paths over 1 s.'));
   await page.locator('#modelTab').click();
   await model.getByRole('button', { name: 'AI Shape Builder' }).click();
   const shapeBuilder = page.locator('.model-ai-dialog');
@@ -361,6 +376,8 @@ try {
   await page.locator('#openTutorials').click();
   const tutorials = page.getByRole('dialog', { name: 'Tutorials' });
   assert.equal(await tutorials.getByRole('tab', { name: 'Aerodynamics', exact: true }).getAttribute('aria-selected'), 'true');
+  await tutorials.getByRole('button', { name: 'Navigation & shortcuts', exact: true }).click();
+  assert.match(await tutorials.locator('.lesson-picture').textContent(), /Space.*Particles paused/);
   for (const workspace of ['Planning', 'Schematic', 'PCB', 'IDE', 'CNC Designer', 'CNC', 'Optical Inspection', 'Plotter Scribble', 'Mechanical', 'Engineering', '3D Modeling', 'Aerodynamics', 'Project', '3D View']) {
     await tutorials.getByRole('tab', { name: workspace, exact: true }).click();
     assert.ok(await tutorials.locator('.lesson-demo-target').isVisible());

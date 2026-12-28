@@ -175,9 +175,31 @@ function cutterAt(x, y) { return `<g transform="translate(${x} ${y})">${cutter()
 
 export function playLesson(picture, workspace, step) {
   picture.innerHTML = animations[workspace][step]();
+  animatePicture(picture);
+}
+
+export function playNavigation(picture, workspace, [name, keys, , result]) {
+  const flowDemo = result === 'Particles paused' || result === 'Continuous particle ray';
+  const diagram = flowDemo ? solid(352, 48, true) + [-22, 0, 25].map((delta, index) => {
+    const rail = `M268 ${71 + index * 21}q30 ${delta} 70 0`;
+    return trace(rail, 'back', 180) + motion(dot(0, 0, 4, 'hot'), rail, 70 + index * 160);
+  }).join('') : rect(283, 62, 157, 56, 'board') + enter(text(298, 94, name), '0px 8px', 610);
+  picture.innerHTML = frame(workspace + ' · navigation', `<g data-keycap><rect class="key-shadow" x="85" y="81" width="145" height="42" rx="8"/>
+    <rect class="key-top" x="85" y="77" width="145" height="42" rx="8"/><text class="key-label" x="157" y="103" text-anchor="middle">${keys}</text></g>` +
+    trace('M234 99h37m-6-5 6 5-6 5', 'wire', 510) + diagram +
+    enter(rect(283, 133, 157, 22, 'action') + text(292, 148, result), '0px 7px', flowDemo ? 1220 : 780));
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    picture.querySelector('[data-keycap]').animate([{ translate: '0 0' }, { translate: '0 4px', offset: .36 },
+      { translate: '0 4px', offset: .65 }, { translate: '0 0' }], { delay: 440, duration: 360, easing: 'ease' });
+  }
+  animatePicture(picture);
+}
+
+function animatePicture(picture) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   for (const item of picture.querySelectorAll('[data-travel], [data-enter], [data-draw], [data-turn]')) {
     const delay = Number(item.dataset.cue || 0) + 60;
-    const timing = { duration: 920, delay, easing: 'cubic-bezier(.23,.73,.27,1)', fill: 'both' };
+    const timing = { duration: reduced ? 1 : 920, delay: reduced ? 0 : delay, easing: 'cubic-bezier(.23,.73,.27,1)', fill: 'both' };
     if (item.hasAttribute('data-draw')) {
       const length = item.getTotalLength();
       item.style.strokeDasharray = String(length);
@@ -187,11 +209,11 @@ export function playLesson(picture, workspace, step) {
       item.style.offsetAnchor = '0 0';
       item.style.offsetRotate = '0deg';
       item.animate([{ offsetDistance: '0%', opacity: .35 }, { offsetDistance: '100%', opacity: 1 }],
-        { ...timing, duration: 1580 });
+        { ...timing, duration: reduced ? 1 : 1580 });
     } else if (item.hasAttribute('data-turn')) {
       item.style.transformOrigin = '0px 0px';
       item.animate([{ rotate: '0deg' }, { rotate: Number(item.dataset.turn) * 142 + 'deg' }],
-        { ...timing, duration: 2800, easing: 'ease-in-out' });
+        { ...timing, duration: reduced ? 1 : 2800, easing: 'ease-in-out' });
     } else {
       item.animate([{ translate: item.dataset.enter, opacity: 0 }, { translate: '0px 0px', opacity: 1 }], timing);
     }

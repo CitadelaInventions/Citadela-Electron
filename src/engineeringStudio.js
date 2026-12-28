@@ -38,6 +38,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       <div class="engineering-stage">
         <div class="engineering-solid" aria-label="Engineering solid preview"></div>
         <svg class="engineering-plan" role="img" aria-label="Dimensioned profile" hidden></svg>
+        <svg class="engineering-extrusion-preview" viewBox="0 0 170 111" role="img" aria-label="Solid height preview" hidden></svg>
         <div class="engineering-viewport-tools"><button class="pcb-tool" data-eng="view" aria-pressed="false">Sketch view</button>
           <button class="pcb-tool" data-eng="fit">Fit</button></div>
         <div class="engineering-mouse-guide"><strong></strong><p></p></div>
@@ -131,6 +132,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       canvas: renderer.domElement, stage: find('.engineering-stage'), scene, group, camera, orbit, render,
       available: () => !panel.hidden && !sketchMode && !pendingCad && exactParts.length > 0,
       commit: commitGesture,
+      preview: previewGesture,
       report: (message) => { status.textContent = message; },
       guide: (tool) => {
         activeTool = tool;
@@ -317,6 +319,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   }
   function drawPlan() {
     const profile = selectedSketch();
+    drawHeightPreview(profile);
     const { x, y, w, h } = planBox;
     planScale = Math.max(.18, w / 700);
     plan.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
@@ -363,6 +366,26 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
         node.append(title); plan.append(node);
       }
     }
+  }
+  function drawHeightPreview(profile = selectedSketch()) {
+    const pane = find('.engineering-extrusion-preview');
+    pane.hidden = !sketchMode || !profile || Boolean(drawTool);
+    if (pane.hidden) return;
+    const center = profile.points.reduce((mean, point) => mean.add(point), new THREE.Vector2()).divideScalar(profile.points.length);
+    const factor = Math.min(115 / Math.max(12, profile.width + profile.height * .45), 52 / Math.max(12, profile.height * .48 + 28));
+    const lower = profile.points.map((point) => [87 + (point.x - center.x + (point.y - center.y) * .46) * factor,
+      82 + (point.y - center.y) * .43 * factor]);
+    const height = Math.min(63, Number(heightSlider.value) * factor);
+    const upper = lower.map(([x, y]) => [x, y - height]);
+    const polygon = (points, fill) => svgTag('polygon', { points: points.map((point) => point.join(',')).join(' '),
+      fill, stroke: '#397a70', 'stroke-width': '.8' });
+    const sections = lower.map((point, index) => {
+      const next = (index + 1) % lower.length;
+      return { y: point[1] + lower[next][1], node: polygon([point, lower[next], upper[next], upper[index]], '#8bbdb5') };
+    }).sort((a, b) => a.y - b.y);
+    const label = svgTag('text', { x: 10, y: 13, fill: '#235b53', 'font-size': 9 });
+    label.textContent = 'Solid preview · ' + heightSlider.value + ' mm';
+    pane.replaceChildren(...sections.map(({ node }) => node), polygon(upper, '#d7eee9'), label);
   }
   function fitView() {
     const bounds = new THREE.Box3().setFromObject(group);
@@ -413,6 +436,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       control.setAttribute('aria-pressed', String(activeTool?.shape === shape));
     }
     find('.engineering-height').hidden = !sketchMode || !profile || Boolean(drawTool);
+    drawHeightPreview(profile);
   }
   function clearPreview() {
     gestures?.cancel();
@@ -511,6 +535,16 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     } finally {
       if (version === exactVersion) { pendingCad = false; updateCadTools(); }
     }
+  }
+  async function previewGesture(kind, input) {
+    if (!window.engineeringCAD || pendingCad || documentModel.features.length >= 100) return null;
+    const candidate = snapshot();
+    const id = crypto.randomUUID();
+    candidate.features.push({ id, kind, name: names[kind], input: { ...featureDefaults[kind], ...input } });
+    try {
+      const result = await window.engineeringCAD.run(candidate, 'build');
+      return result.errors[id] ? null : result.parts.find(({ id }) => id === input.target) ?? null;
+    } catch { return null; }
   }
   function addFeature(kind, input = {}, source) {
     if (documentModel.features.length >= 100) throw new Error('The model has reached 100 features.');
@@ -744,7 +778,10 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     drawPlan();
     updateGuide();
   }
-  heightSlider.addEventListener('input', () => { find('.engineering-height output').textContent = heightSlider.value + ' mm'; });
+  heightSlider.addEventListener('input', () => {
+    find('.engineering-height output').textContent = heightSlider.value + ' mm';
+    drawHeightPreview();
+  });
   function planPoint(event) {
     const transform = plan.getScreenCTM();
     const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
@@ -796,6 +833,8 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       vertexDrag.point = [point.x, -point.y];
       const handle = plan.querySelector(`[data-sketch-vertex="${vertexDrag.index}"]`);
       handle?.setAttribute('cx', point.x); handle?.setAttribute('cy', point.y);
+      const points = selectedSketch()?.points.map(({ x, y }, index) => index === vertexDrag.index ? [point.x, point.y] : [x, -y]);
+      if (points) plan.querySelector('[data-sketch-outline]')?.setAttribute('points', points.map((item) => item.join(',')).join(' '));
       return;
     }
     if (profileDrag) {

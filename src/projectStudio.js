@@ -176,5 +176,9 @@ export function createProjectStudio(panel, { capture, restore, title, accounts }
     const selected = [...event.target.files]; event.target.value = '';
     void task(() => addSourceFiles('attachments', selected));
   });
-  return { show, addSourceFiles };
+  return { show, addSourceFiles, openBytes(bytes) {
+    load(new Uint8Array(bytes));
+    room = null;
+    field('code').value = '';
+  } };
 }

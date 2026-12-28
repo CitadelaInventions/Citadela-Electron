@@ -1,11 +1,13 @@
 {
   "name": "citadela-electron",
-  "version": "0.63.0",
+  "version": "0.64.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Planning is the first workspace tab. Build a visual project board with draggable tasks, notes, text, images, shapes, and sections.",
-    "Connect blocks with sequence or reference arrows. Preview block and arrow notes in the left sidebar and open linked workspaces from the board.",
-    "Track completion, reorder priorities, and see the next ready task. Planning boards save locally and travel with CI2E projects."
+    "Start on the animated Citadela homepage. Name a new project or reopen a CI2E project from the File Manager or the recent list.",
+    "Engineering animates the face wheel and previews exact push/pull, pad, pocket, fillet, and chamfer edits during a drag.",
+    "Pause airflow with Space, hold to fire Particle Ray, and record visible trajectories for a chosen duration.",
+    "AI Shape Builder streams a live model preview and runs geometry in a worker. It can build a dining fork from a connected utensil profile.",
+    "Every workspace has a navigation and shortcuts tutorial with animated key presses."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

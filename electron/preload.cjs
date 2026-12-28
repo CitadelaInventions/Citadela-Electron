@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('citadelaIde', {
 contextBridge.exposeInMainWorld('citadelaProjects', {
   local: () => ipcRenderer.invoke('project:local'),
   open: () => ipcRenderer.invoke('project:open'),
+  recent: () => ipcRenderer.invoke('project:recent'),
+  openRecent: (id) => ipcRenderer.invoke('project:open-recent', id),
   save: (name, bytes) => ipcRenderer.invoke('project:save', name, bytes),
   request: (action, input) => ipcRenderer.invoke('project:request', action, input),
 });
@@ -67,7 +69,9 @@ contextBridge.exposeInMainWorld('localAI', {
   models: () => ipcRenderer.invoke('ai:models'),
   integrity: () => ipcRenderer.invoke('ai:integrity'),
   onIntegrity(callback) { ipcRenderer.on('ai:integrity-progress', (_event, message) => callback(message)); },
-  shapeProgram: (prompt, model, repair) => ipcRenderer.invoke('ai:shape-program', prompt, model, repair),
+  shapeProgram: (prompt, model, repair, requestId) => ipcRenderer.invoke('ai:shape-program', prompt, model, repair, requestId),
+  cancelShape: (requestId) => ipcRenderer.invoke('ai:cancel-shape', requestId),
+  onShapeProgress(callback) { ipcRenderer.on('ai:shape-progress', (_event, data) => callback(data)); },
   plan: (prompt, model) => ipcRenderer.invoke('ai:plan', prompt, model),
   planCompact: (prompt, model) => ipcRenderer.invoke('ai:compact-plan', prompt, model),
   planGroups: (prompt, feedback, model, requestId, catalog) => ipcRenderer.invoke('ai:group-plan', prompt, feedback, model, requestId, catalog),

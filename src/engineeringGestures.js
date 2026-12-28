@@ -9,7 +9,7 @@ const captions = { face: 'Push/Pull', fillet: 'Round edge', chamfer: 'Bevel edge
 const measure = (value) => String(Math.round(value * 1000) / 1000);
 const clamp = THREE.MathUtils.clamp;
 
-export function createEngineeringGestures({ canvas, stage, scene, group, camera, orbit, render, available, commit, report, guide }) {
+export function createEngineeringGestures({ canvas, stage, scene, group, camera, orbit, render, available, commit, preview, report, guide }) {
   const ray = new THREE.Raycaster();
   const highlight = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({
     color: '#18ab94', transparent: true, opacity: .31, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
@@ -19,6 +19,10 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     color: '#008c77', transparent: true, opacity: .42, depthWrite: false, depthTest: false,
   }));
   const border = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#008476', depthTest: false }));
+  const exact = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#70b5aa', roughness: .48 }));
+  const exactEdges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#22685d' }));
+  exact.visible = exactEdges.visible = false;
+  scene.add(exact, exactEdges);
   for (const [index, object] of [highlight, draft, border, edge].entries()) {
     object.visible = false;
     object.renderOrder = 8 + index;
@@ -32,6 +36,7 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
   metric.setAttribute('aria-hidden', 'true');
   stage.append(metric);
   let mode = 'face', arm, drag, context, press, hovered, shape = 'rectangle';
+  let previewTimer, previewBusy = false, previewQueue, hiddenObjects = [];
   const wheel = createEngineeringWheel(stage, choose, dismiss);
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', 'Engineering model. Right-click a face or press Shift+F10 over it for tools.');
@@ -39,6 +44,58 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
   function setGeometry(object, geometry) {
     object.geometry.dispose();
     object.geometry = geometry;
+  }
+  function clearExact() {
+    exact.visible = exactEdges.visible = false;
+    for (const object of hiddenObjects) object.visible = true;
+    hiddenObjects = [];
+    delete canvas.dataset.geometryPreview;
+  }
+  function queuePreview(state) {
+    if (state.profileStart || state.tool === 'move' || state.tool === 'rotate') return;
+    if (Math.abs(state.amount) < .02) {
+      previewQueue = null; state.previewKey = null; clearExact(); delete metric.dataset.preview;
+      return;
+    }
+    const [kind, input] = operation(state);
+    const key = kind + JSON.stringify(input);
+    if (state.previewKey === key) return;
+    state.previewKey = key;
+    previewQueue = { state, kind, input };
+    if (!previewTimer && !previewBusy) previewTimer = setTimeout(drawExact, 70);
+  }
+  async function drawExact() {
+    previewTimer = null;
+    const work = previewQueue;
+    previewQueue = null;
+    if (!work || drag !== work.state) return;
+    previewBusy = true;
+    try {
+      const part = await preview(work.kind, work.input);
+      if (drag !== work.state || Math.abs(drag.amount) < .02) return;
+      if (!part) {
+        clearExact();
+        metric.dataset.preview = 'invalid';
+        render();
+        return;
+      }
+      delete metric.dataset.preview;
+      hiddenObjects = group.children.filter(({ userData }) => userData.part === work.state.target.part);
+      for (const object of hiddenObjects) object.visible = false;
+      const body = new THREE.BufferGeometry()
+        .setAttribute('position', new THREE.BufferAttribute(part.vertices, 3))
+        .setAttribute('normal', new THREE.BufferAttribute(part.normals, 3))
+        .setIndex(new THREE.BufferAttribute(part.triangles, 1));
+      setGeometry(exact, body);
+      setGeometry(exactEdges, new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.lines, 3)));
+      exact.visible = exactEdges.visible = true;
+      draft.visible = highlight.visible = edge.visible = false;
+      canvas.dataset.geometryPreview = work.kind;
+      render();
+    } finally {
+      previewBusy = false;
+      if (previewQueue) previewTimer = setTimeout(drawExact, 45);
+    }
   }
   function show(pick, isEdge = false) {
     if (hovered?.part === pick?.part && hovered?.match === pick?.match && (edge.visible === isEdge || !pick)) return;
@@ -78,6 +135,10 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     return match ? { part, match, hit, rect } : null;
   }
   function resetVisuals() {
+    clearTimeout(previewTimer);
+    previewQueue = previewTimer = null;
+    clearExact();
+    delete metric.dataset.preview;
     if (drag?.objects) for (const object of drag.objects) {
       object.position.set(0, 0, 0);
       object.quaternion.identity();
@@ -279,6 +340,8 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
       if (arm?.profile) profilePreview(arm.profile, drag.amount);
       value = (tool === 'fillet' ? 'Radius ' : tool === 'chamfer' ? 'Bevel width ' : 'Depth ') + measure(drag.amount) + ' mm';
     }
+    queuePreview(drag);
+    if (exact.visible) draft.visible = highlight.visible = edge.visible = false;
     const rect = target.rect;
     metric.style.left = clamp(event.clientX - rect.x + 15, 8, Math.max(8, rect.width - 156)) + 'px';
     metric.style.top = clamp(event.clientY - rect.y + 16, 8, Math.max(8, rect.height - 34)) + 'px';
@@ -287,9 +350,21 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     report(value);
     render();
   }
+  function operation(state) {
+    const { tool, target, amount, shift, normal } = state;
+    const input = { target: target.part.id };
+    if (target.match.pick) input.selector = JSON.stringify(target.match.pick);
+    if (profileTools.includes(tool)) Object.assign(input,
+      Object.fromEntries(Object.entries(arm.profile).map(([key, value]) => [key, measure(value)])),
+      { shape, operation: tool === 'pad' ? 'join' : 'cut', depth: measure(amount) });
+    else if (tool === 'move') Object.assign(input, { x: measure(shift.x), y: measure(shift.y), z: measure(shift.z) });
+    else if (tool === 'rotate') Object.assign(input, { angle: measure(amount), axis: JSON.stringify(normal.toArray()) });
+    else input.amount = measure(amount);
+    return [profileTools.includes(tool) ? 'surface' : tool === 'move' || tool === 'rotate' ? 'pose' : tool, input];
+  }
   function finish() {
     if (!drag) return;
-    const { tool, target, profileStart, profile, amount, shift, normal } = drag;
+    const { tool, profileStart, profile, amount, shift } = drag;
     if (profileStart) {
       resetVisuals();
       if (profile?.width >= .05 && profile.height >= .05) {
@@ -300,9 +375,6 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
       render();
       return;
     }
-    const inputs = { target: target.part.id };
-    if (target.match.pick) inputs.selector = JSON.stringify(target.match.pick);
-    const profileEdit = profileTools.includes(tool);
     if (tool === 'move' ? !shift || shift.length() < .02 : Math.abs(amount) < .02) {
       resetVisuals();
       if (arm?.profile) profilePreview(arm.profile);
@@ -310,13 +382,9 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
       render();
       return;
     }
-    if (profileEdit) Object.assign(inputs, Object.fromEntries(Object.entries(arm.profile).map(([key, value]) => [key, measure(value)])),
-      { shape, operation: tool === 'pad' ? 'join' : 'cut', depth: measure(amount) });
-    else if (tool === 'move') Object.assign(inputs, { x: measure(shift.x), y: measure(shift.y), z: measure(shift.z) });
-    else if (tool === 'rotate') Object.assign(inputs, { angle: measure(amount), axis: JSON.stringify(normal.toArray()) });
-    else inputs.amount = measure(amount);
+    const [kind, inputs] = operation(drag);
     cancel();
-    commit(profileEdit ? 'surface' : tool === 'move' || tool === 'rotate' ? 'pose' : tool, inputs, captions[tool]);
+    commit(kind, inputs, captions[tool]);
   }
 
   stage.addEventListener('contextmenu', (event) => event.preventDefault(), listen);
@@ -359,7 +427,8 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     setShape(value) { shape = value; sync(); },
     dispose() {
       abort.abort();
-      for (const object of [highlight, edge, draft, border]) {
+      resetVisuals();
+      for (const object of [highlight, edge, draft, border, exact, exactEdges]) {
         object.geometry.dispose(); object.material.dispose(); scene.remove(object);
       }
       wheel.element.remove();

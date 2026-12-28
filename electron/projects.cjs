@@ -6,6 +6,44 @@ const { app, ipcMain } = require('electron');
 const limit = 64 * 1024 ** 2;
 const headers = { 'content-type': 'application/json' };
 const codePattern = /^[A-Za-z0-9_-]{12,24}$/;
+const { randomUUID } = require('node:crypto');
+let recentTask = Promise.resolve();
+
+function recentPath() { return path.join(app.getPath('userData'), 'recent-projects.json'); }
+async function readRecent() {
+  try {
+    const file = recentPath();
+    if ((await fs.stat(file)).size > 48_000) return [];
+    const entries = JSON.parse(await fs.readFile(file, 'utf8'));
+    return Array.isArray(entries) ? entries.filter((entry) => typeof entry?.id === 'string' &&
+      typeof entry.file === 'string' && path.isAbsolute(entry.file) && /\.ci2e$/i.test(entry.file)).slice(0, 12) : [];
+  } catch { return []; }
+}
+function rememberProject(file) {
+  const task = recentTask.then(async () => {
+    const records = await readRecent();
+    const compare = (name) => process.platform === 'win32' ? name.toLowerCase() : name;
+    const key = compare(file);
+    const previous = records.find((item) => compare(item.file) === key);
+    const entry = { id: previous?.id ?? randomUUID(), file, opened: Date.now() };
+    const temporary = recentPath() + '.tmp';
+    await fs.writeFile(temporary, JSON.stringify([entry, ...records.filter((item) => compare(item.file) !== key)].slice(0, 12)));
+    await fs.rename(temporary, recentPath());
+  });
+  recentTask = task.catch(() => {});
+  return recentTask;
+}
+async function openProject(filename) {
+  const handle = await fs.open(filename, 'r');
+  try {
+    const { size } = await handle.stat();
+    if (size > limit) throw new Error('Project exceeds 64 MB.');
+    const data = Buffer.alloc(size);
+    const { bytesRead } = await handle.read(data, { length: size });
+    await rememberProject(filename);
+    return { bytes: Uint8Array.from(data.subarray(0, bytesRead)), name: path.basename(filename) };
+  } finally { await handle.close(); }
+}
 
 function bytesOf(value) {
   if (!ArrayBuffer.isView(value) || value.BYTES_PER_ELEMENT !== 1 || !value.byteLength || value.byteLength > limit) {
@@ -99,9 +137,22 @@ function bindProjects(getWindow, trusted) {
     const result = await fileManager.showOpenDialog(getWindow(), { title: 'Open Citadela project', properties: ['openFile'],
       filters: [{ name: 'Citadela project', extensions: ['ci2e'] }] });
     if (result.canceled || !result.filePaths[0]) return { canceled: true };
-    const filename = result.filePaths[0];
-    if ((await fs.stat(filename)).size > limit) throw new Error('Project exceeds 64 MB.');
-    return { bytes: Uint8Array.from(await fs.readFile(filename)), name: path.basename(filename) };
+    return openProject(result.filePaths[0]);
+  });
+  ipcMain.handle('project:recent', async (event) => {
+    guard(event);
+    await recentTask;
+    return (await readRecent()).map(({ id, file, opened }) => ({ id, name: path.basename(file), folder: path.dirname(file), opened }));
+  });
+  ipcMain.handle('project:open-recent', async (event, id) => {
+    guard(event);
+    await recentTask;
+    const record = (await readRecent()).find((entry) => entry.id === id);
+    if (!record) throw new Error('The recent project is no longer listed.');
+    return openProject(record.file).catch((error) => {
+      if (error.code === 'ENOENT') throw new Error('That project moved or was removed. Use Open project to find it.');
+      throw error;
+    });
   });
   ipcMain.handle('project:save', async (event, name, bytes) => {
     guard(event);
@@ -111,6 +162,7 @@ function bindProjects(getWindow, trusted) {
         ? name.slice(0, 100) : 'Citadela Project.CI2E'), filters: [{ name: 'Citadela project', extensions: ['ci2e'] }] });
     if (result.canceled || !result.filePath) return { canceled: true };
     await fs.writeFile(result.filePath, data);
+    await rememberProject(result.filePath);
     return { path: result.filePath };
   });
 }
