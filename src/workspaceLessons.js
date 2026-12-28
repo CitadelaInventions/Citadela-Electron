@@ -60,10 +60,11 @@ const lessons = {
     ['Transfer a cut profile', 'Send gears to CNC', 'Send 1:1 profiles to CNC Designer and align them on the stock. Review the bore and outer cuts, material settings, and cutter fit before export.'],
   ]],
   engineering: ['Engineering', [
-    ['Draw an outline', 'Draw outline', 'Drag on the grid to draw a rectangle. Choose Draw circle or Freeform for other shapes. Close a freeform outline by clicking its first point.'],
-    ['Build and shape the solid', 'Make solid', 'Choose Make solid to give your outline thickness. Drag a highlighted flat face to move it. Right-drag to orbit. Fillet and Chamfer are under Advanced.'],
+    ['Draw an outline', 'Draw outline', 'Choose New for a blank outline or a practice model. Drag a rectangle or circle on the grid. Drag its center to move it or pull a handle to resize it. Close a freeform outline by clicking its first point.'],
+    ['Give the sketch height', 'Solid height', 'Drag the height slider, then choose Make solid at this height. In 3D, scroll to zoom, right-drag to orbit, and use Fit to center the model.'],
+    ['Shape a face', 'Right-click a face', 'Choose Push/Pull, Add pad, Cut pocket, Round edge, or Bevel edge from the tool wheel. For pads and pockets, drag the profile first, then drag up to give it depth. For a round or bevel, hover an edge and drag up.'],
     ['Edit a configuration', 'Parameters', 'Change a linked expression and compare configurations. Earlier edits rebuild the feature history and report missing dependencies.'],
-    ['Review the assembly', 'Open model', 'Open a STEP file under Model files to bring in its solid bodies. Position parts with a fixed or hinge mate. Review mass and interference, then use Export STEP to share the result.'],
+    ['Review the assembly', 'Open model', 'Open a STEP file under Model files. Right-click a face for Move body, Rotate body, and Face view. Review mass and interference, then use Export STEP to share the result.'],
     ['Prepare a machining profile', 'Send profile to CNC Designer', 'Send the selected sketch at its original millimetre size. Review cutter, stock, and cutting depth before enabling the profile.'],
   ]],
   model: ['3D Modeling', [

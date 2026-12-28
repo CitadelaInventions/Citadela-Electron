@@ -1,12 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.61.0",
+  "version": "0.62.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Shape Builder works in the packaged app. Invalid programs get a repair attempt before preview.",
-    "Particle Ray can be switched on or off. Click a face to aim from that side and see the shot pitch and yaw.",
-    "Interface motion stays enabled, and bounded numeric controls combine sliders with exact entry.",
-    "Contra can run at Windows sign-in, and releases replace the standard desktop executable."
+    "Engineering opens a circular tool menu when you right-click a face.",
+    "Drag to push or pull faces, draw pads and pockets, round and bevel edges, and move or rotate solid bodies.",
+    "Start with a blank outline, mounting plate, or spacer ring. Resize sketches with handles and set solid height with a slider.",
+    "Engineering validates mouse edits with the solid modeling kernel before adding them to the feature history."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

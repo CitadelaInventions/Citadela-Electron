@@ -114,6 +114,10 @@ const animations = {
       enter(text(238, 49, 'plate_width'), '0px 6px', 850)),
     () => frame('Engineering · extrude and cut', solid(207, 48, true) + enter(solid(207, 48), '0px 25px', 370) +
       enter(dot(252, 76, 11, 'bore'), '0px -14px', 980)),
+    () => frame('Engineering · face tool wheel', solid(197, 50, true) +
+      enter(dot(246, 78, 35, 'dim') + dot(246, 78, 11, 'board') + text(219, 35, 'Push/Pull') +
+        text(274, 74, 'Add pad') + text(222, 125, 'Cut pocket') + text(153, 74, 'Round edge'), '0px 7px', 360) +
+      enter(batch(305, 139, 'Drag to set depth'), '0px 6px', 980)),
     () => frame('Engineering · linked configurations', rect(204, 69, 92, 48, 'dim') + enter(rect(204, 69, 158, 48, 'board'), '-22px 0px', 360) +
       enter(batch(72, 81, 'width = 98 mm'), '-8px 0px', 720)),
     () => frame('Engineering · assembly mate', solid(188, 48) + enter(solid(264, 53), '72px 11px') +

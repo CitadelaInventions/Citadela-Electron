@@ -3,11 +3,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { saveCitadelaBlob } from './fileManager.js';
+import { createEngineeringGestures } from './engineeringGestures.js';
 import { buildEngineering, engineeringExample, engineeringInterferences, engineeringMaterials, engineeringStorage,
   evaluateDimension, featureDefaults, normalizeEngineering, sketchDxf } from './engineeringModel.js';
 
 const fmt = (n) => Number(n.toFixed(3));
-const names = { sketch: 'Sketch', extrude: 'Extrude', revolve: 'Revolve', pattern: 'Pattern', mate: 'Mate', step: 'STEP assembly', fillet: 'Fillet', chamfer: 'Chamfer', face: 'Push/Pull' };
+const names = { sketch: 'Sketch', extrude: 'Extrude', revolve: 'Revolve', pattern: 'Pattern', mate: 'Mate',
+  step: 'STEP assembly', fillet: 'Fillet', chamfer: 'Chamfer', face: 'Push/Pull', surface: 'Face profile', pose: 'Body transform' };
 const dimensionRanges = { width: [.1, 2000], height: [.1, 2000], x: [-2000, 2000], y: [-2000, 2000],
   z: [-2000, 2000], offset: [-3000, 3000], count: [1, 16, 1], sides: [3, 32, 1] };
 const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (c) =>
@@ -38,17 +40,36 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
         <svg class="engineering-plan" role="img" aria-label="Dimensioned profile" hidden></svg>
         <div class="engineering-viewport-tools"><button class="pcb-tool" data-eng="view" aria-pressed="false">Sketch view</button>
           <button class="pcb-tool" data-eng="fit">Fit</button></div>
-        <p class="engineering-mouse-guide"></p>
+        <div class="engineering-mouse-guide"><strong></strong><p></p></div>
+        <div class="engineering-operation studio-actions" hidden>
+          <button class="pcb-tool" data-eng="profile-rectangle" aria-pressed="true">Rectangle</button>
+          <button class="pcb-tool" data-eng="profile-circle" aria-pressed="false">Circle</button>
+          <button class="pcb-tool" data-eng="cancel-tool">Cancel tool</button>
+        </div>
+        <div class="engineering-starters" hidden>
+          <section aria-label="Start a model"><header><h2>Start a model</h2><button class="pcb-tool" data-eng="close-starters">Close</button></header>
+            <p>Draw a 2D outline, turn it into a solid, and shape its faces.</p>
+            <button type="button" class="engineering-starter" data-eng="start-outline"><strong>Blank outline</strong><span>Start on the sketch grid.</span></button>
+            <button type="button" class="engineering-starter" data-eng="start-example"><strong>Mounting plate</strong><span>Practice on a solid with four drilled holes.</span></button>
+            <button type="button" class="engineering-starter" data-eng="start-ring"><strong>Spacer ring</strong><span>Shape a round part with a center bore.</span></button>
+          </section>
+        </div>
         <div class="engineering-sketch-tools studio-actions" hidden>
           <button class="pcb-tool" data-eng="draw-rectangle" aria-pressed="false">Draw rectangle</button>
           <button class="pcb-tool" data-eng="draw-circle" aria-pressed="false">Draw circle</button>
           <button class="pcb-tool" data-eng="draw-freeform" aria-pressed="false">Freeform</button>
-          <button class="pcb-tool" data-eng="close-loop" hidden>Close loop</button></div>
+          <button class="pcb-tool" data-eng="close-loop" hidden>Close loop</button>
+          <div class="engineering-height" hidden><label for="engineeringHeight">Solid height</label><output>8 mm</output>
+            <input id="engineeringHeight" type="range" min="0.5" max="60" step="0.5" value="8">
+            <button class="pcb-tool pcb-route-tool" data-eng="height-extrude">Make solid at this height</button>
+          </div>
+        </div>
       </div>
       <output class="engineering-status" role="status"></output>
     </main>
-    <aside class="engineering-inspector"><header><h2>Dimensions</h2></header>
-      <section class="engineering-fields"></section>
+    <aside class="engineering-inspector"><header><h2>Model</h2></header>
+      <div class="engineering-selection"></div>
+      <details class="engineering-dimensions"><summary>Precise dimensions</summary><section class="engineering-fields"></section></details>
       <details class="engineering-parameters"><summary>Parameters and configurations</summary>
         <label>Configuration <select name="engineering-config" aria-label="Configuration"></select></label>
         <div class="studio-actions"><button class="pcb-tool" data-eng="config">Add configuration</button></div>
@@ -90,7 +111,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   grid.position.z = -.1;
   scene.add(lamp, fill, grid, group);
 
-  let exactParts = [], exactVersion = 0, pendingCad = false, edgeMode = 'face', surfaceDrag, freeVertices = [], freeHover, vertexDrag;
+  let exactParts = [], exactVersion = 0, pendingCad = false, edgeMode = 'face', activeTool, freeVertices = [], freeHover, vertexDrag, profileDrag;
   let documentModel, selected, built, sketchMode = !renderer, drawTool, drawing, planScale = 1;
   let planBox = { x: -55, y: -38, w: 110, h: 76 };
   const undo = [], redo = [];
@@ -98,88 +119,24 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   const button = (action) => find(`[data-eng="${action}"]`);
   const heading = find('[name=engineering-title]');
   const configSelect = find('[name=engineering-config]');
+  const starters = find('.engineering-starters');
+  const heightSlider = find('.engineering-height input');
   const config = () => documentModel.configurations.find(({ name }) => name === documentModel.active);
   const render = () => { if (!panel.hidden && !solid.hidden && solid.clientWidth > 1) renderer?.render(scene, camera); };
   orbit?.addEventListener('change', render);
-  const ray = new THREE.Raycaster();
-  const facePreview = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#35bda3',
-    transparent: true, opacity: .43, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
-  facePreview.visible = false; facePreview.renderOrder = 8; scene.add(facePreview);
-  let hoveredFace;
-  function showFace(pick) {
-    if (!pick) { facePreview.visible = false; hoveredFace = null; return; }
-    const { part, match } = pick;
-    if (hoveredFace?.part === part && hoveredFace.match === match) return;
-    const positions = new Float32Array(match.count * 3);
-    for (let i = 0; i < match.count; i++) {
-      const source = part.triangles[match.start + i] * 3;
-      positions.set(part.vertices.subarray(source, source + 3), i * 3);
-    }
-    facePreview.geometry.dispose();
-    facePreview.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    facePreview.position.set(0, 0, 0); facePreview.visible = true; hoveredFace = pick;
-  }
+  let gestures;
   if (renderer) {
-    const canvas = renderer.domElement;
     orbit.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
-    canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-    function pickGeometry(event) {
-      const rect = canvas.getBoundingClientRect();
-      ray.setFromCamera(new THREE.Vector2((event.clientX - rect.x) * 2 / rect.width - 1, 1 - (event.clientY - rect.y) * 2 / rect.height), camera);
-      ray.params.Line.threshold = Math.max(.18, camera.position.distanceTo(orbit.target) / rect.width * 4);
-      const solids = group.children.filter(({ isMesh }) => isMesh);
-      const hit = ray.intersectObjects(edgeMode === 'face' ? solids : group.children.filter(({ isLineSegments }) => isLineSegments))[0];
-      if (!hit?.object.userData.part) return null;
-      const part = hit.object.userData.part;
-      const match = edgeMode === 'face'
-        ? part.faces.find(({ start, count }) => hit.faceIndex * 3 >= start && hit.faceIndex * 3 < start + count)
-        : part.edges.find(({ start, count }) => hit.index >= start && hit.index < start + count);
-      return match?.pick ? { part, match, hit, rect } : null;
-    }
-    canvas.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || !edgeMode || pendingCad || event.shiftKey) return;
-      const choice = pickGeometry(event);
-      if (!choice) return;
-      const { part, match, hit, rect } = choice;
-      event.preventDefault(); event.stopImmediatePropagation();
-      if (edgeMode !== 'face') {
-        try { addFeature(edgeMode, { target: part.id, selector: JSON.stringify(match.pick) }); }
-        catch (error) { status.textContent = error.message; }
-        edgeMode = 'face'; updateCadTools(); return;
-      }
-      const normal = new THREE.Vector3(...match.pick.normal);
-      const center = hit.point.clone().project(camera), out = hit.point.clone().add(normal).project(camera);
-      const axis = new THREE.Vector2((out.x - center.x) * rect.width / 2, -(out.y - center.y) * rect.height / 2);
-      if (axis.lengthSq() < 1) axis.set(0, -Math.max(1, rect.height / camera.position.distanceTo(orbit.target)));
-      showFace(choice);
-      surfaceDrag = { axis, x: event.clientX, y: event.clientY, amount: 0, body: part, pick: match.pick, normal };
-      orbit.enabled = false; canvas.setPointerCapture(event.pointerId);
-      status.textContent = 'Drag along the face normal. Use the feature distance to refine the offset.';
-    }, true);
-    canvas.addEventListener('pointermove', (event) => {
-      if (!surfaceDrag) {
-        const former = hoveredFace;
-        showFace(edgeMode === 'face' && !pendingCad && !event.buttons ? pickGeometry(event) : null);
-        canvas.style.cursor = hoveredFace ? 'grab' : '';
-        if (former !== hoveredFace) render();
-        return;
-      }
-      const { x, y, axis } = surfaceDrag;
-      surfaceDrag.amount = Math.max(-1000, Math.min(1000, new THREE.Vector2(event.clientX - x, event.clientY - y).dot(axis) / axis.lengthSq()));
-      facePreview.position.copy(surfaceDrag.normal).multiplyScalar(surfaceDrag.amount);
-      status.textContent = 'Face offset ' + fmt(surfaceDrag.amount) + ' mm';
-      render();
+    gestures = createEngineeringGestures({
+      canvas: renderer.domElement, stage: find('.engineering-stage'), scene, group, camera, orbit, render,
+      available: () => !panel.hidden && !sketchMode && !pendingCad && exactParts.length > 0,
+      commit: commitGesture,
+      report: (message) => { status.textContent = message; },
+      guide: (tool) => {
+        activeTool = tool;
+        updateGuide();
+      },
     });
-    canvas.addEventListener('pointerup', () => {
-      if (!surfaceDrag) return;
-      const { amount, pick, body } = surfaceDrag;
-      surfaceDrag = null; orbit.enabled = true; showFace(null); render();
-      if (Math.abs(amount) < .02) return;
-      try { addFeature('face', { target: body.id, selector: JSON.stringify(pick), amount: String(fmt(amount)) }); }
-      catch (error) { status.textContent = error.message; }
-    });
-    canvas.addEventListener('lostpointercapture', () => { surfaceDrag = null; orbit.enabled = true; showFace(null); render(); });
-    canvas.addEventListener('pointerleave', () => { if (!surfaceDrag && hoveredFace) { showFace(null); render(); } });
   }
   const observer = new ResizeObserver(() => {
     if (!renderer || solid.clientWidth < 2 || solid.clientHeight < 2) return;
@@ -236,6 +193,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     button('step-export').disabled = !window.engineeringCAD || pendingCad || !exactParts.length;
     button('orbit').setAttribute('aria-pressed', String(!edgeMode && !sketchMode));
     button('extrude').disabled = !built?.sketches.size;
+    button('height-extrude').disabled = pendingCad || !selectedSketch();
   }
 
   function history() {
@@ -314,6 +272,15 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       } else if (['fillet', 'chamfer', 'face'].includes(item.kind)) {
         inputs += field('amount', item.kind === 'fillet' ? 'Radius' : item.kind === 'chamfer' ? 'Chamfer width' : 'Face offset', input.amount, null, 'mm');
         inputs += '<p>References remain editable in the feature history. Delete and repick the feature if its supporting geometry changes.</p>';
+      } else if (item.kind === 'surface') {
+        inputs += field('shape', 'Profile', input.shape, ['rectangle', 'circle']);
+        for (const [key, label] of [['width', input.shape === 'circle' ? 'Diameter' : 'Width'],
+          ...(input.shape === 'circle' ? [] : [['height', 'Height']]), ['depth', 'Depth'], ['u', 'Centre U'], ['v', 'Centre V']]) {
+          inputs += field(key, label, input[key], null, 'mm');
+        }
+      } else if (item.kind === 'pose') {
+        for (const axis of ['x', 'y', 'z']) inputs += field(axis, axis.toUpperCase() + ' offset', input[axis], null, 'mm');
+        inputs += field('angle', 'Angle', input.angle, null, '°');
       } else {
         inputs += field('type', 'Joint', input.type, [['fixed', 'Fixed offset'], ['hinge', 'Z hinge']]);
         inputs += field('body', 'Body', input.body, picks('body')) + field('reference', 'Reference', input.reference, picks('body'));
@@ -334,6 +301,8 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     const volume = visibleParts.reduce((sum, body) => sum + body.volume, 0);
     const center = [0, 1, 2].map((axis) => mass ? visibleParts.reduce((sum, body) => sum + body.center[axis] * body.mass, 0) / mass : 0);
     const rows = visibleParts.map(({ name, material, mass }) => `<li>${escape(name)} · ${escape(material)} · ${fmt(mass)} g</li>`).join('');
+    find('.engineering-selection').innerHTML = `<strong>${escape(item?.name ?? documentModel.title)}</strong>
+      <span>${visibleParts.length === 1 ? '1 solid body' : visibleParts.length + ' solid bodies'} · ${documentModel.features.length} features</span>`;
     find('.engineering-mass').innerHTML = `<div>${visibleParts.length} bodies · ${fmt(volume)} mm³ · ${fmt(mass)} g</div>
       <div>Centre of mass ${center.map(fmt).join(', ')} mm</div><ul>${rows}</ul>`;
     button('stl').disabled = !visibleParts.length;
@@ -366,7 +335,8 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     }
     if (!profile) return;
     const points = profile.points, coords = points.map(({ x, y }) => `${x},${-y}`).join(' ');
-    plan.append(svgTag('polygon', { points: coords, class: 'engineering-profile', 'stroke-width': planScale * 2 }));
+    plan.append(svgTag('polygon', { points: coords, class: 'engineering-profile', 'stroke-width': planScale * 2,
+      'data-sketch-outline': '' }));
     if (feature()?.input.shape === 'freeform') for (const [i, point] of points.entries()) {
       const circle = svgTag('circle', { cx: point.x, cy: -point.y, r: planScale * 5, 'data-sketch-vertex': i, class: 'engineering-vertex' });
       const label = svgTag('text', { x: point.x + planScale * 7, y: -point.y - planScale * 4, 'font-size': planScale * 11, 'pointer-events': 'none' });
@@ -381,6 +351,17 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       [right + delta * 2, (top + bottom) / 2, profile.height]]) {
       const label = svgTag('text', { x, y, 'text-anchor': 'middle', 'font-size': planScale * 13, fill: '#315b55' });
       label.textContent = fmt(value) + ' mm'; plan.append(label);
+    }
+    if (!drawTool && feature()?.kind === 'sketch' && ['rectangle', 'circle'].includes(profile.shape)) {
+      const handles = profile.shape === 'circle' ? [[right, -profile.y, 'radius']]
+        : [[left, top, 'nw'], [right, top, 'ne'], [left, bottom, 'sw'], [right, bottom, 'se']];
+      handles.push([profile.x, -profile.y, 'move']);
+      for (const [x, y, handle] of handles) {
+        const node = svgTag('circle', { cx: x, cy: y, r: planScale * 6, 'data-profile-handle': handle, class: 'engineering-vertex' });
+        const title = svgTag('title', {});
+        title.textContent = handle === 'move' ? 'Drag to move the outline' : 'Drag to resize the outline';
+        node.append(title); plan.append(node);
+      }
     }
   }
   function fitView() {
@@ -409,15 +390,32 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     button('view').textContent = sketchMode ? '3D assembly' : 'Sketch view';
     button('view').setAttribute('aria-pressed', String(sketchMode));
     find('.engineering-sketch-tools').hidden = !sketchMode;
-    find('.engineering-mouse-guide').textContent = sketchMode ?
-      'Drag on the grid to draw a rectangle or circle. For freeform, click each corner and finish at the first one.' :
-      edgeMode === 'face' ? 'Drag a flat face to shape it. Drag empty space or right-drag to orbit.' :
-        edgeMode ? 'Pick a solid edge to apply the selected tool.' : 'Drag to orbit. Choose Push/Pull to shape a flat face.';
+    updateGuide();
     button('draw').setAttribute('aria-pressed', String(sketchMode));
     updateCadTools();
   }
+  function updateGuide() {
+    const guide = find('.engineering-mouse-guide'), profile = selectedSketch();
+    const title = activeTool?.name ?? (sketchMode ? drawTool ? 'Draw an outline' : 'Shape your sketch' : exactParts.length ? 'Shape your solid' : 'Build a solid');
+    let instruction = 'Right-click a face for tools. Drag a flat face to shape it, or right-drag to orbit.';
+    if (edgeMode === null) instruction = 'Drag to orbit, scroll to zoom, or right-click a face for modeling tools.';
+    if (['fillet', 'chamfer'].includes(edgeMode)) instruction = 'Point at an edge, then drag up to set its size. Select Push/Pull to return to face editing.';
+    if (!exactParts.length) instruction = 'Choose Draw outline, drag on the grid, then make the outline into a solid.';
+    if (sketchMode) instruction = drawTool === 'freeform' ? 'Click each corner, then click the first point to close the outline.'
+      : drawTool ? 'Drag on the grid to size the outline.' : profile ? 'Drag the sketch handles to edit it. Set the solid height below.'
+        : 'Pick a drawing tool below to start a closed outline.';
+    guide.querySelector('strong').textContent = title;
+    guide.querySelector('p').textContent = activeTool?.instruction ?? instruction;
+    find('.engineering-operation').hidden = !activeTool;
+    for (const shape of ['rectangle', 'circle']) {
+      const control = button('profile-' + shape);
+      control.hidden = !activeTool?.profile;
+      control.setAttribute('aria-pressed', String(activeTool?.shape === shape));
+    }
+    find('.engineering-height').hidden = !sketchMode || !profile || Boolean(drawTool);
+  }
   function clearPreview() {
-    showFace(null);
+    gestures?.cancel();
     for (const mesh of group.children) {
       mesh.material.dispose();
       if (mesh.userData.part) mesh.geometry.dispose();
@@ -425,6 +423,28 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     group.clear();
   }
 
+  function applyExact(result) {
+    const wasEmpty = !group.children.length;
+    clearPreview();
+    built.errors = new Map(Object.entries(result.errors));
+    exactParts = result.parts.map((part) => ({ ...part, mass: part.volume * (engineeringMaterials[part.material]?.density ?? 2.7) / 1000 }));
+    for (const part of exactParts) {
+      const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.vertices, 3))
+        .setAttribute('normal', new THREE.BufferAttribute(part.normals, 3));
+      geometry.setIndex(new THREE.BufferAttribute(part.triangles, 1));
+      const material = new THREE.MeshStandardMaterial({ color: engineeringMaterials[part.material]?.color ?? '#87aba5', roughness: .48, metalness: .18 });
+      const visible = new THREE.Mesh(geometry, material);
+      visible.userData.part = part; visible.name = part.name; group.add(visible);
+      const edges = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.lines, 3));
+      const outline = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: '#264c4a', transparent: true, opacity: .48 }));
+      outline.userData.part = part; group.add(outline);
+    }
+    history(); inspector(); updateGuide();
+    if (wasEmpty && exactParts.length) fitView();
+    else render();
+    status.textContent = built.errors.size ? built.errors.size + ' features need attention. Select a marked step.'
+      : exactParts.length + ' exact solid bodies · ' + documentModel.features.length + ' features';
+  }
   async function rebuildExact() {
     const version = ++exactVersion;
     if (!window.engineeringCAD) return;
@@ -432,32 +452,20 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     try {
       const result = await window.engineeringCAD.run(snapshot(), 'build');
       if (version !== exactVersion) return;
-      const wasEmpty = !group.children.length;
-      clearPreview();
-      built.errors = new Map(Object.entries(result.errors));
-      exactParts = result.parts.map((part) => ({ ...part, mass: part.volume * (engineeringMaterials[part.material]?.density ?? 2.7) / 1000 }));
-      for (const part of exactParts) {
-        const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.vertices, 3))
-          .setAttribute('normal', new THREE.BufferAttribute(part.normals, 3));
-        geometry.setIndex(new THREE.BufferAttribute(part.triangles, 1));
-        const material = new THREE.MeshStandardMaterial({ color: engineeringMaterials[part.material]?.color ?? '#87aba5', roughness: .48, metalness: .18 });
-        const visible = new THREE.Mesh(geometry, material);
-        visible.userData.part = part; visible.name = part.name; group.add(visible);
-        const edges = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.lines, 3));
-        const outline = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: '#264c4a', transparent: true, opacity: .48 }));
-        outline.userData.part = part; group.add(outline);
-      }
-      history(); inspector();
-      if (wasEmpty && exactParts.length) fitView();
-      else render();
-      status.textContent = built.errors.size ? built.errors.size + ' features need attention. Select a marked step.'
-        : exactParts.length + ' exact solid bodies · ' + documentModel.features.length + ' features';
+      applyExact(result);
     } catch (error) {
       if (version === exactVersion) status.textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, '');
     } finally { if (version === exactVersion) { pendingCad = false; updateCadTools(); } }
   }
 
-  function refresh() {
+  function refresh(exact) {
+    if (exact) {
+      built?.dispose();
+      built = buildEngineering(documentModel);
+      applyExact(exact);
+      drawPlan();
+      return;
+    }
     clearPreview();
     exactParts = [];
     built?.dispose();
@@ -473,6 +481,36 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     status.textContent = built.errors.size ? `${built.errors.size} features need attention. Select a marked step to review it.`
       : built.variableErrors.size ? 'Review the parameters with invalid expressions.' : 'Model rebuilt from ' + documentModel.features.length + ' features.';
     void rebuildExact();
+  }
+  async function commitGesture(kind, input, label) {
+    if (pendingCad || !window.engineeringCAD) return;
+    if (documentModel.features.length >= 100) {
+      status.textContent = 'The model has reached 100 features.';
+      return;
+    }
+    const before = snapshot(), candidate = snapshot();
+    const id = crypto.randomUUID();
+    candidate.features.push({ id, kind, name: label, input: { ...featureDefaults[kind], ...input } });
+    const version = ++exactVersion;
+    pendingCad = true;
+    updateCadTools();
+    status.textContent = 'Applying ' + label + '…';
+    try {
+      const result = await window.engineeringCAD.run(candidate, 'build');
+      if (version !== exactVersion) return;
+      if (result.errors[id]) throw new Error(result.errors[id]);
+      documentModel = candidate;
+      selected = id;
+      undo.push(before);
+      if (undo.length > 40) undo.shift();
+      redo.length = 0;
+      refresh(result);
+      persist();
+    } catch (error) {
+      if (version === exactVersion) status.textContent = label + ' could not be applied. ' + error.message;
+    } finally {
+      if (version === exactVersion) { pendingCad = false; updateCadTools(); }
+    }
   }
   function addFeature(kind, input = {}, source) {
     if (documentModel.features.length >= 100) throw new Error('The model has reached 100 features.');
@@ -533,11 +571,17 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     if (!target) return;
     if (target.dataset.feature) {
       selected = target.dataset.feature; history(); inspector();
+      if (sketchMode) setDrawTool(null);
+      updateGuide();
       if (sketchMode) fitView();
       return;
     }
     const action = target.dataset.eng, item = feature(), index = documentModel.features.indexOf(item);
     try {
+      if (action === 'cancel-tool') { gestures?.cancel(); return; }
+      if (action === 'profile-rectangle' || action === 'profile-circle') {
+        gestures?.setShape(action.slice('profile-'.length)); return;
+      }
       if (action === 'more') {
         const advanced = find('#engineeringAdvanced');
         advanced.hidden = !advanced.hidden;
@@ -545,25 +589,38 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       }
       if (action === 'orbit' || action === 'draw') {
         sketchMode = action === 'draw';
+        gestures?.cancel();
         if (sketchMode) setDrawTool('rectangle');
-        else { edgeMode = null; showFace(null); }
+        else { edgeMode = null; gestures?.setMode(null); }
         syncSketchMode(); fitView(); return;
       }
       if (['face','fillet','chamfer'].includes(action)) {
         edgeMode = action === 'face' ? 'face' : edgeMode === action ? 'face' : action;
-        showFace(null);
+        gestures?.setMode(edgeMode);
         sketchMode = false; syncSketchMode(); updateCadTools();
         status.textContent = edgeMode === 'face' ? 'Select a flat face and drag to push or pull.' :
-          'Select an edge on an exact solid. Edit its size in Dimensions.';
+          'Hover an edge and drag up to set the size.';
         render();
         return;
       }
-      if (Object.hasOwn(names, action)) {
+      if (Object.hasOwn(names, action) || action === 'height-extrude') {
         if (action === 'sketch') sketchMode = true;
-        if (['extrude', 'revolve'].includes(action) && renderer) { sketchMode = false; edgeMode = 'face'; }
-        addFeature(action); fitView(); return;
+        if (['extrude', 'height-extrude', 'revolve'].includes(action) && renderer) {
+          sketchMode = false; edgeMode = 'face'; gestures?.setMode('face');
+        }
+        if (action === 'height-extrude') addFeature('extrude', { depth: heightSlider.value });
+        else addFeature(action);
+        fitView(); return;
       }
-      if (action === 'view') { sketchMode = !sketchMode; syncSketchMode(); fitView(); return; }
+      if (action === 'view') {
+        gestures?.cancel();
+        sketchMode = !sketchMode;
+        if (sketchMode) {
+          selected = (item?.kind === 'sketch' ? item.id : item?.input.sketch) || [...built.sketches.keys()].at(-1);
+          setDrawTool(null); history(); inspector();
+        }
+        syncSketchMode(); fitView(); return;
+      }
       if (action === 'fit') { fitView(); return; }
       if (action === 'earlier' || action === 'later') change(() => {
         const next = index + (action === 'earlier' ? -1 : 1);
@@ -575,13 +632,37 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
         documentModel.features.splice(index, 1); selected = documentModel.features[Math.max(0, index - 1)]?.id;
       });
       if (action === 'blank') {
-        sketchMode = true;
+        gestures?.cancel();
+        starters.hidden = false;
+        button('start-outline').focus();
+        return;
+      }
+      if (action === 'close-starters') { starters.hidden = true; button('blank').focus(); return; }
+      if (['start-outline', 'start-example', 'start-ring'].includes(action)) {
+        starters.hidden = true;
+        const blank = action === 'start-outline';
+        sketchMode = blank || !renderer;
+        edgeMode = 'face';
+        gestures?.setMode('face');
         planBox = { x: -55, y: -38, w: 110, h: 76 };
-        setDrawTool('rectangle');
         change(() => {
           documentModel = { version: 1, title: 'Untitled model', variables: {}, configurations: [{ name: 'Standard', overrides: {} }],
             active: 'Standard', features: [] }; selected = undefined;
+          if (action === 'start-example') documentModel = engineeringExample();
+          if (action === 'start-ring') {
+            documentModel.title = 'Spacer ring';
+            const feature = (id, kind, name, input) => ({ id, kind, name, input: { ...featureDefaults[kind], ...input } });
+            documentModel.features = [
+              feature('outer', 'sketch', 'Outer circle', { shape: 'circle', width: '36' }),
+              feature('body', 'extrude', 'Ring blank', { sketch: 'outer', depth: '8' }),
+              feature('bore', 'sketch', 'Bore circle', { shape: 'circle', width: '16', offset: '8' }),
+              feature('hole', 'extrude', 'Through bore', { sketch: 'bore', depth: '-8', target: 'body', operation: 'cut' }),
+            ];
+          }
+          selected = documentModel.features[0]?.id;
         });
+        setDrawTool(blank ? 'rectangle' : null);
+        syncSketchMode(); fitView();
         return;
       }
       if (action === 'undo' && undo.length) { redo.push(snapshot()); restore(undo.pop(), false); }
@@ -661,7 +742,9 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     for (const key of ['rectangle', 'circle', 'freeform']) button('draw-' + key).setAttribute('aria-pressed', String(drawTool === key));
     plan.classList.toggle('is-drawing', Boolean(drawTool));
     drawPlan();
+    updateGuide();
   }
+  heightSlider.addEventListener('input', () => { find('.engineering-height output').textContent = heightSlider.value + ' mm'; });
   function planPoint(event) {
     const transform = plan.getScreenCTM();
     const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
@@ -678,6 +761,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     const base = feature()?.kind === 'sketch' ? feature().input : {};
     addFeature('sketch', { shape: 'freeform', plane: base.plane ?? 'XY', offset: base.offset ?? '0', vertices: JSON.stringify(freeVertices) });
     setDrawTool(null);
+    fitView();
   }
   plan.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
@@ -689,6 +773,12 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       drawPlan(); return;
     }
     const vertex = event.target.closest('[data-sketch-vertex]');
+    const handle = event.target.closest('[data-profile-handle]');
+    if (!drawTool && handle && feature()?.kind === 'sketch') {
+      profileDrag = { handle: handle.dataset.profileHandle, start: planPoint(event), profile: selectedSketch() };
+      plan.setPointerCapture(event.pointerId);
+      return;
+    }
     if (!drawTool && vertex && feature()?.input.shape === 'freeform') {
       vertexDrag = { index: Number(vertex.dataset.sketchVertex), point: null };
       plan.setPointerCapture(event.pointerId);
@@ -708,6 +798,27 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       handle?.setAttribute('cx', point.x); handle?.setAttribute('cy', point.y);
       return;
     }
+    if (profileDrag) {
+      const { handle, start, profile } = profileDrag, point = planPoint(event);
+      const { x, y, width, height } = profile;
+      let next = { x, y, width, height };
+      if (handle === 'move') next = { ...next, x: x + point.x - start.x, y: y - point.y + start.y };
+      else if (handle === 'radius') next.width = next.height = Math.max(.5, 2 * Math.hypot(point.x - x, -point.y - y));
+      else {
+        const horizontal = handle.endsWith('w') ? -1 : 1, vertical = handle.startsWith('n') ? 1 : -1;
+        const anchorX = x - horizontal * width / 2, anchorY = y - vertical * height / 2;
+        next.width = Math.max(.5, (point.x - anchorX) * horizontal);
+        next.height = Math.max(.5, (-point.y - anchorY) * vertical);
+        next.x = anchorX + horizontal * next.width / 2;
+        next.y = anchorY + vertical * next.height / 2;
+      }
+      profileDrag.next = next;
+      const preview = profile.points.map((point) => [next.x + (point.x - x) * next.width / width,
+        -(next.y + (point.y - y) * next.height / height)].join(',')).join(' ');
+      plan.querySelector('[data-sketch-outline]').setAttribute('points', preview);
+      status.textContent = fmt(next.width) + ' × ' + fmt(next.height) + ' mm';
+      return;
+    }
     if (!drawing) return;
     const current = planPoint(event), { start, ghost } = drawing;
     const width = Math.abs(current.x - start.x), height = Math.abs(current.y - start.y);
@@ -716,6 +827,17 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     for (const [key, value] of Object.entries(data)) ghost.setAttribute(key, value);
   });
   plan.addEventListener('pointerup', (event) => {
+    if (profileDrag) {
+      const { next, profile } = profileDrag, current = feature();
+      profileDrag = null;
+      if (next && current?.kind === 'sketch') change(() => {
+        for (const [key, value] of Object.entries(next)) {
+          if (key === 'height' && profile.shape === 'circle' || Math.abs(value - profile[key]) < .001) continue;
+          current.input[key] = String(fmt(value));
+        }
+      });
+      return;
+    }
     if (vertexDrag) {
       const { index, point } = vertexDrag, current = feature();
       vertexDrag = null;
@@ -731,16 +853,21 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     const width = Math.abs(current.x - start.x), height = Math.abs(current.y - start.y);
     if (kind === 'rectangle' && (width < .1 || height < .1) || kind === 'circle' && Math.hypot(width, height) < .1) return;
     const base = feature()?.kind === 'sketch' ? feature().input : {};
+    setDrawTool(null);
     addFeature('sketch', { shape: kind, plane: base.plane ?? 'XY', offset: base.offset ?? '0',
       x: String(kind === 'circle' ? start.x : (start.x + current.x) / 2),
       y: String(-(kind === 'circle' ? start.y : (start.y + current.y) / 2)),
       width: String(kind === 'circle' ? fmt(Math.hypot(width, height) * 2) : width), height: String(height) });
+    fitView();
   });
-  plan.addEventListener('lostpointercapture', () => { drawing?.ghost.remove(); drawing = null; vertexDrag = null; });
+  plan.addEventListener('lostpointercapture', () => {
+    drawing?.ghost.remove(); drawing = null;
+    if (vertexDrag || profileDrag) { vertexDrag = profileDrag = null; drawPlan(); }
+  });
   try { restore(initial ?? JSON.parse(localStorage.getItem(engineeringStorage)) ?? engineeringExample()); }
   catch { restore(engineeringExample()); }
   return { snapshot, show: () => { syncSketchMode(); render(); }, load: (data) => {
     undo.length = redo.length = 0;
     restore(data ?? engineeringExample());
-  }, dispose: () => { observer.disconnect(); clearPreview(); facePreview.geometry.dispose(); facePreview.material.dispose(); orbit?.dispose(); built?.dispose(); renderer?.dispose(); } };
+  }, dispose: () => { observer.disconnect(); clearPreview(); gestures?.dispose(); orbit?.dispose(); built?.dispose(); renderer?.dispose(); } };
 }

@@ -168,7 +168,19 @@ try {
   await page.mouse.move(plan.x + plan.width * .58, plan.y + plan.height * .57, { steps: 4 });
   await page.mouse.up();
   assert.equal(await engineering.locator('.engineering-feature').count(), 9);
-  await engineering.getByRole('button', { name: 'Make solid', exact: true }).click();
+  const handle = engineering.locator('[data-profile-handle="ne"]');
+  const sketchCorner = await handle.boundingBox();
+  const initialSketchWidth = await engineering.locator('[data-sketch-outline]').getAttribute('points');
+  await page.mouse.move(sketchCorner.x + sketchCorner.width / 2, sketchCorner.y + sketchCorner.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sketchCorner.x + sketchCorner.width / 2 + 14, sketchCorner.y + sketchCorner.height / 2 - 9, { steps: 4 });
+  await page.mouse.up();
+  assert.notEqual(await engineering.locator('[data-sketch-outline]').getAttribute('points'), initialSketchWidth);
+  const height = engineering.getByRole('slider', { name: 'Solid height' });
+  const track = await height.boundingBox();
+  await page.mouse.click(track.x + track.width * .25, track.y + track.height / 2);
+  assert.notEqual(await height.inputValue(), '8');
+  await engineering.getByRole('button', { name: 'Make solid at this height' }).click();
   await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('exact solid bodies'));
   assert.equal(await engineering.locator('.engineering-feature[data-error]').count(), 0);
   assert.equal(await engineering.locator('.engineering-feature').count(), 10);
@@ -181,11 +193,30 @@ try {
     if (await engineeringCanvas.evaluate((canvas) => canvas.style.cursor === 'grab')) { face = point; break; }
   }
   assert.ok(face, 'A visible planar face should highlight in normal editing mode.');
+  const wheel = engineering.getByRole('menu', { name: 'Face tools' });
+  await page.mouse.click(...face, { button: 'right' });
+  await wheel.waitFor();
+  assert.equal(await wheel.getByRole('menuitem').count(), 9);
+  await page.keyboard.press('Escape');
+  await wheel.waitFor({ state: 'hidden' });
+  await page.mouse.move(...face);
   await page.mouse.down(); await page.mouse.move(face[0], face[1] - 25, { steps: 4 });
   assert.match(await engineering.locator('.engineering-status').textContent(), /Face offset/);
   await page.mouse.up();
   await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('exact solid bodies'));
   assert.equal(await engineering.locator('.engineering-feature').count(), 11);
+  await page.mouse.click(...face, { button: 'right' });
+  await wheel.getByRole('menuitem', { name: 'Move body' }).click();
+  await page.mouse.move(...face);
+  await page.mouse.down();
+  await page.mouse.move(face[0] + 20, face[1] + 6, { steps: 5 });
+  assert.match(await engineering.locator('.engineering-status').textContent(), /Move .* mm/);
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('12 features'));
+  await engineering.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('11 features'));
+  assert.equal(await engineering.locator('.engineering-feature[data-error]').count(), 0);
+  assert.equal(await engineering.locator('.engineering-dimensions').getAttribute('open'), null);
   await page.locator('#modelTab').click();
   const model = page.locator('#modelViewport');
   async function placeBox(x) {

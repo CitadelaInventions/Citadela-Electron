@@ -39,6 +39,29 @@ try {
     assert.deepEqual(changed.errors, {});
     assert.ok(changed.parts[0].volume < box.volume);
   }
+  for (const [shape, operation, delta] of [['rectangle', 'join', 6 * 4 * 3], ['circle', 'cut', -Math.PI * 3 ** 2 * 3]]) {
+    const changed = await run(withOperation('surface', { target: 'body', selector: JSON.stringify(face),
+      shape, width: '6', height: '4', depth: '3', operation }));
+    assert.deepEqual(changed.errors, {});
+    assert.ok(Math.abs(changed.parts[0].volume - box.volume - delta) < .02);
+  }
+  const side = box.faces.find(({ pick }) => pick?.normal[0] > .99).pick;
+  const sidePad = await run(withOperation('surface', { target: 'body', selector: JSON.stringify(side),
+    shape: 'circle', width: '4', height: '4', depth: '2', operation: 'join' }));
+  assert.deepEqual(sidePad.errors, {});
+  assert.ok(Math.abs(sidePad.parts[0].volume - box.volume - Math.PI * 8) < .02);
+  const detached = await run(withOperation('surface', { target: 'body', selector: JSON.stringify(face), u: '120' }));
+  assert.match(detached.errors.op, /chosen face/);
+  assert.equal(detached.parts[0].volume, box.volume);
+  const translated = await run(withOperation('pose', { target: 'body', x: '10', y: '-3', z: '1', angle: '90' }));
+  assert.deepEqual(translated.errors, {});
+  assert.ok(Math.abs(translated.parts[0].volume - box.volume) < .02);
+  assert.deepEqual(translated.parts[0].center.map(Math.round), box.center.map((point, axis) => Math.round(point + [10, -3, 1][axis])));
+  const span = (part, axis) => {
+    const values = part.vertices.filter((_, index) => index % 3 === axis);
+    return Math.max(...values) - Math.min(...values);
+  };
+  assert.ok(Math.abs(span(translated.parts[0], 0) - span(box, 1)) < .02);
   const sample = engineeringExample();
   const exact = await run(sample, 'build');
   const exported = await run(sample, 'export');
@@ -47,7 +70,7 @@ try {
   assert.deepEqual(roundTrip.errors, {});
   assert.equal(roundTrip.parts.length, exact.parts.length);
   assert.ok(Math.abs(roundTrip.parts[0].volume - exact.parts[0].volume) < .02);
-  console.log('Sketch constraints, exact planar face edits, fillet, chamfer, and STEP round-trip passed.');
+  console.log('Sketch constraints, face offsets, pads, pockets, body transforms, edge treatments and STEP round-trip passed.');
 } finally {
   await worker.terminate();
 }

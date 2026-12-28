@@ -7,7 +7,7 @@ export const engineeringMaterials = {
   'Aluminium': { color: '#a9bdc2', density: 2.7 }, 'Steel': { color: '#8598aa', density: 7.85 },
   'Brass': { color: '#bc9b61', density: 8.5 }, 'ABS': { color: '#559690', density: 1.04 },
 };
-export const featureTypes = ['sketch', 'extrude', 'revolve', 'pattern', 'mate', 'step', 'fillet', 'chamfer', 'face'];
+export const featureTypes = ['sketch', 'extrude', 'revolve', 'pattern', 'mate', 'step', 'fillet', 'chamfer', 'face', 'surface', 'pose'];
 export const featureDefaults = {
   sketch: { shape: 'rectangle', plane: 'XY', width: '60', height: '34', x: '0', y: '0', offset: '0', sides: '6', vertices: '[]', constraints: '[]' },
   extrude: { sketch: '', target: '', depth: '8', operation: 'new', material: 'Aluminium' },
@@ -17,8 +17,17 @@ export const featureDefaults = {
   fillet: { target: '', amount: '1', selector: '' },
   chamfer: { target: '', amount: '.6', selector: '' },
   face: { target: '', amount: '2', selector: '' },
+  surface: { target: '', selector: '', shape: 'rectangle', width: '8', height: '8', u: '0', v: '0', depth: '3', operation: 'join' },
+  pose: { target: '', x: '0', y: '0', z: '0', angle: '0', axis: '[0,0,1]' },
   mate: { body: '', reference: '', x: '0', y: '0', z: '0', angle: '0', type: 'fixed' },
 };
+
+export function surfaceBasis(normal) {
+  const z = new THREE.Vector3(...normal).normalize();
+  const x = new THREE.Vector3(Math.abs(z.x) < .85 ? 1 : 0, Math.abs(z.x) < .85 ? 0 : 1, 0);
+  x.addScaledVector(z, -x.dot(z)).normalize();
+  return { x, y: z.clone().cross(x), z };
+}
 const reservedVariables = new Set(['pi', '__proto__', 'constructor', 'prototype']);
 const namePattern = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 const axes = ['x', 'y', 'z'];

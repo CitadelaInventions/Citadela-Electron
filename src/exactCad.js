@@ -1,6 +1,6 @@
-import { basicFaceExtrusion, drawCircle, exportSTEP, importSTEP, makePolygon, Vector,
+import { basicFaceExtrusion, drawCircle, exportSTEP, importSTEP, makePolygon, Plane, Vector,
   measureArea, measureShapeVolumeProperties, measureVolume, revolution } from 'replicad';
-import { makeSketch, normalizeEngineering, resolveDimensions } from './engineeringModel.js';
+import { makeSketch, normalizeEngineering, resolveDimensions, surfaceBasis } from './engineeringModel.js';
 
 const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const gap = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
@@ -71,6 +71,46 @@ function shapeInfo(part) {
       volume: properties.volume, center: properties.centerOfMass, surface: measureArea(part.shape),
     };
   } finally { properties.delete(); for (const entity of [...faces, ...edges]) entity.delete(); }
+}
+
+function surfaceTool(item, input, number) {
+  const pick = selector(input.selector, true);
+  const { x, y, z } = surfaceBasis(pick.normal);
+  const width = number(input.width), height = number(input.height), depth = number(input.depth);
+  const direction = input.operation === 'join' ? 1 : -1;
+  if (width < .05 || height < .05 || depth < .02 || Math.max(width, height, depth) > 2000 ||
+      !['join', 'cut'].includes(input.operation) || !['rectangle', 'circle'].includes(input.shape)) {
+    throw new Error('Draw a closed profile and drag farther to give it depth.');
+  }
+  const origin = z.clone().set(...pick.center).addScaledVector(x, number(input.u)).addScaledVector(y, number(input.v));
+  origin.addScaledVector(z, -.001 * direction);
+  const faces = item.shape.faces;
+  let face, tool, plane, sketch;
+  try {
+    matchFace(faces, pick);
+    if (input.shape === 'circle') {
+      plane = new Plane(origin.toArray(), x.toArray(), z.toArray());
+      sketch = drawCircle(width / 2).sketchOnPlane(plane);
+      face = sketch.face();
+    } else {
+      face = makePolygon([[-1,-1], [1,-1], [1,1], [-1,1]].map(([u, v]) =>
+        origin.clone().addScaledVector(x, u * width / 2).addScaledVector(y, v * height / 2).toArray()));
+    }
+    const delta = new Vector(z.clone().multiplyScalar((depth + .001) * direction).toArray());
+    try { tool = basicFaceExtrusion(face, delta); } finally { delta.delete(); }
+    const candidate = combination(item.shape, tool, input.operation);
+    const solids = candidate.solids;
+    try {
+      const difference = (measureVolume(candidate) - measureVolume(item.shape)) * direction;
+      if (solids.length !== 1 || difference < 1e-6) {
+        candidate.delete();
+        throw new Error('Keep the profile on the chosen face and adjust its size or depth.');
+      }
+    } finally { for (const solid of solids) solid.delete(); }
+    return candidate;
+  } finally {
+    for (const entity of [tool, face, sketch, plane, ...faces]) entity?.delete();
+  }
 }
 
 export async function buildExactCad(input, action = 'build') {
@@ -190,6 +230,20 @@ export async function buildExactCad(input, action = 'build') {
             try { tool = basicFaceExtrusion(face, delta); } finally { delta.delete(); }
             try { update(item, combination(item.shape, tool, amount > 0 ? 'join' : 'cut')); } finally { tool.delete(); }
           } finally { for (const face of faces) face.delete(); }
+        }
+        if (kind === 'surface') {
+          const item = lookup(input.target);
+          update(item, surfaceTool(item, input, number));
+        }
+        if (kind === 'pose') {
+          const item = lookup(input.target), axis = JSON.parse(input.axis);
+          if (!Array.isArray(axis) || axis.length !== 3 || !axis.every(Number.isFinite) || Math.hypot(...axis) < .001) {
+            throw new Error('Pick a rotation axis on the solid.');
+          }
+          const shift = [input.x, input.y, input.z].map(number);
+          const angle = number(input.angle);
+          const pivot = centre(item.shape);
+          update(item, move(item.shape.clone().rotate(angle, pivot, axis), shift));
         }
       } catch (error) {
         errors[id] = typeof error?.message === 'string' ? error.message : 'OpenCascade could not complete this operation. Reduce the amount or review adjoining geometry.';
