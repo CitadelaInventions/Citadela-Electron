@@ -1,20 +1,64 @@
-#browserViewport { display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); background: #edf6f3; }
-#browserViewport[hidden], #browserViewport [hidden] { display: none; }
-.browser-tabbar, .browser-toolbar { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border-bottom: 1px solid #cadfd9; }
-.browser-tabbar { background: #e6f2ee; }
-.browser-tabs { display: flex; gap: 5px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
-.browser-tab-item { display: flex; align-items: center; flex: 0 0 auto; border: 1px solid #ccdfda; border-radius: 9px;
-  background: #f5fbf9; animation: citadela-control-in 165ms ease both; }
-.browser-tab-item:has([aria-selected=true]) { border-color: #83b3a9; background: #fff; }
-.browser-tab-item button { color: #295e55; padding: 6px 8px; border: 0; background: transparent; cursor: pointer; font: inherit; font-size: 11px; }
-.browser-tab-item button[role=tab] { max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.browser-tab-item button[role=tab]:hover, .browser-tab-item button[data-browser=close]:hover { color: #134e43; background: #e6f1ee; border-radius: 7px; }
-.browser-tab-item[data-loading] { border-bottom-color: #138575; }
-.browser-toolbar { background: #f9fdfb; }
-.browser-toolbar input { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid #b2d2c8; border-radius: 9px; background: #f1f8f6; color: #153f39; font: inherit; }
-.browser-page { min-height: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 34%, #f7fffd, #e1efeb); }
-.browser-empty { text-align: center; color: #2d6259; }
-.browser-empty h2 { margin: 4px 0 6px; font-size: 20px; }
-.browser-empty p { margin: 0; font-size: 12px; }
-.browser-empty svg { margin-inline: auto; width: 43px; fill: none; stroke: #4a8f83; stroke-width: 1.4; }
-.browser-status { padding: 5px 11px; border-top: 1px solid #cee1dc; font-size: 11px; background: #f7fcfa; }
+#browserViewport { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: #edf6f3; }
+#browserViewport[hidden], #browserViewport [hidden], .browser-workbench-tab [hidden] { display: none; }
+#browserWorkbenchTabs { display: contents; }
+.view-tabs-group:has(.browser-workbench-item) #browserTab { margin-inline-start: 2px; }
+.browser-workbench-item { position: relative; flex: none; animation: citadela-control-in 165ms ease both; }
+.browser-workbench-item:first-child { margin-inline-start: auto; }
+.browser-workbench-tab { min-width: 34px; min-height: 31px; justify-content: center; }
+.browser-workbench-tab img { width: 18px; height: 18px; object-fit: contain; }
+.browser-globe { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.browser-tab-close { position: absolute; inset: -2px -3px auto auto; width: 15px; height: 15px; padding: 0;
+  line-height: 12px; border-radius: 50%; border: 1px solid #bbd5cd; background: #f7fffc; color: #29665a;
+  font-size: 13px; font-weight: 700; opacity: 0; scale: .8; pointer-events: none; cursor: pointer;
+  transition: opacity 115ms ease, scale 115ms ease, background 115ms ease; }
+.browser-workbench-item:is(:hover, :focus-within) .browser-tab-close { opacity: 1; scale: 1; pointer-events: auto; }
+.browser-tab-close:hover { background: #ffede7; color: #7e4033; }
+.browser-workbench-item[data-loading]::after { content: ''; position: absolute; bottom: 1px; inset-inline: 5px; height: 2px;
+  border-radius: 2px; background: #329285; animation: browser-tab-pulse 980ms ease-in-out infinite alternate; pointer-events: none; }
+@keyframes browser-tab-pulse { from { opacity: .4; scale: .45 1; } to { opacity: 1; scale: 1 1; } }
+[data-interface-motion=reduced] .browser-workbench-item, [data-interface-motion=reduced] .browser-workbench-item::after { animation: none; }
+[data-interface-motion=reduced] .browser-tab-close { transition: none; }
+.browser-toolbar { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border-bottom: 1px solid #cadfd9; background: #f9fdfb; }
+.browser-toolbar input { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid #b2d2c8; border-radius: 9px;
+  background: #f1f8f6; color: #153f39; font: inherit; transition: background 130ms ease, border-color 130ms ease; }
+.browser-toolbar input:focus { background: #fff; border-color: #488c7e; }
+.browser-page { min-height: 0; min-width: 0; display: grid; place-items: center; container: browser-page / size;
+  background: radial-gradient(ellipse at 50% 30%, #fbfffe, #dceee8); overflow: hidden; }
+.browser-home { width: min(660px, calc(100% - 32px)); padding: clamp(8px, 3cqh, 22px); border-radius: 20px; border: 1px solid #c9ded8;
+  background: #f9fdfbe0; color: #26574f; box-shadow: 0 15px 50px #234e4014; animation: citadela-control-in 210ms ease both; }
+.browser-home-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 13px; }
+.browser-home-heading h2 { margin: 0 0 3px; font-size: 24px; color: #173f37; letter-spacing: -.025em; }
+.browser-home-heading p { margin: 0; font-size: 12px; }
+.browser-shortcut-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+.browser-shortcut-grid article { position: relative; min-width: 0; animation: citadela-control-in 175ms ease both; }
+.browser-shortcut { width: 100%; padding: 5px; border: 1px solid #d5e6e1; border-radius: 12px;
+  background: #f9fffd; text-align: left; color: #204c43; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; overflow: hidden;
+  transition: border-color 145ms ease, box-shadow 145ms ease, transform 145ms ease; }
+.browser-shortcut:hover { border-color: #78ae9f; box-shadow: 0 5px 14px #25665222; transform: translateY(-2px); }
+.browser-shortcut > span:last-child { display: block; padding: 4px 3px 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-thumb { display: grid; place-items: center; height: clamp(34px, 10cqh, 70px); border-radius: 8px;
+  background: linear-gradient(140deg, #e0f6ee, #a9d8c8); font-size: 22px; color: #18574b; }
+.browser-thumb img { width: clamp(18px, 6cqh, 35px); height: clamp(18px, 6cqh, 35px); object-fit: contain; }
+.browser-thumb[data-brand=github] { background: linear-gradient(130deg, #dfe4ed, #aeb8ca); }
+.browser-thumb[data-brand=pastebin] { background: linear-gradient(130deg, #dff3fa, #92cce1); }
+.browser-thumb[data-brand=tinkercad] { background: linear-gradient(130deg, #fcf1d0, #f8c995); }
+.browser-thumb[data-brand=spotify] { background: linear-gradient(130deg, #d7ffe3, #88d9a4); }
+.browser-thumb[data-brand=claude] { background: linear-gradient(130deg, #ffecdf, #efb699); }
+.browser-thumb[data-brand=arduino] { background: linear-gradient(130deg, #d4f5f4, #8ececd); }
+.browser-thumb[data-brand=kicad] { background: linear-gradient(130deg, #e5eeff, #aebeee); }
+.browser-shortcut-remove { position: absolute; inset: 3px 3px auto auto; width: 22px; height: 22px; padding: 0; border-radius: 7px;
+  border: 1px solid #c5dcd5; background: #fff; color: #71483d; font-size: 16px; cursor: pointer; }
+.browser-shortcut-remove:hover { background: #ffede6; }
+.browser-shortcut-form { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; margin-bottom: 9px;
+  animation: citadela-control-in 165ms ease both; }
+.browser-shortcut-form label { display: grid; gap: 3px; flex: 1 1 108px; font-size: 11px; }
+.browser-shortcut-form input { width: 100%; min-width: 0; padding: 5px 7px; border: 1px solid #bed7cf; border-radius: 7px; background: #fff; color: #204c42; font: inherit; }
+.browser-home-pages { display: flex; justify-content: center; gap: 8px; margin-top: 8px; align-items: center; font-size: 11px; }
+.browser-home-status, .browser-status { padding: 5px 11px; border-top: 1px solid #cee1dc; font-size: 11px; background: #f7fcfa; }
+.browser-home-status { display: block; color: #803f31; }
+@container browser-page (max-height: 370px) {
+  .browser-home-heading { margin-bottom: 6px; }
+  .browser-home-heading h2 { font-size: 17px; }
+  .browser-home { padding: 8px; }
+  .browser-shortcut-grid { gap: 5px; }
+}

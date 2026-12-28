@@ -1,45 +1,75 @@
 import './browserStudio.css';
+import { installBrowserHome } from './browserHome.js';
+import { motionEnabled } from './interfaceMotion.js';
 
-export function createBrowserStudio(panel) {
+const globe = '<svg class="browser-globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18"/></svg>';
+
+export function createBrowserStudio(panel, strip, { activate, transfer }) {
   const api = window.workspaceBrowser;
-  panel.innerHTML = `<div class="browser-tabbar"><div class="browser-tabs" role="tablist" aria-label="Browser tabs"></div>
-    <button class="pcb-tool" type="button" data-browser="new" aria-label="New browser tab" title="New browser tab">+</button></div>
-    <form class="browser-toolbar" aria-label="Browser navigation">
+  panel.innerHTML = `<form class="browser-toolbar" aria-label="Browser navigation">
       <button class="pcb-tool" type="button" data-browser="back" aria-label="Back">←</button>
       <button class="pcb-tool" type="button" data-browser="forward" aria-label="Forward">→</button>
       <button class="pcb-tool" type="button" data-browser="reload" aria-label="Reload">⟳</button>
       <input name="address" aria-label="Website address or search" placeholder="Enter a website or search" spellcheck="false" maxlength="4096" autocomplete="off">
       <button class="pcb-tool pcb-route-tool" type="submit">Go</button></form>
-    <section class="browser-page"><div class="browser-empty">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18"/></svg>
-      <h2>Browser</h2><p>Enter a website or search to open a page.</p></div></section>
-    <output class="browser-status" role="status"></output>`;
-  const strip = panel.querySelector('.browser-tabs'), toolbar = panel.querySelector('form'), address = toolbar.elements.address;
-  const page = panel.querySelector('.browser-page'), status = panel.querySelector('output');
+    <section class="browser-page"><div class="browser-home"></div></section>
+    <output class="browser-status" role="status" hidden></output>`;
+  const toolbar = panel.querySelector('form'), address = toolbar.elements.address;
+  const page = panel.querySelector('.browser-page'), status = panel.querySelector('.browser-status'), home = page.querySelector('.browser-home');
+  const rememberIcon = installBrowserHome(home, (url) => void command('go', url), (url) => api?.command('shortcut-icon', url));
+  const rows = new Map();
   let visible = false, tabs = [], selected, lastLayout, frame, preferred;
+
   function report(message = '') { status.textContent = message; status.hidden = !message; }
+  function makeTab(id) {
+    const row = document.createElement('span'), tab = document.createElement('button'), close = document.createElement('button');
+    row.dataset.browserId = id; row.className = 'browser-workbench-item';
+    tab.type = close.type = 'button'; tab.className = 'view-tab browser-workbench-tab'; close.className = 'browser-tab-close';
+    tab.dataset.browser = 'select'; close.dataset.browser = 'close';
+    tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', panel.id);
+    tab.innerHTML = globe;
+    const icon = new Image(18, 18);
+    icon.alt = ''; icon.hidden = true;
+    tab.append(icon);
+    close.textContent = '×';
+    row.append(tab, close);
+    rows.set(id, row);
+    strip.append(row);
+    return row;
+  }
+  function selectVisibleTab() {
+    for (const [id, row] of rows) {
+      const active = visible && selected === id;
+      row.firstElementChild.setAttribute('aria-selected', String(active));
+      row.firstElementChild.classList.toggle('is-active', active);
+      if (active) panel.setAttribute('aria-labelledby', row.firstElementChild.id);
+    }
+  }
   function apply(state) {
     if (!state) return;
+    const lastId = selected;
     tabs = state.tabs; selected = state.selected;
     const active = tabs.find(({ id }) => id === selected), loading = active?.loading === true;
-    const ids = [...strip.children].map((row) => Number(row.dataset.id));
-    if (ids.length !== tabs.length || ids.some((id, index) => id !== tabs[index].id)) {
-      strip.replaceChildren(...tabs.map(({ id }) => {
-        const row = document.createElement('div'), label = document.createElement('button'), close = document.createElement('button');
-        row.dataset.id = id; row.className = 'browser-tab-item';
-        label.type = close.type = 'button'; label.dataset.browser = 'select'; close.dataset.browser = 'close';
-        label.setAttribute('role', 'tab');
-        close.textContent = '×';
-        row.append(label, close);
-        return row;
-      }));
+    if (visible && !tabs.length && lastId != null) {
+      panel.setAttribute('aria-label', 'Browser');
+      panel.removeAttribute('aria-labelledby');
     }
-    tabs.forEach(({ id, title, loading }, index) => {
-      const row = strip.children[index], [label, close] = row.children, name = title || 'New tab';
-      label.textContent = name; label.title = name; close.setAttribute('aria-label', 'Close ' + name);
-      label.setAttribute('aria-selected', String(id === selected));
+    const liveIds = new Set(tabs.map(({ id }) => id));
+    for (const [id, row] of rows) if (!liveIds.has(id)) { row.remove(); rows.delete(id); }
+    for (const { id, title, url, loading, icon } of tabs) {
+      const row = rows.get(id) ?? makeTab(id), [tab, close] = row.children;
+      const name = title || (url ? new URL(url).hostname : 'New tab');
+      tab.id = `website-tab-${id}`;
+      tab.title = name; tab.setAttribute('aria-label', name); close.setAttribute('aria-label', 'Close ' + name);
       row.toggleAttribute('data-loading', loading);
-    });
+      const image = tab.querySelector('img');
+      if (icon && image.getAttribute('src') !== icon) image.src = icon;
+      if (!icon) image.removeAttribute('src');
+      image.hidden = !icon;
+      tab.querySelector('svg').toggleAttribute('hidden', Boolean(icon));
+      rememberIcon(url, icon);
+    }
+    selectVisibleTab();
     if (document.activeElement !== address || preferred !== selected) address.value = active?.url ?? '';
     preferred = selected;
     toolbar.querySelector('[data-browser=back]').disabled = !active?.back;
@@ -47,8 +77,11 @@ export function createBrowserStudio(panel) {
     const reload = toolbar.querySelector('[data-browser=reload]');
     reload.disabled = !active?.url && !loading;
     reload.textContent = loading ? '■' : '⟳'; reload.setAttribute('aria-label', loading ? 'Stop loading' : 'Reload');
-    page.querySelector('.browser-empty').hidden = Boolean(active?.url);
+    home.hidden = Boolean(active?.url);
     report(active?.error || (loading ? 'Loading page…' : ''));
+    if (visible && selected !== lastId && selected != null) {
+      rows.get(selected)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: motionEnabled() ? 'smooth' : 'instant' });
+    }
     queueLayout();
   }
   async function command(name, value) {
@@ -59,7 +92,7 @@ export function createBrowserStudio(panel) {
   function layout() {
     frame = null;
     const box = page.getBoundingClientRect();
-    const bounds = { x: box.x, y: box.y, width: box.width, height: box.height,
+    const bounds = { x: box.x, y: box.y, width: box.width, height: box.height, motion: motionEnabled(),
       visible: visible && !panel.hidden && !document.querySelector('dialog[open]') && !document.body.classList.contains('on-launch') };
     const key = JSON.stringify(bounds);
     if (key === lastLayout) return;
@@ -68,29 +101,38 @@ export function createBrowserStudio(panel) {
   }
   function queueLayout() { if (!frame) frame = requestAnimationFrame(layout); }
   new ResizeObserver(queueLayout).observe(page);
-  // Native page content sits above the app renderer and must move out of the way of dialogs.
   new MutationObserver((changes) => {
     if (visible && changes.some(({ target }) => target instanceof HTMLDialogElement)) layout();
   }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
   window.addEventListener('resize', queueLayout);
   api?.onState(apply);
-  panel.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-browser]');
-    if (!button) return;
-    const action = button.dataset.browser;
-    void command(action, Number(button.closest('[data-id]')?.dataset.id));
-    if (action === 'new') address.focus();
+  api?.onTransfer(transfer);
+  const clickedTab = (event) => event.target.closest('[data-browser-id]');
+  strip.addEventListener('click', (event) => {
+    const tab = clickedTab(event), action = event.target.closest('[data-browser]')?.dataset.browser;
+    if (!tab || !action) return;
+    if (action === 'select') activate();
+    void command(action, Number(tab.dataset.browserId));
+  });
+  strip.addEventListener('auxclick', (event) => {
+    const tab = clickedTab(event);
+    if (tab && event.button === 1) { event.preventDefault(); void command('close', Number(tab.dataset.browserId)); }
+  });
+  strip.addEventListener('keydown', (event) => {
+    const tab = clickedTab(event);
+    if (tab && event.key === 'Delete') { event.preventDefault(); void command('close', Number(tab.dataset.browserId)); }
+  });
+  toolbar.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-browser]')?.dataset.browser;
+    if (action) void command(action);
   });
   toolbar.addEventListener('submit', (event) => {
     event.preventDefault();
     void command('go', address.value).then(() => address.blur());
   });
   return {
-    show(newTab = false) {
-      visible = true;
-      if (newTab || !tabs.length) { void command('new'); address.focus({ preventScroll: true }); }
-      queueLayout();
-    },
-    hide() { visible = false; layout(); },
+    show() { visible = true; selectVisibleTab(); queueLayout(); },
+    newTab() { void command('new').then(() => address.focus({ preventScroll: true })); },
+    hide() { visible = false; selectVisibleTab(); layout(); },
   };
 }

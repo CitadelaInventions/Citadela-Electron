@@ -1,4 +1,6 @@
 const { app, ipcMain, session, WebContentsView } = require('electron');
+const { browserIcons, isWebsite, takeBrowserImage } = require('./browserImages.cjs');
+const { createBrowserWheel } = require('./browserWheel.cjs');
 const partition = 'persist:citadela-workspace-browser';
 const maximumTabs = 16;
 
@@ -15,19 +17,18 @@ function browserAddress(input) {
   return url.href;
 }
 
-function permitted(url) {
-  try { return ['http:', 'https:'].includes(new URL(url).protocol); }
-  catch { return false; }
-}
-
 function bindWorkspaceBrowser(getWindow, trusted) {
   const tabs = new Map();
-  let nextId = 0, selected, shown = false, bounds, owner, browserSession;
+  const iconFor = browserIcons();
+  const wheel = createBrowserWheel(takeBrowserImage, (payload) => {
+    if (owner && !owner.isDestroyed()) owner.webContents.send('workspace-browser:transfer', payload);
+  });
+  let nextId = 0, selected, shown = false, bounds, owner, browserSession, visibleView, visibleBounds;
   const active = () => tabs.get(selected);
   function snapshot() {
-    return { selected, tabs: [...tabs.values()].map(({ id, view, error }) => {
+    return { selected, tabs: [...tabs.values()].map(({ id, view, error, icon }) => {
       const contents = view.webContents, url = contents.getURL();
-      return { id, url: permitted(url) ? url : '', title: permitted(url) ? contents.getTitle().slice(0, 130) : 'New tab', error,
+      return { id, url: isWebsite(url) ? url : '', title: isWebsite(url) ? contents.getTitle().slice(0, 130) : 'New tab', error, icon,
         loading: contents.isLoadingMainFrame(), back: contents.navigationHistory.canGoBack(), forward: contents.navigationHistory.canGoForward() };
     }) };
   }
@@ -42,11 +43,29 @@ function bindWorkspaceBrowser(getWindow, trusted) {
     const y = Math.max(0, Math.min(area.height, Math.ceil(bounds?.y ?? 0)));
     const width = Math.min(area.width - x, Math.floor(bounds?.width ?? 0));
     const height = Math.min(area.height - y, Math.floor(bounds?.height ?? 0));
-    for (const { id, view } of tabs.values()) {
-      const visible = shown && selected === id && width > 1 && height > 1 && permitted(view.webContents.getURL());
-      view.setVisible(visible);
-      if (visible) view.setBounds({ x, y, width, height });
+    const activeView = active()?.view;
+    const visible = shown && width > 1 && height > 1 && activeView && isWebsite(activeView.webContents.getURL()) ? activeView : undefined;
+    if (visible !== visibleView) {
+      wheel.hide();
+      visibleView?.setVisible(false);
+      visibleView = visible;
+      visibleBounds = undefined;
+      visibleView?.setVisible(true);
     }
+    if (visibleView && (!visibleBounds || visibleBounds.x !== x || visibleBounds.y !== y ||
+        visibleBounds.width !== width || visibleBounds.height !== height)) {
+      wheel.hide();
+      visibleBounds = { x, y, width, height };
+      visibleView.setBounds(visibleBounds);
+    }
+  }
+  function getSession() {
+    if (!browserSession) {
+      browserSession = session.fromPartition(partition);
+      browserSession.setPermissionCheckHandler(() => false);
+      browserSession.setPermissionRequestHandler((_contents, _permission, finish) => finish(false));
+    }
+    return browserSession;
   }
   function openTab(url) {
     if (tabs.size >= maximumTabs) throw new Error('Close a browser tab before opening another.');
@@ -56,34 +75,49 @@ function bindWorkspaceBrowser(getWindow, trusted) {
       owner = window;
       window.on('resize', layout);
       window.once('closed', () => {
+        wheel.hide();
         for (const { view } of tabs.values()) if (!view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
-        tabs.clear(); selected = owner = bounds = undefined; shown = false;
+        tabs.clear(); selected = owner = bounds = visibleView = visibleBounds = undefined; shown = false;
       });
     }
-    if (!browserSession) {
-      browserSession = session.fromPartition(partition);
-      browserSession.setPermissionCheckHandler(() => false);
-      browserSession.setPermissionRequestHandler((_contents, _permission, finish) => finish(false));
-    }
-    const view = new WebContentsView({ webPreferences: { session: browserSession, sandbox: true, contextIsolation: true,
+    const view = new WebContentsView({ webPreferences: { session: getSession(), sandbox: true, contextIsolation: true,
       nodeIntegration: false, webviewTag: false, webSecurity: true, navigateOnDragDrop: false } });
     const contents = view.webContents;
     view.setVisible(false);
     window.contentView.addChildView(view);
-    const entry = { id: ++nextId, view, error: '' };
+    const entry = { id: ++nextId, view, error: '', icon: '', navigation: 0 };
     tabs.set(entry.id, entry); selected = entry.id;
     const update = () => { if (tabs.has(entry.id)) { layout(); notify(); } };
     contents.setWindowOpenHandler(({ url: target }) => {
-      if (permitted(target)) setImmediate(() => {
+      if (isWebsite(target)) setImmediate(() => {
         try { openTab(target); } catch (error) { entry.error = error.message; update(); }
       });
       return { action: 'deny' };
     });
     const check = (event, url) => {
-      if (!permitted(event.url ?? url)) event.preventDefault();
+      if (!isWebsite(event.url ?? url)) event.preventDefault();
     };
     contents.on('will-navigate', check);
     contents.on('will-redirect', check);
+    contents.on('did-start-navigation', (event) => {
+      if (event.isMainFrame && !event.isSameDocument) {
+        entry.navigation++; entry.icon = '';
+        if (view === visibleView) wheel.hide();
+      }
+    });
+    contents.on('page-favicon-updated', async (_event, favicons) => {
+      const { navigation } = entry;
+      for (const address of favicons.slice(0, 4)) {
+        const icon = await iconFor(browserSession, address);
+        if (!tabs.has(entry.id) || navigation !== entry.navigation) return;
+        if (icon) { entry.icon = icon; update(); break; }
+      }
+    });
+    contents.on('context-menu', (_event, params) => {
+      if (view === visibleView && visibleBounds) {
+        void wheel.show(window, visibleBounds, contents, params, bounds.motion !== false);
+      }
+    });
     contents.on('did-start-loading', () => { entry.error = ''; update(); });
     contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
       if (isMainFrame && code !== -3) { entry.error = description || 'This page could not be loaded.'; update(); }
@@ -96,6 +130,10 @@ function bindWorkspaceBrowser(getWindow, trusted) {
   }
   ipcMain.handle('workspace-browser:command', (event, name, input) => {
     if (!trusted(event)) throw new Error('Use the integrated browser from the Citadela workspace.');
+    if (name === 'shortcut-icon') {
+      if (typeof input !== 'string' || input.length > 4096 || !isWebsite(input)) return '';
+      return iconFor(getSession(), new URL('/favicon.ico', input).href);
+    }
     const entry = active(), contents = entry?.view.webContents;
     if (name === 'new') openTab();
     else if (name === 'select' && tabs.has(input)) selected = input;
@@ -103,6 +141,7 @@ function bindWorkspaceBrowser(getWindow, trusted) {
       const { view } = tabs.get(input);
       getWindow()?.contentView.removeChildView(view);
       tabs.delete(input);
+      if (view === visibleView) { wheel.hide(); visibleView = visibleBounds = undefined; }
       view.webContents.close({ waitForBeforeUnload: false });
       if (selected === input) selected = [...tabs.keys()].at(-1);
     } else if (name === 'go') {

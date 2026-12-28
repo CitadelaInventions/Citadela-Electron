@@ -1,5 +1,6 @@
 import './planning.css';
 import { createPlanningCanvas } from './planningCanvas.js';
+import { decodeArtworkImage } from './cncArtwork.js';
 import { isConnectable, isPlanningTask, newPlanningBlock, normalizePlanning, planningColors, planningExample, planningKinds,
   planningLimits, planningLinkError, planningSequence, planningShapes, planningStatuses, planningStorage, planningTabs } from './planningModel.js';
 
@@ -21,16 +22,13 @@ const noteEditor = (name, value, heading = 'Side note') => `<section class="plan
   <details><summary>Edit note</summary><textarea name="${name}" maxlength="4000" rows="4" aria-label="${heading}">${escape(value)}</textarea></details></section>`;
 
 async function encodePlanningImage(file) {
-  if (file.size > 24 * 1024 ** 2) throw new Error('Choose an image under 24 MB.');
-  const image = await createImageBitmap(file).catch(() => { throw new Error('Choose a readable PNG, JPEG, WebP, GIF or BMP image.'); });
-  try {
-    const ratio = Math.min(1, 1200 / Math.max(image.width, image.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.width * ratio));
-    canvas.height = Math.max(1, Math.round(image.height * ratio));
-    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-    return { data: canvas.toDataURL('image/webp', .82), ratio: canvas.width / canvas.height };
-  } finally { image.close(); }
+  const image = await decodeArtworkImage(file);
+  const ratio = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  return { data: canvas.toDataURL('image/webp', .82), ratio: canvas.width / canvas.height };
 }
 
 export function createPlanningStudio(panel, initial, openTab) {
@@ -435,5 +433,12 @@ export function createPlanningStudio(panel, initial, openTab) {
   }
   try { load(initial); }
   catch (error) { board = normalizePlanning(null); draw(); report(error.message); }
-  return { load, show, history, snapshot: () => board };
+  return {
+    load, show, history, snapshot: () => board,
+    importImage: (file) => importImages([file]),
+    addText(text, title) {
+      if (text.length > 2000) throw new Error('Select up to 2,000 characters for a Planning text block.');
+      add('text', null, null, false, { title: title || 'Web selection', text });
+    },
+  };
 }

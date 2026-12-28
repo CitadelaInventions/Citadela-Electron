@@ -95,10 +95,10 @@ const lessons = {
     ['Exchange revisions', 'Push revision', 'Share the project code. Pull a collaborator’s revision before pushing new edits. Save a local CI2E copy before replacing your workspace.'],
   ]],
   browser: ['Browser', [
-    ['Open the browser', '+', 'Choose the plus tab at the far right. The browser has its own row of pages.'],
-    ['Open a page', 'Go', 'Enter a website address or a search in the address bar, then press Enter or click Go.'],
-    ['Switch pages', 'New browser tab', 'Click the inner plus for another page. Use the tab strip to switch or close pages.'],
-    ['Browse while working', 'Workspace tabs', 'Switch to an engineering workspace to hide the browser. Return through the plus tab to resume browsing.'],
+    ['Open a browser tab', '+', 'Use the plus button in the workbench tab bar. Click a shortcut or enter an address or search. Choose Edit shortcuts to add or change sites.'],
+    ['Switch or close tabs', 'Site icons', 'Click a site icon in the workbench tab bar to return to its page. Hover over the icon for the page title and the close button.'],
+    ['Use a web image', 'Right-click', 'Right-click an image to open its wheel. Copy it or send it to Planning, CNC Designer, Plotter Scribble, or the project files.'],
+    ['Use selected text', 'Right-click', 'Highlight the text, then right-click the selection. Send code to the IDE to edit it, or send text to a workspace that can place lettering.'],
   ]],
 };
 

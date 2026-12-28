@@ -115,6 +115,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   let routeWaypoints = [];
   let routeCursor = null;
   let placeMode = '';
+  let silkscreenDraft;
   let polygonPoints = [];
   let drcTraceIds = new Set();
   let drag = null;
@@ -665,11 +666,12 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       try {
         const next = addPcbFeature(circuit(), currentPcb, kind,
           snapped(point.x), snapped(point.y),
-          placeMode === 'plated-hole' ? { plated: true } : {});
+          placeMode === 'plated-hole' ? { plated: true } : kind === 'text' && silkscreenDraft ? { text: silkscreenDraft } : {});
         const list = kind === 'via' ? 'vias' : kind === 'hole' ? 'holes' : 'texts';
         const featureId = next[list].at(-1).id;
         propose(next);
         placeMode = '';
+        silkscreenDraft = undefined;
         controls.place.value = '';
         svg.classList.remove('is-placing');
         select({ kind: 'feature', featureKind: kind, featureId });
@@ -1021,7 +1023,8 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     routeHint(report.issues.length ? `Board check found ${report.issues.length} issue(s)` :
       `Board check clear · ${report.remainingAirwires} unrouted`);
   });
-  listen(controls.place, 'change', () => {
+  function beginPlacement(text) {
+    silkscreenDraft = text;
     placeMode = controls.place.value;
     polygonPoints = [];
     routeMode = false;
@@ -1036,10 +1039,11 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       document.getElementById('pcbView2d')?.click();
       routeHint(placeMode === 'polygon' ? 'Click outline corners · double-click to finish' :
         placeMode === 'rectangle' ? 'Drag to draw a rectangular board outline' :
-          'Click the board to place this item');
+          text ? 'Click the board to place the selected text' : 'Click the board to place this item');
       svg.focus({ preventScroll: true });
     }
-  });
+  }
+  listen(controls.place, 'change', () => beginPlacement());
   for (const [index, { name, tab }] of sidebar.entries()) {
     listen(tab, 'click', () => showSidebar(name));
     listen(tab, 'keydown', (event) => {
@@ -1089,6 +1093,12 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
   update();
   return {
     update, resetView, setSelection: select, showSidebar,
+    placeText(text) {
+      const line = text.trim().replace(/\s+/g, ' ');
+      if (line.length > 80) throw new Error('Select up to 80 characters for a PCB silkscreen label.');
+      controls.place.value = 'text';
+      beginPlacement(line);
+    },
     setPresentation(presentation) {
       ({ bareBoard, showIsolation } = presentation);
       if (currentPcb) render(currentPcb);

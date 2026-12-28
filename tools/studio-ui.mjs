@@ -65,8 +65,9 @@ try {
   assert.equal(await page.locator('.view-tabs-group [role=tab]').first().getAttribute('id'), 'planningTab');
   assert.deepEqual(await page.locator('.view-tabs-group [role=tab]').evaluateAll((tabs) => tabs.map(({ id }) => id)), [
     'planningTab', 'schematicTab', 'previewTab', 'pcbTab', 'ideTab', 'engineeringTab', 'mechanicalTab', 'modelTab',
-    'aeroTab', 'cncDesignerTab', 'cncTab', 'opticalTab', 'plotterTab', 'projectTab', 'browserTab',
+    'aeroTab', 'cncDesignerTab', 'cncTab', 'opticalTab', 'plotterTab', 'projectTab',
   ]);
+  assert.equal(await page.locator('.view-tabs-group').evaluate((node) => node.lastElementChild.id), 'browserTab');
   assert.equal(await page.locator('#moreViews').count(), 0);
   assert.equal(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).maxInlineSize), '0px');
   await page.locator('#modelTab').hover();

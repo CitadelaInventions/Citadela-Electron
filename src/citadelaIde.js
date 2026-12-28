@@ -408,6 +408,17 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
       }
     },
     refreshBench, sync, snapshot: sketchSnapshot,
+    insertText(text) {
+      const selection = editor.state.selection.main;
+      if (editor.state.doc.length - (selection.to - selection.from) + text.length > 100_000) {
+        throw new Error('This selection would exceed the 100,000 character sketch limit.');
+      }
+      choosePane('sketch');
+      editor.dispatch({ changes: { from: selection.from, to: selection.to, insert: text },
+        selection: { anchor: selection.from + text.length }, scrollIntoView: true, userEvent: 'input.paste' });
+      editor.focus();
+      report('Text inserted into ' + currentName() + '.');
+    },
     loadSketches(data) {
       board.value = states.has(data?.board) ? data.board : ideBoards[0][1];
       partition.value = data?.partition === 'no_ota' || data?.partition === 'huge_app' ? data.partition : '';

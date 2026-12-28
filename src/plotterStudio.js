@@ -1,4 +1,4 @@
-import { traceText } from './cncArtwork.js';
+import { decodeArtworkImage, traceImage, traceText } from './cncArtwork.js';
 import { saveCitadelaBlob } from './fileManager.js';
 import { fitPlotter, normalizePlotter, plotterProgram, plotterStorage, schematicStrokes } from './plotterModel.js';
 
@@ -177,6 +177,13 @@ export function createPlotterStudio(host, { circuit, validate, preview, workSyst
     if (!paths.length) throw new Error('No finished paths were found.');
     commit([...model.strokes, ...fitPlotter(paths, model.settings)]);
   }
+  function prepareLettering(text, size) {
+    if (!text.trim() || !Number.isFinite(size) || size < 1 || size > 60) throw new Error('Enter text and a letter height from 1 to 60 mm.');
+    mode = 'pen';
+    for (const name of ['pen', 'line', 'erase']) find(`[data-plot=${name}]`).setAttribute('aria-pressed', String(mode === name));
+    lettering = traceText({ text, font: find('[name=font]').value, align: 'left', textSize: size });
+    status.textContent = 'Click the paper to place the lettering.';
+  }
   file.addEventListener('change', async () => {
     const selected = file.files[0]; file.value = '';
     if (!selected) return;
@@ -200,11 +207,7 @@ export function createPlotterStudio(host, { circuit, validate, preview, workSyst
       if (action === 'import') file.click();
       if (action === 'letter') {
         const text = find('[name=lettering]').value, size = find('[name=fontSize]').valueAsNumber;
-        if (!text.trim() || !Number.isFinite(size) || size < 1 || size > 60) throw new Error('Enter text and a letter height from 1 to 60 mm.');
-        mode = 'pen';
-        for (const name of ['pen', 'line', 'erase']) find(`[data-plot=${name}]`).setAttribute('aria-pressed', String(mode === name));
-        lettering = traceText({ text, font: find('[name=font]').value, align: 'left', textSize: size });
-        status.textContent = 'Click the paper to place the lettering.';
+        prepareLettering(text, size);
       }
       if (action === 'preview' || action === 'gcode') {
         const { width, height, up, down } = model.settings;
@@ -218,5 +221,30 @@ export function createPlotterStudio(host, { circuit, validate, preview, workSyst
     } catch (error) { status.textContent = error.message; }
   });
   try { load(JSON.parse(localStorage.getItem(plotterStorage))); } catch { load(null); }
-  return { snapshot: () => structuredClone(model), load };
+  return {
+    snapshot: () => structuredClone(model), load,
+    placeText(text) {
+      if (text.length > 300 || text.split('\n').length > 10) throw new Error('Select up to 300 characters on at most 10 lines for Plotter lettering.');
+      const field = find('[name=fontSize]');
+      const unit = traceText({ text, font: find('[name=font]').value, align: 'left', textSize: 1 });
+      const size = Math.min(field.valueAsNumber || 8, Math.floor(.9 * model.settings.width / unit.width),
+        Math.floor(.9 * model.settings.height / unit.height));
+      if (size < 1) throw new Error('This text will not fit the paper. Select a shorter passage.');
+      find('[name=lettering]').value = text; field.value = size;
+      prepareLettering(text, size);
+    },
+    async importImage(file) {
+      const image = await decodeArtworkImage(file);
+      const { width, height, layers } = traceImage(image, { resolution: 192, threshold: 158, smooth: 3 });
+      const paths = (layers[0]?.paths ?? []).map((path) => {
+        const stroke = path.map(({ x, y }) => ({ x: x * width, y: y * height }));
+        return [...stroke, stroke[0]];
+      });
+      const combined = [...model.strokes, ...paths];
+      if (combined.length > 1800 || combined.reduce((sum, path) => sum + path.length, 0) > 50000) {
+        throw new Error('The image adds too many contours. Try a simpler image.');
+      }
+      addImport(paths);
+    },
+  };
 }

@@ -63,6 +63,9 @@ def run_tests(npm, node, suite):
         run_step("Citadela IDE and ESP GPIO simulation", [node, "tools/citadela-ide.test.mjs"])
         run_step("Citadela IDE interface build", [npm, "run", "build"])
         run_step("Citadela IDE interface and Arduino CLI integration", [node, "tools/citadela-ide-ui.mjs"])
+    elif suite == "browser":
+        run_step("Browser interface build", [npm, "run", "build"])
+        run_step("In-app browser tabs, shortcuts and workspace transfers", [node, "tools/workspace-browser-ui.mjs"])
     elif suite == "studio":
         run_step("Project archive, mechanical, aerodynamic and Python logic", [node, "tools/studio.test.mjs"])
         run_step("Engineering constraints and exact STEP round-trip", [node, "tools/exact-cad.test.mjs"])
@@ -167,7 +170,7 @@ def main():
     commands.add_parser("contra", help="Build and smoke-test the standalone Citadela Contra server")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio", "browser"))
     args = parser.parse_args()
 
     if sys.platform != "win32":

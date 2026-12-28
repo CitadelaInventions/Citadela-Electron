@@ -29,7 +29,7 @@ function icon(id) {
 }
 
 export function installViewNavigation(tablist, account) {
-  const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+  const tabs = [...tablist.querySelectorAll('[role="tab"], #browserTab')];
   for (const tab of tabs) {
     const label = [...tab.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim();
     const name = tab.getAttribute('aria-label') || label;
@@ -41,12 +41,13 @@ export function installViewNavigation(tablist, account) {
   }
   account.prepend(icon(account.id));
   tablist.addEventListener('keydown', (event) => {
-    const index = tabs.indexOf(event.target);
+    const items = [...tablist.querySelectorAll('[role="tab"], #browserTab')];
+    const index = items.indexOf(event.target);
     if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
-      (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-    tabs[next].focus();
-    tabs[next].click();
+      (index + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
+    items[next].focus();
+    if (items[next].id !== 'browserTab') items[next].click();
   });
 }

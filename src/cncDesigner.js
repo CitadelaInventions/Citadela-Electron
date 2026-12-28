@@ -1,6 +1,6 @@
 import { DEFAULT_STOCK, designGeometry, planCncDesign } from './cncDesignModel.js';
 import { addAdvancedValues } from './cncFormControls.js';
-import { svgArtworkPaths, traceImage, traceText } from './cncArtwork.js';
+import { decodeArtworkImage, svgArtworkPaths, traceImage, traceText } from './cncArtwork.js';
 import { createCncDesignView3d } from './cncDesignView3d.js';
 import { effectiveCutDiameter } from './pcbMilling.js';
 import { installCncBoardImport } from './cncBoardImportDialog.js';
@@ -59,30 +59,25 @@ function installImageConverter(place, saveSvg) {
     } catch (error) { status.textContent = error.message; }
   }
 
-  fileInput.addEventListener('change', async () => {
-    const file = fileInput.files[0];
-    if (!file) return;
+  async function loadImage(file) {
     const id = ++loadId;
     source = null;
     draw();
-    if (file.size > 20_000_000) { status.textContent = 'Choose an image up to 20 MB.'; return; }
     status.textContent = 'Reading image…';
-    const url = URL.createObjectURL(file);
     try {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
+      const image = await decodeArtworkImage(file);
       if (id !== loadId) return;
-      if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 40_000_000) {
-        throw new Error('Choose an image smaller than 40 megapixels.');
-      }
       source = image;
       filename = file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Image';
       draw();
     } catch (error) {
-      if (id === loadId) status.textContent = error.name === 'EncodingError'
-        ? 'This image could not be decoded. Try PNG, JPEG, WebP, GIF, BMP, or SVG.' : error.message;
-    } finally { URL.revokeObjectURL(url); fileInput.value = ''; }
+      if (id === loadId) status.textContent = error.message;
+    }
+  }
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (file) void loadImage(file);
   });
   for (const input of fields) input.addEventListener('input', () => {
     save.disabled = add.disabled = true;
@@ -105,6 +100,7 @@ function installImageConverter(place, saveSvg) {
     catch (error) { status.textContent = error.message; }
   });
   lookup('cncDesignImage').addEventListener('click', () => dialog.showModal());
+  return (file) => { if (!dialog.open) dialog.showModal(); return loadImage(file); };
 }
 
 export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem, openPreview, save, saveSvg, openBoard }) {
@@ -459,7 +455,7 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem
       await openPreview({ ...job, notice: [bit, job.notice].filter(Boolean).join(' · ') });
     } catch (error) { status.textContent = error.message; }
   });
-  installImageConverter(place, saveSvg);
+  const importImage = installImageConverter(place, saveSvg);
   function importPcb(design, tool, notice = 'PCB imported. Enable the outline or a drill group when ready for that operation.') {
     if (items.some((item) => item.pcbImport) && !window.confirm('Replace the previous PCB import in this design?')) return false;
     const manual = items.filter((item) => !item.pcbImport);
@@ -490,6 +486,14 @@ export function createCncDesigner({ getPcb, getPcbMillingSettings, getWorkSystem
   finishPlacement();
   return {
     importPcb,
+    importImage,
+    placeText(text) {
+      if (text.length > 100 || text.split('\n').length > 10) throw new Error('Select up to 100 characters on at most 10 lines for CNC lettering.');
+      const art = traceText({ text, font: 'Arial', align: 'center', textSize: 1 });
+      const textSize = Math.min(5, stock.width * .9 / art.width, stock.height * .9 / art.height);
+      if (textSize < 1) throw new Error('This text will not fit the stock. Select a shorter passage.');
+      place('text', { text, textSize });
+    },
     importEngineeringProfile(profile, name) {
       if (items.length >= 100) throw new Error('The layout has too many objects.');
       const left = Math.min(...profile.points.map(({ x }) => x)), right = Math.max(...profile.points.map(({ x }) => x));

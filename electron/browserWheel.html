@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <link rel="stylesheet" href="browserWheel.css">
+  <script defer src="browserWheel.js"></script>
+  <title>Browser actions</title>
+</head>
+<body>
+  <main class="veil" hidden>
+    <div class="wheel" role="menu" aria-label="Browser actions" tabindex="-1">
+      <div class="track"></div>
+      <div class="center" aria-hidden="true"><span></span><strong></strong></div>
+      <output role="status" hidden></output>
+    </div>
+  </main>
+</body>
+</html>

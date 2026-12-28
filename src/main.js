@@ -544,6 +544,7 @@ function switchView(next) {
   for (const [id, name] of [['previewTab', 'preview'], ['schematicTab', 'schematic'],
     ['pcbTab', 'pcb'], ['ideTab', 'ide'], ['cncDesignerTab', 'designer'], ['cncTab', 'cnc'], ['opticalTab', 'optical'],
     ...Object.keys(additionalViews).map((name) => [`${name}Tab`, name])]) {
+    if (name === 'browser') continue;
     const active = next === name;
     $(id).classList.toggle('is-active', active);
     $(id).setAttribute('aria-selected', String(active));
@@ -673,7 +674,9 @@ function getModelStudio() {
 
 function showStudio(view) {
   if (view === 'browser') {
-    browserStudio ??= createBrowserStudio($('browserViewport'));
+    browserStudio ??= createBrowserStudio($('browserViewport'), $('browserWorkbenchTabs'), {
+      activate: () => { if (activeTab !== 'browser') switchView('browser'); }, transfer: receiveBrowserContent,
+    });
     browserStudio.show();
   }
   if (view === 'planning') {
@@ -708,6 +711,36 @@ function showStudio(view) {
       if (activeTab === 'model' || activeTab === 'aero') { studio.show(); contextToolbar.show(activeTab); }
     }).catch((error) => status(error.message, true));
   }
+}
+
+async function receiveBrowserContent({ kind, destination, bytes, type, name, text, title }) {
+  try {
+    if (kind === 'image') {
+      const image = new File([bytes], name, { type });
+      switch (destination) {
+        case 'planning': switchView('planning'); await planningStudio.importImage(image); break;
+        case 'designer': switchView('designer'); await cncDesigner.importImage(image); break;
+        case 'plotter': switchView('plotter'); await plotterStudio.importImage(image); break;
+        case 'project': {
+          const file = new File([image], `${crypto.randomUUID().slice(0, 8)}-${name}`, { type });
+          await getProjectStudio().addSourceFiles('attachments/browser', [file]); switchView('project'); break;
+        }
+      }
+      return;
+    }
+    if (kind !== 'text' || !text?.trim()) return;
+    switch (destination) {
+      case 'ide': switchView('ide'); ide.insertText(text); break;
+      case 'planning': switchView('planning'); planningStudio.addText(text, title); break;
+      case 'plotter': switchView('plotter'); plotterStudio.placeText(text); break;
+      case 'designer': switchView('designer'); cncDesigner.placeText(text); break;
+      case 'pcb': switchView('pcb'); pcbView.placeText(text); break;
+      case 'project': {
+        const file = new File([text], `Web selection-${crypto.randomUUID().slice(0, 8)}.txt`, { type: 'text/plain' });
+        await getProjectStudio().addSourceFiles('attachments/browser', [file]); switchView('project'); break;
+      }
+    }
+  } catch (error) { status(error.message, true); }
 }
 
 function rendererStatus() {
@@ -3065,8 +3098,10 @@ installViewNavigation(document.querySelector('.view-tabs-group'), $('accountsBut
 getAccounts();
 contextToolbar.show(activeTab);
 for (const name of Object.keys(additionalViews)) $(`${name}Tab`).addEventListener('click', () => {
-  if (name === 'browser' && activeTab === 'browser') browserStudio?.show(true);
-  else switchView(name);
+  if (name === 'browser') {
+    if (activeTab !== 'browser') switchView('browser');
+    browserStudio.newTab();
+  } else switchView(name);
 });
 $('cncBoardImportFiles').addEventListener('change', (event) => {
   const files = [...event.target.files];

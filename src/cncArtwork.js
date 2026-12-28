@@ -81,6 +81,23 @@ export function traceArtwork(image, { threshold = 160, smooth = 3, layers = 1, i
   return depthLayers;
 }
 
+export async function decodeArtworkImage(file) {
+  if (file.size > 20_000_000) throw new Error('Choose an image up to 20 MB.');
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 40_000_000) {
+      throw new Error('Choose an image smaller than 40 megapixels.');
+    }
+    return image;
+  } catch (error) {
+    if (error.name === 'EncodingError') throw new Error('This image could not be decoded. Try PNG, JPEG, WebP, GIF, BMP, or SVG.');
+    throw error;
+  } finally { URL.revokeObjectURL(url); }
+}
+
 export function traceImage(source, { resolution, ...settings }) {
   const scale = resolution / Math.max(source.naturalWidth, source.naturalHeight);
   const width = Math.max(1, Math.round(source.naturalWidth * scale));

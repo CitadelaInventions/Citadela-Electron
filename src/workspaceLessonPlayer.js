@@ -172,10 +172,15 @@ const animations = {
       motion(dot(0, 0, 6, 'hot'), 'M215 79h102') + motion(dot(0, 0, 5, 'pin'), 'M317 104H215', 680)),
   ],
   browser: [
-    () => frame('Browser · open a page', enter(batch(100, 79, '+'), '-16px 0px') + enter(rect(283, 62, 151, 62, 'board'), '0px 13px', 550)),
-    () => frame('Browser · address bar', batch(98, 68, 'Website address') + trace('M215 79h84', 'wire', 410) + enter(rect(302, 65, 123, 61, 'board'), '15px 0px', 690)),
-    () => frame('Browser · several pages', batch(94, 60, 'Tab 1') + enter(batch(236, 60, 'Tab 2'), '0px -9px', 420) + trace('M153 104h141', 'dim', 780)),
-    () => frame('Browser · switch back', enter(batch(99, 83, 'Engineering'), '-10px 0px') + trace('M216 94h97', 'wire', 430) + batch(319, 83, 'Browser')),
+    () => frame('Browser · open a shortcut', enter(batch(88, 82, '+ New browser tab'), '-16px 0px') + trace('M205 94h65', 'wire', 360) +
+      enter(batch(274, 65, 'GitHub') + batch(274, 95, 'Tinkercad'), '0px 13px', 550)),
+    () => frame('Browser · workbench tabs', batch(79, 78, 'Engineering') + rect(200, 78, 118, 22, 'action') +
+      enter(dot(218, 89, 7) + dot(251, 89, 7, 'hot') + text(292, 92, '+'), '0px -8px', 420) + text(219, 118, 'Site icons')),
+    () => frame('Browser · image wheel', enter(rect(78, 66, 106, 65, 'board') + path('M91 117l25-24 13 12 14-17 26 29Z'), '0px 6px') +
+      trace('M187 95h61', 'wire', 380) + enter(dot(266, 96, 17, 'body'), '0px 4px', 580) +
+      enter(batch(290, 64, 'Copy image') + batch(290, 96, 'CNC Designer'), '10px 0px', 730)),
+    () => frame('Browser · selection to sketch', enter(batch(79, 80, 'int pin = 2;'), '-10px 0px') +
+      trace('M196 91h99', 'wire', 400) + enter(batch(300, 80, 'Citadela IDE'), '12px 0px', 660)),
   ],
 };
 
