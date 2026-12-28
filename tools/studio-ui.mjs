@@ -57,12 +57,13 @@ try {
   assert.ok(loading && loading.bounds.width <= 690 && loading.bounds.height <= 415, 'Startup should begin with a small splash window.');
   assert.ok(Math.abs((loading.bounds.x - loading.target.x) * 2 + loading.bounds.width - loading.target.width) <= 2);
   const page = await firstWorkspaceWindow(app);
-  await page.waitForFunction(() => document.body?.dataset.startup === 'ready');
+  await page.waitForFunction(() => document.body?.dataset.startup === 'ready', null, { polling: 120 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   assert.equal(await page.locator('.view-tabs-group').evaluate((node) => getComputedStyle(node).flexWrap), 'nowrap');
-  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 13);
+  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 14);
+  assert.equal(await page.locator('.view-tabs-group [role=tab]').first().getAttribute('id'), 'planningTab');
   assert.equal(await page.locator('#moreViews').count(), 0);
   assert.equal(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).maxInlineSize), '0px');
   await page.locator('#modelTab').hover();
@@ -71,6 +72,44 @@ try {
   assert.ok(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).transitionDelay.includes('0.1s')));
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#modelTab .view-tab-label')).maxInlineSize === '0px');
   assert.equal(await page.locator('#modelTab .view-tab-label').evaluate((label) => getComputedStyle(label).transitionDelay.split(', ').every((delay) => delay === '0.1s')), true);
+  await page.locator('#planningTab').click();
+  const planning = page.locator('#planningViewport');
+  await planning.getByRole('button', { name: 'Try an example', exact: true }).click();
+  const hardware = planning.locator('[data-block=hardware]'), control = planning.locator('[data-block=control]');
+  await hardware.getByRole('button', { name: 'Input hardware', exact: true }).click();
+  await planning.locator('.planning-side-note summary').click();
+  const note = planning.getByRole('textbox', { name: 'Side note', exact: true });
+  await note.fill('Document the sensor pinout.');
+  await note.blur();
+  assert.equal(await planning.locator('[data-note-preview]').textContent(), 'Document the sensor pinout.');
+  const oldBox = await hardware.boundingBox();
+  await page.mouse.move(oldBox.x + oldBox.width / 2, oldBox.y + 44);
+  await page.mouse.down();
+  await page.mouse.move(oldBox.x + oldBox.width / 2, oldBox.y + 67, { steps: 4 });
+  await page.mouse.up();
+  assert.ok((await hardware.boundingBox()).y > oldBox.y + 12);
+  const outputPort = await hardware.locator('.planning-port-out').boundingBox();
+  const inputPort = await planning.locator('[data-block=verification] .planning-port-in').boundingBox();
+  await page.mouse.move(outputPort.x + outputPort.width / 2, outputPort.y + outputPort.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(inputPort.x + inputPort.width / 2, inputPort.y + inputPort.height / 2, { steps: 8 });
+  await page.mouse.up();
+  assert.equal(await planning.locator('[data-arrow]').count(), 4);
+  await planning.locator('.planning-side-note summary').click();
+  const arrowNote = planning.getByRole('textbox', { name: 'Arrow side note' });
+  await arrowNote.fill('Double-check input response on the bench.');
+  await arrowNote.blur();
+  assert.equal(await planning.locator('[data-note-preview]').textContent(), 'Double-check input response on the bench.');
+  await planning.getByRole('button', { name: 'Sequence', exact: true }).click();
+  assert.match(await planning.locator('[data-seq=control]').textContent(), /Waiting for Input hardware/);
+  await planning.getByRole('button', { name: 'Complete Input hardware', exact: true }).click();
+  assert.match(await planning.locator('[data-seq=control]').textContent(), /Ready/);
+  await control.getByRole('button', { name: 'Open Citadela IDE for Control logic', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.stage').dataset.view === 'ide');
+  await page.locator('#planningTab').click();
+  await planning.locator('input[type=file]').setInputFiles({ name: 'Planning reference.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAIAAAAUMWhjAAAAZ0lEQVR4nLXCgQbCAABF0fsR72MvMSJixIiIGCNGRMQY/Vtf8Y5DtJocrCaD1eRoNTlZTc5Wk9FqcrGaTFaTq9XkZjW5W00eVpPZarJYTZ5Wk9Vq8rKavK0mH6vJ12qyWU12q8nP6j+Bm3Ou6YLBWAAAAABJRU5ErkJggg==', 'base64') });
+  await planning.getByRole('img', { name: 'Planning reference' }).waitFor();
   await page.locator('#schematicTab').click();
   const panelButtons = page.locator('#workspacePanelControls button');
   const workspace = page.locator('.workspace');
@@ -169,11 +208,14 @@ try {
   await page.mouse.up();
   assert.equal(await engineering.locator('.engineering-feature').count(), 9);
   const handle = engineering.locator('[data-profile-handle="ne"]');
+  await page.waitForFunction(() => document.querySelector('.engineering-status').textContent.includes('exact solid bodies'));
+  await handle.hover();
   const sketchCorner = await handle.boundingBox();
   const initialSketchWidth = await engineering.locator('[data-sketch-outline]').getAttribute('points');
   await page.mouse.move(sketchCorner.x + sketchCorner.width / 2, sketchCorner.y + sketchCorner.height / 2);
   await page.mouse.down();
-  await page.mouse.move(sketchCorner.x + sketchCorner.width / 2 + 14, sketchCorner.y + sketchCorner.height / 2 - 9, { steps: 4 });
+  await page.mouse.move(sketchCorner.x + sketchCorner.width / 2 + 22, sketchCorner.y + sketchCorner.height / 2 - 13, { steps: 6 });
+  await page.waitForFunction((points) => document.querySelector('[data-sketch-outline]').getAttribute('points') !== points, initialSketchWidth);
   await page.mouse.up();
   assert.notEqual(await engineering.locator('[data-sketch-outline]').getAttribute('points'), initialSketchWidth);
   const height = engineering.getByRole('slider', { name: 'Solid height' });
@@ -319,7 +361,7 @@ try {
   await page.locator('#openTutorials').click();
   const tutorials = page.getByRole('dialog', { name: 'Tutorials' });
   assert.equal(await tutorials.getByRole('tab', { name: 'Aerodynamics', exact: true }).getAttribute('aria-selected'), 'true');
-  for (const workspace of ['Schematic', 'PCB', 'IDE', 'CNC Designer', 'CNC', 'Optical Inspection', 'Plotter Scribble', 'Mechanical', 'Engineering', '3D Modeling', 'Aerodynamics', 'Project', '3D View']) {
+  for (const workspace of ['Planning', 'Schematic', 'PCB', 'IDE', 'CNC Designer', 'CNC', 'Optical Inspection', 'Plotter Scribble', 'Mechanical', 'Engineering', '3D Modeling', 'Aerodynamics', 'Project', '3D View']) {
     await tutorials.getByRole('tab', { name: workspace, exact: true }).click();
     assert.ok(await tutorials.locator('.lesson-demo-target').isVisible());
     assert.ok(await tutorials.locator('.lesson-steps button').count() >= 4);
@@ -350,6 +392,7 @@ try {
   await page.getByRole('button', { name: 'ide/main.py', exact: true }).waitFor();
   await page.getByRole('button', { name: 'engineering/model.cieng', exact: true }).waitFor();
   await page.getByRole('button', { name: 'plotter/paper.json', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'planning/board.json', exact: true }).waitFor();
   if (port) {
     const project = page.locator('#projectViewport');
     const accounts = page.getByRole('dialog', { name: 'Accounts' });
@@ -375,6 +418,10 @@ try {
     await page.evaluate(() => { window.confirm = () => true; });
     await project.getByRole('button', { name: 'Join project' }).click();
     await page.waitForFunction(() => document.querySelector('#projectViewport output').textContent.includes('revision 1'));
+    await page.locator('#planningTab').click();
+    assert.equal(await planning.locator('[data-arrow]').count(), 4);
+    await planning.getByRole('img', { name: 'Planning reference' }).waitFor();
+    await page.locator('#projectTab').click();
     await project.getByRole('button', { name: 'Push revision' }).click();
     await page.waitForFunction(() => document.querySelector('#projectViewport output').textContent.includes('revision 2'));
   }

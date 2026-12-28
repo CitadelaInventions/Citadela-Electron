@@ -75,6 +75,7 @@
         <section class="editor-panel" aria-label="Circuit editor and physics preview">
           <nav class="view-tabs" aria-label="Circuit views">
             <div class="view-tabs-group" role="tablist" aria-label="Circuit views">
+              <button id="planningTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="planningViewport">Planning</button>
               <button id="previewTab" class="view-tab is-active" type="button" role="tab" aria-label="3D Physics Preview" aria-selected="true" aria-controls="viewport"><span class="view-tab-icon" aria-hidden="true">◈</span> 3D view</button>
               <button id="schematicTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="schematicViewport"><span class="view-tab-icon" aria-hidden="true">⌁</span> Schematic</button>
               <button id="pcbTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="pcbViewport"><span class="view-tab-icon" aria-hidden="true">▣</span> PCB</button>
@@ -149,6 +150,7 @@
           <div class="stage" data-view="preview">
             <section id="mechanicalViewport" class="studio-panel" role="tabpanel" aria-labelledby="mechanicalTab" hidden></section>
             <section id="plotterViewport" class="studio-panel" role="tabpanel" aria-labelledby="plotterTab" hidden></section>
+            <section id="planningViewport" class="studio-panel" role="tabpanel" aria-labelledby="planningTab" hidden></section>
             <section id="engineeringViewport" class="studio-panel engineering-panel" role="tabpanel" aria-labelledby="engineeringTab" hidden></section>
             <section id="modelViewport" class="studio-panel" role="tabpanel" aria-labelledby="modelTab" hidden></section>
             <section id="aeroViewport" class="studio-panel" role="tabpanel" aria-labelledby="aeroTab" hidden></section>

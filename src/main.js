@@ -25,6 +25,8 @@ import { plotterStorage } from './plotterModel.js';
 import { engineeringStorage, normalizeEngineering } from './engineeringModel.js';
 import { createMechanicalStudio } from './mechanicalStudio.js';
 import { createProjectStudio, downloadFile } from './projectStudio.js';
+import { createPlanningStudio } from './planningStudio.js';
+import { normalizePlanning, planningStorage } from './planningModel.js';
 import { createAccountsStudio } from './accountsStudio.js';
 import { installWorkspaceMotion } from './workspaceMotion.js';
 import { installFileManager } from './fileManager.js';
@@ -273,9 +275,9 @@ let thermalState = createThermalState(visualSettings.ambientC);
 let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, engineState = null;
 let activeTab = 'preview';
 const contextToolbar = createContextToolbar($('contextToolbar'), $('circuitToolbar'));
-const additionalViews = { plotter: 'Plotter Scribble', mechanical: 'Mechanical simulation', engineering: 'Engineering CAD', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files' };
+const additionalViews = { planning: 'Project planning', plotter: 'Plotter Scribble', mechanical: 'Mechanical simulation', engineering: 'Engineering CAD', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files' };
 let plotterStudio;
-let mechanicalStudio, modelStudio, loadingModel, projectStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft;
+let mechanicalStudio, modelStudio, loadingModel, projectStudio, planningStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft;
 let pcbSelectedId = null;
 let pcb3DNeedsUpdate = false;
 let pcbSelectedTraceId = null;
@@ -585,7 +587,7 @@ function storedStudio(key) {
 function getProjectStudio() {
   if (projectStudio) return projectStudio;
   const json = (value) => JSON.stringify(value ?? null, null, 2);
-  const keys = { circuit: 'circuits/schematic.json', board: 'pcb/board.json', simulation: 'simulation/3d-view.json',
+  const keys = { plan: 'planning/board.json', circuit: 'circuits/schematic.json', board: 'pcb/board.json', simulation: 'simulation/3d-view.json',
     ide: 'ide/settings.json', cpp: 'ide/Sketch.ino', py: 'ide/main.py', gears: 'mechanical/gear-train.json',
     plotter: 'plotter/paper.json', engineering: 'engineering/model.cieng', model: 'modeling/solids.json', aero: 'aerodynamics/wind-tunnel.json', design: 'cnc/design.json',
     job: 'cnc/program.json', gcode: 'cnc/program.nc' };
@@ -597,7 +599,8 @@ function getProjectStudio() {
       const { source, pythonSource, ...ideData } = ide?.snapshot() ?? {};
       const { bodies, air } = modelStudio?.snapshot() ?? storedStudio(modelStorageKey) ?? {};
       const job = cnc?.snapshot();
-      return { [keys.circuit]: json(circuit), [keys.board]: json(pcb), [keys.simulation]: json(visualSettings),
+      return { [keys.plan]: json(planningStudio?.snapshot() ?? storedStudio(planningStorage)),
+        [keys.circuit]: json(circuit), [keys.board]: json(pcb), [keys.simulation]: json(visualSettings),
         [keys.ide]: json(ideData), [keys.cpp]: source ?? '', [keys.py]: pythonSource ?? '',
         [keys.gears]: json(mechanicalStudio?.snapshot() ?? storedStudio('citadela-mechanical-v1')),
         [keys.plotter]: json(plotterStudio?.snapshot() ?? storedStudio(plotterStorage)),
@@ -609,6 +612,7 @@ function getProjectStudio() {
       const parse = (key) => files[key] ? JSON.parse(strFromU8(files[key])) : null;
       if (!files[keys.circuit]) throw new Error('Project is missing its schematic.');
       const circuit = validate({ ...parse(keys.circuit), pcb: parse(keys.board) ?? undefined });
+      const plan = normalizePlanning(parse(keys.plan));
       circuit.title ||= title;
       const job = cnc?.prepareProject(files[keys.gcode] ? { ...parse(keys.job), text: strFromU8(files[keys.gcode]) } : null);
       const visuals = normalizeVisualSettings(parse(keys.simulation)), cncDesign = parse(keys.design), gears = parse(keys.gears);
@@ -621,6 +625,8 @@ function getProjectStudio() {
       for (const part of doc.components) espFirmwareBench?.stop(part.id);
       unoFleet.clear(); undoStack.length = 0; redoStack.length = 0;
       cancelPendingAction(); restore(circuit); applyVisualSettings(visuals);
+      if (planningStudio) planningStudio.load(plan);
+      else try { localStorage.setItem(planningStorage, json(plan)); } catch {}
       cncDesigner?.loadProject(cncDesign); cnc?.loadProject(job); ide?.loadSketches(sketch);
       getMechanicalStudio().load(gears);
       if (plotterStudio) plotterStudio.load(plotter);
@@ -649,6 +655,10 @@ function getMechanicalStudio() {
 }
 
 function showStudio(view) {
+  if (view === 'planning') {
+    planningStudio ??= createPlanningStudio($('planningViewport'), storedStudio(planningStorage), switchView);
+    planningStudio.show();
+  }
   if (view === 'plotter') plotterStudio ??= createPlotterStudio($('plotterViewport'), {
     circuit: () => doc, validate, workSystem: () => cnc?.activeWorkSystem(),
     preview: (job) => {
@@ -3433,6 +3443,7 @@ window.appMenu?.onAction((action) => {
     const typing = focused instanceof HTMLInputElement ||
       focused instanceof HTMLTextAreaElement || focused?.isContentEditable;
     if (typing) document.execCommand(action);
+    else if (activeTab === 'planning') planningStudio?.history(action);
     else if (action === 'undo') undo();
     else redo();
   }

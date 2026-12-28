@@ -34,6 +34,19 @@ const work = [
 ];
 
 const animations = {
+  planning: [
+    () => frame('Planning · arrange blocks', board(enter(rect(170, 62, 84, 40, 'body'), '-12px 0px', 140) +
+      enter(text(180, 86, 'Input hardware'), '-12px 0px', 140) + enter(rect(285, 96, 93, 37, 'body'), '15px 0px', 570) +
+      enter(text(298, 119, 'PCB layout'), '15px 0px', 570))),
+    () => frame('Planning · connect a prerequisite', rect(132, 65, 103, 47, 'body') + text(145, 92, 'Input hardware') +
+      rect(294, 65, 94, 47, 'body') + text(308, 92, 'Control logic') + trace('M235 89h59m-7-5 7 5-7 5', 'wire', 300) +
+      enter(batch(206, 126, 'Add arrow note'), '0px 8px', 820)),
+    () => frame('Planning · see the next task', enter(batch(177, 52, '✓  Input hardware'), '0px 6px', 190) +
+      enter(batch(177, 81, 'Ready  ·  Control logic'), '0px 6px', 590) + enter(batch(177, 110, 'Waiting  ·  PCB layout'), '0px 6px', 920)),
+    () => frame('Planning · open the linked workspace', enter(rect(143, 59, 126, 67, 'body') + text(158, 82, 'Input hardware') +
+      batch(147, 95, 'Open Schematic'), '-10px 0px', 180) +
+      enter(chip(313, 77, 'Sensor input') + trace('M269 103h44'), '15px 0px', 880)),
+  ],
   schematic: [
     () => frame('Schematic · component library', chip(135, 95, 'Supply') + enter(chip(312, 75, 'LED'), '-110px -29px') + batch(55, 55, 'Place component')),
     () => frame('Schematic · pin wiring', schematic() + trace(signal) + motion(dot(0, 0, 5, 'hot'), signal)),

@@ -1,4 +1,5 @@
 const icons = {
+  planningTab: 'M3 4h7v6H3zm11 10h7v6h-7zM10 7h3v10h1m-2-2 2 2-2 2',
   previewTab: 'M12 3 3.5 8v8L12 21l8.5-5V8L12 3Zm0 9v9M3.5 8l8.5 4 8.5-4M7.5 6l9 5',
   schematicTab: 'M3 11h5l1-4 3 9 2-7 2 2h5M4 20h5m5 0h6M5 4h3m8 0h3',
   pcbTab: 'M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5ZM7 8h4l3 3h3m-10 5h4l3-3m-7-6v2m0 6v2m10-7v2',

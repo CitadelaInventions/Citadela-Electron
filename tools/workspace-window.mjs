@@ -6,7 +6,7 @@ export async function firstWorkspaceWindow(app) {
     const workspace = app.windows().find((page) => page.url().endsWith('/index.html') && !page.isClosed());
     if (workspace) {
       await workspace.waitForFunction(() => document.body &&
-        (!window.citadelaStartup || ['revealing', 'ready'].includes(document.body.dataset.startup)));
+        (!window.citadelaStartup || ['revealing', 'ready'].includes(document.body.dataset.startup)), null, { polling: 120 });
       return workspace;
     }
     await delay(25);

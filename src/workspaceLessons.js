@@ -1,6 +1,12 @@
 import { playLesson } from './workspaceLessonPlayer.js';
 
 const lessons = {
+  planning: ['Planning', [
+    ['Lay out the work', 'Add task', 'Start with a task or try the example. Drag blocks to arrange them and pull a corner to resize. Use a section to group related work.'],
+    ['Connect two blocks', 'Connect', 'Drag from a block’s right port to another block. Use a Sequence arrow for a prerequisite or a Reference arrow for related work. Click the arrow to add its side note.'],
+    ['See what comes next', 'Sequence', 'Check the first ready task and see which ones are waiting. Drag the handles to set priorities. Click the status on a block to update its progress.'],
+    ['Jump to the relevant workspace', 'Linked workspace', 'Select a block, choose a workspace in Details, and click the link on the block to open it. Add context in Side note or drop reference images onto the board.'],
+  ]],
   schematic: ['Schematic', [
     ['Place a part', 'Components', 'Open Components, choose a part, and click the canvas where you want it. The preview follows the cursor until you place it.'],
     ['Connect pins', 'Pins', 'Hover to see the pin name. Click the source pin and then click the destination pin to create a wire.'],

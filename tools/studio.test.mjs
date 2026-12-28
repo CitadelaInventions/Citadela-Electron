@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { strFromU8, zipSync, strToU8 } from 'fflate';
 import { readProject, writeProject } from '../src/projectStudio.js';
+import { newPlanningBlock, normalizePlanning, planningExample, planningLinkError, planningSequence } from '../src/planningModel.js';
 import { gearContactOutlines, gearContacts, gearManufacturingProfiles } from '../src/mechanicalStudio.js';
 import { DEFAULT_STOCK, planCncDesign } from '../src/cncDesignModel.js';
 import { moistAir, resizePosition } from '../src/modelStudio.js';
@@ -41,10 +42,28 @@ invalid.dispose();
 
 const source = { 'circuits/schematic.json': '{"components":[]}', 'ide/main.py': 'print("hello")',
   'pcb/source/copper.gbr': Uint8Array.of(10, 20, 255), 'cnc/program.nc': 'G21\nG1 X1' };
+const plan = planningExample();
+assert.match(planningLinkError(plan, 'verification', 'hardware', 'sequence'), /circular sequence/);
+assert.equal(planningLinkError(plan, 'verification', 'hardware', 'reference'), '');
+assert.match(planningLinkError(plan, 'design-phase', 'hardware', 'reference'), /different blocks/);
+const sequence = planningSequence(plan, ['board', 'verification', 'control', 'hardware']);
+assert.deepEqual(sequence.map(({ block }) => block.id), plan.order);
+assert.deepEqual(sequence[1].blockedBy.map(({ id }) => id), ['hardware']);
+plan.blocks.find(({ id }) => id === 'hardware').status = 'done';
+assert.equal(planningSequence(plan)[1].blockedBy.length, 0);
+const image = newPlanningBlock('image', 'image', 0, 0, { image: 'data:image/png;base64,abcd' });
+plan.blocks.push(image, newPlanningBlock('bad-image', 'image', 0, 0, { image: 'data:image/svg+xml;base64,abcd' }));
+plan.arrows.push({ id: 'loop', from: 'verification', to: 'hardware', kind: 'sequence', notes: 'Feedback' });
+const normalizedPlan = normalizePlanning(plan);
+assert.equal(normalizedPlan.arrows.at(-1).kind, 'reference');
+assert.equal(normalizedPlan.blocks.find(({ id }) => id === 'image').image, image.image);
+assert.equal(normalizedPlan.blocks.find(({ id }) => id === 'bad-image').image, '');
+source['planning/board.json'] = JSON.stringify(normalizedPlan);
 const packed = readProject(writeProject('Multidisciplinary test', source));
 assert.deepEqual(Object.keys(packed.files), Object.keys(source));
 assert.deepEqual(packed.files['pcb/source/copper.gbr'], source['pcb/source/copper.gbr']);
 assert.equal(strFromU8(packed.files['ide/main.py']), source['ide/main.py']);
+assert.deepEqual(normalizePlanning(JSON.parse(strFromU8(packed.files['planning/board.json']))), normalizedPlan);
 assert.throws(() => writeProject('Unsafe', { '../outside': 'bad' }), /invalid/i);
 assert.throws(() => readProject(zipSync({ '../outside': strToU8('bad') })), /invalid/i);
 const a = { teeth: 24, module: 2, width: 10, x: 0, y: 0, material: 'Steel' };

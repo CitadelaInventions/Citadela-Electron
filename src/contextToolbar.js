@@ -3,6 +3,8 @@ const action = (id, label) => ({ selector: from(id), label });
 const inPane = (pane, selector, label) => ({ selector: `#${pane}Viewport ${selector}`, label });
 
 const controls = {
+  planning: [inPane('planning', '.planning-toolbar [data-plan="add-task"]'), inPane('planning', '.planning-toolbar [data-plan="connect"]'),
+    inPane('planning', '[data-plan="fit"]', 'Fit board')],
   preview: [action('inspectElectrons', 'Inspect electrons'), action('resetView', 'Fit circuit')],
   ide: [action('ideBoard', 'Board'), action('idePort', 'Board port'), action('ideCompile'),
     action('ideUpload'), action('ideFlashPython')],
@@ -24,7 +26,7 @@ const controls = {
   project: [inPane('project', '[data-project="open"]'), inPane('project', '[data-project="save"]'),
     inPane('project', '[data-project="attach"]')],
 };
-const labels = { preview: 'Physics', ide: 'IDE', designer: 'CNC Designer', cnc: 'CNC', plotter: 'Plotter', optical: 'Optical',
+const labels = { planning: 'Planning', preview: 'Physics', ide: 'IDE', designer: 'CNC Designer', cnc: 'CNC', plotter: 'Plotter', optical: 'Optical',
   mechanical: 'Mechanical', engineering: 'Engineering', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project' };
 
 export function createContextToolbar(bar, circuit) {
