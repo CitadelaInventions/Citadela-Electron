@@ -408,6 +408,8 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
       }
     },
     refreshBench, sync, snapshot: sketchSnapshot,
+    sourceText: source,
+    replaceSource(text) { if (typeof text === 'string' && text.length <= 100_000) replace(text); },
     insertText(text) {
       const selection = editor.state.selection.main;
       if (editor.state.doc.length - (selection.to - selection.from) + text.length > 100_000) {

@@ -949,7 +949,8 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     importStep,
     addReference(asset) {
       if ((documentModel.references?.length ?? 0) >= 8) throw new Error('Engineering can store up to eight mesh references.');
-      change(() => { (documentModel.references ??= []).push({ name: asset.name, size: asset.size, mesh: asset.mesh }); });
+      if (asset.mesh.length > 216000) throw new Error('Engineering references support up to 24,000 triangles. Open this mesh in 3D Modeling.');
+      change(() => { (documentModel.references ??= []).push({ name: asset.name, size: asset.size, mesh: Array.from(asset.mesh) }); });
       drawReferences(); sketchMode = false; syncSketchMode(); fitView();
       status.textContent = asset.name + ' added as a mesh reference.';
     },

@@ -16,7 +16,9 @@ const validId = (id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(i
 const within = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const cleanText = (value, limit) => typeof value === 'string' ? value.slice(0, limit) : '';
 const choose = (options, key, fallback) => Object.hasOwn(options, key) ? key : fallback;
-const blank = () => ({ version: 1, blocks: [], arrows: [], order: [] });
+const blank = () => ({ version: 1, id: crypto.randomUUID(), blocks: [], arrows: [], order: [] });
+export const reminderStamp = (value) => typeof value === 'string' && Number.isFinite(Date.parse(value))
+  ? new Date(value).toISOString() : '';
 
 export function newPlanningBlock(id, kind, x, y, input = {}) {
   const [width, height] = { task: [224, 132], note: [224, 132], text: [224, 102], shape: [160, 112],
@@ -31,6 +33,7 @@ export function normalizePlanning(input) {
     throw new Error('This planning board has an unsupported format.');
   }
   const board = blank(), byId = new Map(), arrowIds = new Set();
+  if (validId(input.id)) board.id = input.id;
   let remainingImages = planningLimits.images;
   for (const raw of input.blocks.slice(0, planningLimits.blocks)) {
     if (!validId(raw?.id) || byId.has(raw.id) || !Object.hasOwn(planningKinds, raw.kind)) continue;
@@ -41,6 +44,12 @@ export function normalizePlanning(input) {
     block.notes = cleanText(raw.notes, 4000);
     block.tab = choose(planningTabs, raw.tab, '');
     block.status = choose(planningStatuses, raw.status, 'todo');
+    if (isPlanningTask(block)) {
+      block.deadline = reminderStamp(raw.deadline);
+      block.reminderAt = reminderStamp(raw.reminderAt);
+      block.reminder = raw.reminder === true;
+      block.notice = cleanText(raw.notice, 240);
+    }
     block.color = choose(planningColors, raw.color, block.color);
     block.shape = choose(planningShapes, raw.shape, 'rectangle');
     if (block.kind === 'image' && typeof raw.image === 'string' && raw.image.length <= remainingImages &&

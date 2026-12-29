@@ -2,12 +2,16 @@ import './planning.css';
 import { createPlanningCanvas } from './planningCanvas.js';
 import { decodeArtworkImage } from './cncArtwork.js';
 import { isConnectable, isPlanningTask, newPlanningBlock, normalizePlanning, planningColors, planningExample, planningKinds,
-  planningLimits, planningLinkError, planningSequence, planningShapes, planningStatuses, planningStorage, planningTabs } from './planningModel.js';
+  planningLimits, planningLinkError, planningSequence, planningShapes, planningStatuses, planningStorage, planningTabs, reminderStamp } from './planningModel.js';
 
 const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const options = (values, current) => Object.entries(values).map(([id, name]) =>
   `<option value="${id}"${id === current ? ' selected' : ''}>${escape(name)}</option>`).join('');
 const labelOf = (block) => block?.title || planningKinds[block?.kind] || 'Block';
+const localInputTime = (stamp) => {
+  const date = new Date(stamp || NaN);
+  return Number.isFinite(date.valueOf()) ? new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+};
 const icons = {
   task: 'M12 5v14m-7-7h14', note: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8 8h8m-8 4h5', text: 'M5 8V5h14v3M12 5v14m-4 0h8',
   shape: 'M12 3 21 12l-9 9L3 12z', section: 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',
@@ -31,7 +35,7 @@ async function encodePlanningImage(file) {
   return { data: canvas.toDataURL('image/webp', .82), ratio: canvas.width / canvas.height };
 }
 
-export function createPlanningStudio(panel, initial, openTab) {
+export function createPlanningStudio(panel, initial, openTab, syncReminders) {
   panel.innerHTML = `<aside class="planning-sidebar" aria-label="Planning details">
     <header class="planning-sidebar-head"><h2>Project plan</h2><output class="planning-progress"></output>
       <progress class="planning-progress-bar" max="1" value="0" aria-label="Task completion"></progress></header>
@@ -82,7 +86,7 @@ export function createPlanningStudio(panel, initial, openTab) {
   const toolButton = (name) => find(`.planning-toolbar [data-plan="${name}"]`);
   const undo = [], redo = [];
   let board, side = 'details', selected, arrowId, from, choosing = false, linkKind = 'sequence';
-  let saveError = false, fitted = false, generation = 0, reorderId;
+  let saveError = false, fitted = false, generation = 0, reorderId, reminderQueue = Promise.resolve();
   const blockBy = (id) => board.blocks.find((block) => block.id === id);
   const selectedBlock = () => blockBy(selected);
   const selectedArrow = () => board.arrows.find(({ id }) => id === arrowId);
@@ -100,6 +104,13 @@ export function createPlanningStudio(panel, initial, openTab) {
   function persist() {
     try { localStorage.setItem(planningStorage, JSON.stringify(board)); saveError = false; }
     catch { saveError = true; report('The plan is in memory. Save a CI2E project to keep it.'); }
+    if (syncReminders) {
+      const { id, blocks } = board;
+      const tasks = blocks.filter((block) => isPlanningTask(block) && block.status !== 'done' && block.reminder &&
+        (block.reminderAt || block.deadline)).map((block) => ({ id: block.id, when: block.reminderAt || block.deadline,
+        title: block.title || 'Citadela Planning', message: block.notice || (block.deadline ? 'Deadline ' + new Date(block.deadline).toLocaleString() : 'Planning reminder') }));
+      reminderQueue = reminderQueue.catch(() => {}).then(() => syncReminders(id, tasks)).catch((error) => report(error.message));
+    }
   }
   function record(next, { repaint = true } = {}) {
     undo.push(board);
@@ -158,6 +169,13 @@ export function createPlanningStudio(panel, initial, openTab) {
       ${block.kind === 'section' ? '' : `<label>${block.kind === 'image' ? 'Image description' : 'On the board'}<textarea name="block-text" maxlength="2000" rows="2" placeholder="Add text">${escape(block.text)}</textarea></label>`}
       ${noteEditor('block-notes', block.notes)}
       ${trackable ? `<label>Status<select name="block-status">${options(planningStatuses, block.status)}</select></label>` : ''}
+      ${trackable ? `<fieldset class="planning-reminders"><legend>Schedule</legend>
+        <label>Deadline <input type="datetime-local" name="block-deadline" value="${localInputTime(block.deadline)}"></label>
+        <label class="planning-notify"><input type="checkbox" name="block-reminder" ${block.reminder ? 'checked' : ''}> Windows notification</label>
+        ${block.reminder ? `<label>Remind me at <input type="datetime-local" name="block-reminderAt" value="${localInputTime(block.reminderAt)}"></label>
+        <label>Notification message <textarea name="block-notice" maxlength="240" rows="2">${escape(block.notice)}</textarea></label>
+        <small>${block.reminderAt ? 'A reminder is scheduled for the selected time.' : block.deadline ? 'The notification is scheduled for the deadline.' : 'Set a reminder time or deadline.'}</small>` : ''}
+        </fieldset>` : ''}
       ${shape ? `<label>Shape<select name="block-shape">${options(planningShapes, block.shape)}</select></label>` : ''}
       <label>Linked workspace<select name="block-tab"><option value="">None</option>${options(planningTabs, block.tab)}</select></label>
       <fieldset class="planning-colors"><legend>Color</legend>${Object.entries(planningColors).map(([id, name]) =>
@@ -330,7 +348,7 @@ export function createPlanningStudio(panel, initial, openTab) {
         report('The board has reached its image budget.'); return;
       }
       const { id, x, y, status, ...settings } = block;
-      add(block.kind, x + 36, y + 36, false, { ...settings, status: 'todo' });
+      add(block.kind, x + 36, y + 36, false, { ...settings, status: 'todo', reminder: false, reminderAt: '' });
     } else if (action === 'color' && block) blockUpdate(block, { color: button.dataset.color });
     else if (action === 'fit') canvas.fit(true);
     else if (action === 'zoom-out' || action === 'zoom-in') canvas.zoom(action === 'zoom-in' ? 1.2 : 1 / 1.2, undefined, true);
@@ -349,7 +367,8 @@ export function createPlanningStudio(panel, initial, openTab) {
     if (name === 'planning-link-kind') linkKind = value;
     if (block && name?.startsWith('block-')) {
       const key = name.slice(6);
-      blockUpdate(block, { [key]: value }, !['title', 'text', 'notes'].includes(key));
+      const change = ['deadline', 'reminderAt'].includes(key) ? reminderStamp(value) : key === 'reminder' ? event.target.checked : value;
+      blockUpdate(block, { [key]: change }, !['title', 'text', 'notes', 'notice'].includes(key));
     }
     if (arrow && name === 'arrow-notes') arrowUpdate(arrow, { notes: value }, false);
     if (name === 'block-notes' || name === 'arrow-notes') inspector.querySelector('[data-note-preview]').textContent = value || 'No side note yet.';
@@ -435,6 +454,18 @@ export function createPlanningStudio(panel, initial, openTab) {
   catch (error) { board = normalizePlanning(null); draw(); report(error.message); }
   return {
     load, show, history, snapshot: () => board,
+    revealTask: (plan, id) => {
+      if (board.id !== plan || !blockBy(id)) return false;
+      select(id, undefined, true);
+      return true;
+    },
+    remote(action, input) {
+      if (action === 'new') { add('task', undefined, undefined, false, { title: input.title }); return; }
+      const task = blockBy(input.id);
+      if (!isPlanningTask(task)) throw new Error('This task is no longer on the board.');
+      if (action === 'select') select(task.id, undefined, true);
+      if (action === 'edit') blockUpdate(task, input.changes);
+    },
     importImage: (file) => importImages([file]),
     addText(text, title) {
       if (text.length > 2000) throw new Error('Select up to 2,000 characters for a Planning text block.');

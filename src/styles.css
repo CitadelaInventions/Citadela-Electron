@@ -2011,3 +2011,6 @@ html, body, .app-shell, .workspace, .optical-viewport, .project-area { overflow:
   .view-tabs-group { flex-wrap: wrap; row-gap: 2px; }
   .view-tabs-group .view-tab { padding-inline: 5px; }
 }
+.gear-stress-legend { display: grid; gap: 4px; padding: 6px 0 3px; color: #355a52; font-size: 11px; }
+.gear-stress-legend i { height: 7px; border-radius: 6px; background: linear-gradient(90deg, #302db1, #277bea, #28d9d4, #e3ec50, #ff9629, #f33e30, #fff0bd); }
+.gear-stress-legend small { display: flex; justify-content: space-between; }

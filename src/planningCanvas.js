@@ -109,10 +109,12 @@ export function createPlanningCanvas(canvas, callbacks) {
     const title = button('select-block', '');
     title.className = 'planning-block-title';
     const text = document.createElement('p'), image = document.createElement('img'), go = button('open-linked', '');
+    const footer = document.createElement('div'), deadline = document.createElement('time');
+    footer.className = 'planning-block-footer'; deadline.className = 'planning-due';
     text.className = 'planning-block-copy';
     image.className = 'planning-block-image'; image.hidden = true; image.draggable = false;
     go.className = 'planning-block-link';
-    surface.append(head, title, text, image, go);
+    footer.append(go, deadline); surface.append(head, title, text, image, footer);
     const input = button('port-in', ''), output = button('port-out', '');
     input.className = 'planning-port planning-port-in';
     output.className = 'planning-port planning-port-out';
@@ -123,7 +125,7 @@ export function createPlanningCanvas(canvas, callbacks) {
     resize.title = 'Drag to resize';
     node.append(surface, input, output, resize);
     (block.kind === 'section' ? sections : cards).append(node);
-    return { node, title, text, image, go, status, input, output };
+    return { node, title, text, image, go, status, input, output, deadline, footer };
   }
   function makeWire(id) {
     const node = svg('g', { 'data-arrow': id, role: 'button', tabindex: '0' });
@@ -164,7 +166,7 @@ export function createPlanningCanvas(canvas, callbacks) {
     for (const block of board.blocks) {
       const item = blockNodes.get(block.id) ?? makeCard(block);
       blockNodes.set(block.id, item);
-      const { node, title, text, image, go, status, input, output } = item;
+      const { node, title, text, image, go, status, input, output, deadline, footer } = item;
       node.dataset.color = block.color;
       node.dataset.shape = block.shape;
       node.dataset.status = block.status;
@@ -180,6 +182,16 @@ export function createPlanningCanvas(canvas, callbacks) {
       go.hidden = !block.tab;
       go.textContent = block.tab ? planningTabs[block.tab] + ' ↗' : '';
       go.setAttribute('aria-label', block.tab ? 'Open ' + planningTabs[block.tab] + ' for ' + title.textContent : '');
+      const scheduled = block.deadline && isPlanningTask(block);
+      deadline.hidden = !scheduled;
+      footer.hidden = !scheduled && !block.tab;
+      if (scheduled) {
+        const due = new Date(block.deadline);
+        deadline.dateTime = block.deadline;
+        deadline.title = due.toLocaleString();
+        deadline.textContent = 'Due ' + due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        deadline.toggleAttribute('data-overdue', due < new Date() && block.status !== 'done');
+      }
       status.textContent = planningStatuses[block.status];
       status.ariaLabel = 'Change status for ' + title.textContent + ' (' + status.textContent + ')';
       input.ariaLabel = 'Connect to ' + title.textContent;

@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import os from 'node:os';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { _electron as electron } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
+
+const profile = await mkdtemp(path.join(os.tmpdir(), 'ct-phone-'));
+const root = path.resolve(import.meta.dirname, '..'), executable = process.argv[2];
+let app;
+try {
+  app = await electron.launch({
+    executablePath: executable ?? path.join(root, 'node_modules/electron/dist/electron.exe'),
+    args: [...(executable ? [] : ['.']), `--user-data-dir=${profile}`], cwd: root,
+  });
+  const page = await firstWorkspaceWindow(app);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.waitForFunction(() => document.body?.dataset.startup === 'ready');
+  await app.evaluate(({ Notification }) => {
+    globalThis.testToasts = [];
+    Notification.prototype.show = function () { globalThis.testToasts.push(this.body); };
+  });
+  await page.locator('#planningTab').click();
+  const planning = page.locator('#planningViewport');
+  await planning.getByRole('button', { name: 'Try an example', exact: true }).click();
+  await planning.getByRole('button', { name: 'Input hardware', exact: true }).click();
+  await planning.getByLabel('Windows notification').check();
+  await planning.getByLabel('Notification message').fill('Review the connector layout');
+  await planning.getByLabel('Notification message').blur();
+  const earlier = new Date(Date.now() - 60000);
+  const local = new Date(earlier - earlier.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  await planning.getByLabel('Remind me at').fill(local);
+  await planning.getByLabel('Remind me at').blur();
+  for (let count = 0; count < 50; count++) {
+    if (await app.evaluate(() => globalThis.testToasts.includes('Review the connector layout'))) break;
+    if (count === 49) throw new Error('The saved Planning reminder did not produce its Windows notification.');
+    await new Promise((resolve) => setTimeout(resolve, 55));
+  }
+  await page.locator('#phoneAccessButton').click();
+  const dialog = page.getByRole('dialog', { name: 'Phone Access' });
+  await dialog.getByLabel('Network name').fill('Citadela test network');
+  await dialog.getByLabel('Password').fill('local-test-password');
+  await dialog.getByRole('button', { name: 'Make Wi-Fi QR' }).click();
+  await dialog.getByRole('img', { name: 'Wi-Fi join QR' }).waitFor();
+  await dialog.getByLabel('PC network address').selectOption('127.0.0.1');
+  await dialog.getByRole('button', { name: 'Start Phone Access' }).click();
+  await dialog.getByRole('img', { name: 'Citadela phone pairing QR' }).waitFor();
+  const url = await dialog.getByLabel('Phone pairing link').inputValue(), origin = new URL(url).origin;
+  assert.equal((await fetch(origin + '/state')).status, 401);
+  assert.equal((await fetch(origin + '/pair', { method: 'POST', headers: { Origin: 'https://other.invalid',
+    'Content-Type': 'application/json' }, body: JSON.stringify({ key: new URLSearchParams(new URL(url).hash.slice(1)).get('pair') }) })).status, 403);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const opened = app.waitForEvent('window');
+  await app.evaluate(({ BrowserWindow }, url) => {
+    globalThis.phoneTestWindow = new BrowserWindow({ width: 410, height: 820, show: true, webPreferences: { sandbox: true } });
+    void globalThis.phoneTestWindow.loadURL(url);
+  }, url);
+  const phone = await opened;
+  await phone.getByRole('heading', { name: 'Planning', exact: true }).waitFor();
+  await phone.getByLabel('New task').fill('Pairing checklist');
+  await phone.getByRole('button', { name: 'Add task', exact: true }).click();
+  await planning.getByRole('button', { name: 'Pairing checklist', exact: true }).waitFor();
+  await phone.getByLabel('Workspace', { exact: true }).selectOption('plotter');
+  await phone.getByRole('heading', { name: 'Plotter Scribble', exact: true }).waitFor();
+  const frame = phone.locator('#screen img');
+  await phone.waitForFunction(() => document.querySelector('#screen img').naturalWidth > 100);
+  const img = await frame.boundingBox();
+  await phone.mouse.move(img.x + img.width * .42, img.y + img.height * .44);
+  await phone.mouse.down();
+  await phone.mouse.move(img.x + img.width * .57, img.y + img.height * .53, { steps: 8 });
+  await phone.mouse.up();
+  await page.locator('#plotterViewport [data-stroke]').first().waitFor();
+  await page.locator('#cncTab').click();
+  await phone.getByRole('heading', { name: 'CNC Machine', exact: true }).waitFor();
+  assert.equal(await phone.getByRole('button', { name: 'Home machine', exact: true }).isEnabled(), false);
+  const cookies = await phone.context().cookies(origin);
+  const session = cookies.find(({ name }) => name === 'ctPhone');
+  assert.ok(session?.httpOnly);
+  const blocked = await fetch(origin + '/action', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json',
+    Cookie: `ctPhone=${session.value}` }, body: JSON.stringify({ view: 'cnc', action: 'cnc-motion', data: { action: 'home', confirm: true } }) });
+  assert.equal(blocked.status, 400);
+  await page.locator('#phoneAccessButton').click();
+  await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await app.evaluate(() => globalThis.phoneTestWindow.close());
+  await page.locator('#mechanicalTab').click();
+  await page.locator('#mechanicalViewport .gear-stress-spread').first().waitFor();
+  await page.locator('#mechanicalViewport').getByLabel('Transparent selected gear').check();
+  assert.equal(await page.locator('#mechanicalViewport g[data-gear]').first().getAttribute('opacity'), '.13');
+  await page.locator('#modelTab').click();
+  const model = page.locator('#modelViewport');
+  await model.getByRole('button', { name: /Shape catalog/ }).click();
+  await model.getByRole('button', { name: 'Box', exact: true }).click();
+  const viewport = await model.locator('.studio-canvas').boundingBox();
+  await page.mouse.click(viewport.x + viewport.width * .49, viewport.y + viewport.height * .62);
+  await model.getByRole('tab', { name: 'Sculpt', exact: true }).click();
+  await model.getByLabel('Sculpt tool', { exact: true }).selectOption('twist');
+  const apply = model.getByRole('button', { name: 'Apply sculpt', exact: true });
+  await page.waitForFunction(() => !document.querySelector('[data-model=sculpt-apply]').disabled);
+  assert.doesNotMatch(await model.getByLabel('Active body').locator('option:checked').textContent(), /sculpted/);
+  await apply.click();
+  await model.getByLabel('Active body').locator('option:checked').filter({ hasText: /sculpted/ }).waitFor({ state: 'attached' });
+  await model.getByRole('button', { name: 'Undo sculpt' }).click();
+  assert.doesNotMatch(await model.getByLabel('Active body').locator('option:checked').textContent(), /sculpted/);
+  assert.deepEqual(errors, []);
+  console.log('Planning reminders, pairing, live workspace changes, phone drawing, motion interlock, stress view and sculpt apply/undo passed.');
+} finally {
+  await app?.close();
+  await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+}

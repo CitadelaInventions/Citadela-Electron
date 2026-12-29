@@ -33,6 +33,8 @@ import { collectWorkspace, docSources } from './documentationSources.js';
 import { draftProjectDocumentation } from './documentationAi.js';
 import { grabCanvas } from './workspaceMedia.js';
 import { mediaData } from './documentationModel.js';
+import { installWorkbenchPhone } from './workbenchPhone.js';
+import { readSolidWorkspace, solidWorkspaceStorage, writeSolidWorkspace } from './solidArchive.js';
 import { createPlanningStudio } from './planningStudio.js';
 import { normalizePlanning, planningStorage } from './planningModel.js';
 import { createAccountsStudio } from './accountsStudio.js';
@@ -288,6 +290,8 @@ const additionalViews = { planning: 'Project planning', documentation: 'Document
 let plotterStudio;
 let mechanicalStudio, modelStudio, loadingModel, projectStudio, planningStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft, browserStudio;
 let documentationStudio, documentationDraft, captureRequest;
+let phoneAccess;
+let modelDraft;
 let pcbSelectedId = null;
 let pcb3DNeedsUpdate = false;
 let pcbSelectedTraceId = null;
@@ -590,9 +594,10 @@ function switchView(next) {
   status(next === 'preview' ? '3D physics preview' : next === 'schematic'
     ? 'Schematic editor' : next === 'cnc' ? 'CNC simulation' : next === 'designer' ? 'CNC Designer'
       : next === 'optical' ? 'Optical mill inspection' : next === 'ide' ? 'Citadela IDE' : additionalViews[next] ?? 'PCB placement');
+  phoneAccess?.sync(true);
 }
 
-const modelStorageKey = 'citadela-solid-studio-v1';
+const modelStorageKey = solidWorkspaceStorage;
 function storedStudio(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 }
@@ -619,7 +624,7 @@ function getProjectStudio() {
     capture() {
       const { pcb, ...circuit } = doc;
       const { source, pythonSource, ...ideData } = ide?.snapshot() ?? {};
-      const { bodies, air } = modelStudio?.snapshot() ?? storedStudio(modelStorageKey) ?? {};
+      const { bodies, air } = modelStudio?.portable() ?? modelDraft ?? storedStudio(modelStorageKey) ?? {};
       const job = cnc?.snapshot();
       return { [keys.plan]: json(planningStudio?.snapshot() ?? storedStudio(planningStorage)),
         [keys.documentation]: json(documentationStudio?.snapshot() ?? documentationDraft),
@@ -661,8 +666,9 @@ function getProjectStudio() {
       if (engineeringStudio) engineeringStudio.load(engineering);
       else try { localStorage.setItem(engineeringStorage, json(engineering)); } catch {}
 
+      modelDraft = solids;
       if (modelStudio) modelStudio.load(solids);
-      else try { localStorage.setItem(modelStorageKey, json(solids)); } catch { /* use the open workspace */ }
+      else void writeSolidWorkspace(solids).catch(() => {});
       return Object.values(keys);
     },
   });
@@ -686,8 +692,8 @@ function getMechanicalStudio() {
 }
 function getModelStudio() {
   if (modelStudio) return Promise.resolve(modelStudio);
-  loadingModel ??= import('./modelStudio.js').then(({ createModelStudio }) => {
-    modelStudio = createModelStudio($('modelViewport'), $('aeroViewport'), downloadFile, registerGlow);
+  loadingModel ??= Promise.all([import('./modelStudio.js'), readSolidWorkspace().catch(() => null)]).then(([{ createModelStudio }, saved]) => {
+    modelStudio = createModelStudio($('modelViewport'), $('aeroViewport'), downloadFile, registerGlow, modelDraft ?? saved);
     return modelStudio;
   }).catch((error) => { loadingModel = null; throw error; });
   return loadingModel;
@@ -708,7 +714,7 @@ function getEngineeringStudio() {
 
 async function documentationMediaFor(view, preview) {
   if (view === 'model' || view === 'aero') {
-    const saved = modelStudio?.snapshot() ?? storedStudio(modelStorageKey);
+    const saved = modelStudio?.snapshot() ?? modelDraft ?? await readSolidWorkspace().catch(() => null);
     if (preview && !saved?.bodies?.length) return null;
     const studio = await getModelStudio();
     return studio.capture(view);
@@ -787,7 +793,7 @@ function showStudio(view) {
     browserStudio.show();
   }
   if (view === 'planning') {
-    planningStudio ??= createPlanningStudio($('planningViewport'), storedStudio(planningStorage), switchView);
+    planningStudio ??= createPlanningStudio($('planningViewport'), storedStudio(planningStorage), switchView, window.planningReminders?.sync);
     planningStudio.show();
   }
   if (view === 'documentation') {
@@ -3743,6 +3749,22 @@ if (!previewOnly) installProjectHome({
     switchView('planning');
   },
 });
+if (!previewOnly) {
+  phoneAccess = installWorkbenchPhone({ activeView: () => activeTab, switchView,
+    getPlanning: () => planningStudio, getSketch: () => ide?.sourceText() ?? '', setSketch: (value) => ide?.replaceSource(value),
+    placeShape: async (name) => {
+      if (!['Box', 'Sphere', 'Cylinder'].includes(name)) throw new Error('Choose a supported shape.');
+      const studio = await getModelStudio();
+      if (activeTab === 'model') studio.importAsset({ shape: name, name, size: [20, 20, 20] });
+    } });
+  window.planningReminders?.onOpen(({ plan, task, title }) => {
+    if (document.body.classList.contains('on-launch')) { status(title || 'Planning reminder'); return; }
+    switchView('planning');
+    if (!planningStudio?.revealTask(plan, task)) status(title || 'Planning reminder');
+  });
+  window.planningReminders?.onNotice(({ title, message }) => status([title, message].filter(Boolean).join(' · ')));
+  window.planningReminders?.ready();
+}
 installNumericSliders();
 installInterfaceMotion($('interfaceMotion'));
 const registerGlow = installGlowMotion();

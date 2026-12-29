@@ -44,7 +44,7 @@ export function gearModelAssets(gears, outline) {
   });
 }
 
-export function createGearScene(host, outline, contactLines, actions) {
+export function createGearScene(host, outline, contactLines, actions, thermalColor) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
   renderer.domElement.tabIndex = 0;
@@ -179,7 +179,7 @@ export function createGearScene(host, outline, contactLines, actions) {
     return solid;
   }
 
-  function update(gears, selected, contacts) {
+  function update(gears, selected, contacts, stressOnly = false) {
     const ids = new Set(gears.map(({ id }) => id));
     for (const [id, entry] of objects) if (!ids.has(id)) { clearEntry(entry.mesh); objects.delete(id); }
     for (const gear of gears) {
@@ -194,18 +194,52 @@ export function createGearScene(host, outline, contactLines, actions) {
       entry.mesh.userData.gear = gear;
       entry.mesh.rotation.y = -gear.angle;
       entry.mesh.material.emissiveIntensity = gear.id === selected ? .25 : 0;
-      entry.mesh.children[0].visible = gear.id === selected;
+      const ghost = stressOnly && gear.id === selected;
+      if (entry.mesh.material.transparent !== ghost) entry.mesh.material.needsUpdate = true;
+      entry.mesh.material.transparent = ghost;
+      entry.mesh.material.opacity = ghost ? .13 : 1;
+      entry.mesh.material.depthWrite = !ghost;
+      entry.mesh.children[0].visible = gear.id === selected && !ghost;
     }
     for (const line of stress.children) { line.geometry.dispose(); line.material.dispose(); }
     stress.clear();
     for (const pair of contacts) {
-      const { color, segments } = contactLines(pair);
-      for (const { gear, points } of segments) {
-        const coords = points.flatMap(({ x, y }) => [x, gear.width + .25, y]);
-        const line = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(coords, 3)),
-          new THREE.LineBasicMaterial({ color, depthTest: false }));
-        line.renderOrder = 5;
-        stress.add(line);
+      const { segments } = contactLines(pair);
+      for (const { gear, edges, spread } of segments) {
+        const coords = [], colors = [], linePoints = [], lineColors = [];
+        const color = new THREE.Color(), top = gear.width + .15;
+        const surface = (point, distance, height) => {
+          const dx = gear.x - point.x, dy = gear.y - point.y, length = Math.hypot(dx, dy) || 1;
+          return [point.x + dx * distance / length, height, point.y + dy * distance / length];
+        };
+        const heat = (stress, fade, opacity) => {
+          color.set(thermalColor(stress * fade));
+          return [color.r, color.g, color.b, opacity];
+        };
+        for (const { point, next, stress: load } of edges) {
+          const stops = [[0, 1, .95], [.32, .62, .83], [.67, .27, .54], [1, .01, 0]];
+          for (let index = 1; index < stops.length; index++) {
+            const [distanceA, fadeA, alphaA] = stops[index - 1], [distanceB, fadeB, alphaB] = stops[index];
+            const pa = surface(point, spread * distanceA, top), pb = surface(next, spread * distanceA, top);
+            const pc = surface(point, spread * distanceB, top), pd = surface(next, spread * distanceB, top);
+            const a = heat(load, fadeA, alphaA), b = heat(load, fadeB, alphaB);
+            coords.push(...pa, ...pb, ...pc, ...pc, ...pb, ...pd);
+            colors.push(...a, ...a, ...b, ...b, ...a, ...b);
+          }
+          linePoints.push(...surface(point, 0, top + .04), ...surface(next, 0, top + .04));
+          const strength = heat(load, 1, 1).slice(0, 3);
+          lineColors.push(...strength, ...strength);
+        }
+        const patch = new THREE.Mesh(new THREE.BufferGeometry()
+          .setAttribute('position', new THREE.Float32BufferAttribute(coords, 3))
+          .setAttribute('color', new THREE.Float32BufferAttribute(colors, 4)),
+        new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+        const line = new THREE.LineSegments(new THREE.BufferGeometry()
+          .setAttribute('position', new THREE.Float32BufferAttribute(linePoints, 3))
+          .setAttribute('color', new THREE.Float32BufferAttribute(lineColors, 3)),
+        new THREE.LineBasicMaterial({ vertexColors: true, depthWrite: false }));
+        patch.renderOrder = 5; line.renderOrder = 6;
+        stress.add(patch, line);
       }
     }
     const center = gears.find(({ id }) => id === selected) ?? gears[0];

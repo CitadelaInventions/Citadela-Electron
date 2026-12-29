@@ -137,3 +137,16 @@ contextBridge.exposeInMainWorld('citadelaFiles', {
 contextBridge.exposeInMainWorld('engineeringCAD', { run: (model, action) => ipcRenderer.invoke('cad:exact', model, action) });
 contextBridge.exposeInMainWorld('documentationAI', (request) => ipcRenderer.invoke('documentation:generate', request));
 contextBridge.exposeInMainWorld('documentationPDF', (html) => ipcRenderer.invoke('documentation:pdf', html));
+contextBridge.exposeInMainWorld('planningReminders', {
+  sync: (plan, tasks) => ipcRenderer.invoke('planning-reminders:sync', plan, tasks),
+  ready: () => ipcRenderer.send('planning-reminders:ready'),
+  onOpen(callback) { ipcRenderer.on('planning-reminders:open', (_event, task) => callback(task)); },
+  onNotice(callback) { ipcRenderer.on('planning-reminders:notice', (_event, task) => callback(task)); },
+});
+contextBridge.exposeInMainWorld('workbenchPhone', {
+  control: (action, input) => ipcRenderer.invoke('phone:control', action, input),
+  state: (data, surface) => ipcRenderer.send('phone:state', data, surface),
+  pointer: (motion) => ipcRenderer.invoke('phone:pointer', motion),
+  response: (id, result) => ipcRenderer.send('phone:response', id, result),
+  onCommand(callback) { ipcRenderer.on('phone:command', (_event, id, command) => callback(id, command)); },
+});

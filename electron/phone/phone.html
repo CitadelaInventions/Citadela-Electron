@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Citadela Remote</title><link rel="stylesheet" href="/phone.css"><script defer src="/phone.js"></script></head>
+<body>
+  <header><div><strong>Citadela Electron</strong><small id="status" role="status">Connecting…</small></div>
+    <select id="workspaces" aria-label="Workspace" disabled></select></header>
+  <main>
+    <section id="pairing"><h1>Phone access</h1><p>Scan the current QR code shown in Citadela on your PC.</p></section>
+    <section id="workbench" hidden>
+      <div id="view-heading"><h1></h1><button id="touch-mode" type="button" hidden>Touch</button></div>
+      <div id="screen" hidden><img alt="Live desktop workspace"></div>
+      <section id="controls" aria-label="Workspace controls"></section>
+      <section id="planner" aria-label="Planning tasks" hidden></section>
+      <section id="machine" aria-label="CNC motion" hidden></section>
+    </section>
+  </main>
+</body>
+</html>

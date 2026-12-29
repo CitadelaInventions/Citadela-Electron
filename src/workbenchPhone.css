@@ -1,0 +1,14 @@
+.workbench-phone { width: min(660px, calc(100vw - 32px)); padding: 18px; color: #234d42; }
+.workbench-phone > header { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.workbench-phone h2, .workbench-phone h3 { margin: 0 0 9px; color: #1a584a; }
+.workbench-phone h3 { font-size: 15px; }
+.workbench-phone > p { margin: 0 0 12px; }
+.workbench-phone-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.workbench-phone-cards article { display: grid; align-content: start; gap: 8px; padding: 12px; border-radius: 12px; border: 1px solid #bfd9cf; background: #f3fbf7; }
+.workbench-phone form, .workbench-phone label { display: grid; gap: 6px; }
+.workbench-phone label { font-size: 12px; }
+.workbench-phone :is(input,select) { width: 100%; min-width: 0; padding: 7px; border: 1px solid #a9cdbf; border-radius: 7px; background: #fff; color: #204f44; }
+.workbench-phone img { width: 138px; height: 138px; object-fit: contain; justify-self: center; border-radius: 8px; }
+.workbench-phone output { display: block; min-height: 23px; margin-top: 6px; }
+.workbench-phone [hidden] { display: none; }
+@media (max-width: 550px) { .workbench-phone-cards { grid-template-columns: 1fr; } }

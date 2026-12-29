@@ -4,7 +4,10 @@ const { pathToFileURL } = require('node:url');
 const { startWindow } = require('./launchWindow.cjs');
 
 app.setName('Citadela Electron');
-if (process.platform === 'win32') app.commandLine.appendSwitch('force_high_performance_gpu');
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.citadela.electron');
+  app.commandLine.appendSwitch('force_high_performance_gpu');
+}
 
 const assets = path.join(__dirname, '..', 'assets');
 const workspace = path.join(__dirname, '..', 'dist', 'index.html');

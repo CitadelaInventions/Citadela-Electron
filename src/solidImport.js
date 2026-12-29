@@ -2,12 +2,10 @@ import * as THREE from 'three';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { unzipSync } from 'fflate';
+import { MAX_MESH_COORDINATES, MAX_MESH_TRIANGLES, validMeshCoordinates } from './solidArchive.js';
 
-export const MAX_MESH_COORDINATES = 216000;
+export { MAX_MESH_COORDINATES, validMeshCoordinates } from './solidArchive.js';
 export const modelExtensions = ['stl', 'obj', 'glb', 'gltf', 'ply', '3mf', 'fbx', 'dae', 'amf', '3ds', 'vtk'];
-export const validMeshCoordinates = (coordinates) => Array.isArray(coordinates) && coordinates.length >= 9 &&
-  coordinates.length <= MAX_MESH_COORDINATES && coordinates.length % 9 === 0 &&
-  coordinates.every((value) => Number.isFinite(value) && Math.abs(value) < .51);
 
 export function meshGeometry(coordinates) {
   const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(coordinates, 3));
@@ -18,23 +16,32 @@ export function meshGeometry(coordinates) {
 function solidFromScene(name, root) {
   const bounds = new THREE.Box3();
   const point = new THREE.Vector3();
-  let triangles = [];
   root.updateMatrixWorld(true);
   try {
+    let pairs = 0;
+    root.traverse((part) => {
+      if (!part.isMesh) return;
+      const count = part.geometry.index?.count ?? part.geometry.attributes.position.count;
+      pairs += count;
+      if (count % 3 || pairs * 3 > MAX_MESH_COORDINATES) {
+        throw new Error(`The mesh must contain at most ${MAX_MESH_TRIANGLES.toLocaleString('en-US')} triangles.`);
+      }
+    });
+    const triangles = new Float32Array(pairs * 3);
+    let at = 0;
     root.traverse((part) => {
       if (!part.isMesh) return;
       const { index, attributes } = part.geometry;
       const count = index?.count ?? attributes.position.count;
-      if (count % 3 || triangles.length + count * 3 > MAX_MESH_COORDINATES) throw new Error('The mesh must contain at most 24,000 triangles.');
       for (let vertex = 0; vertex < count; vertex += 1) {
         point.fromBufferAttribute(attributes.position, index ? index.getX(vertex) : vertex).applyMatrix4(part.matrixWorld);
         bounds.expandByPoint(point);
-        triangles.push(point.x, point.y, point.z);
+        triangles[at++] = point.x; triangles[at++] = point.y; triangles[at++] = point.z;
       }
     });
     const center = bounds.getCenter(point).toArray(), size = bounds.getSize(new THREE.Vector3()).toArray().map((n) => Math.max(.1, n));
     if (!triangles.length || size.some((length) => !Number.isFinite(length) || length > 500)) throw new Error('Choose a mesh up to 500 mm per axis.');
-    triangles = triangles.map((value, i) => Number(((value - center[i % 3]) / size[i % 3]).toFixed(6)));
+    for (let index = 0; index < triangles.length; index++) triangles[index] = (triangles[index] - center[index % 3]) / size[index % 3];
     if (!validMeshCoordinates(triangles)) throw new Error('The imported mesh contains invalid vertices.');
     return { name: name.replace(/\.[^.]+$/, '').slice(0, 80), shape: 'Imported mesh', size, mesh: triangles };
   } finally {

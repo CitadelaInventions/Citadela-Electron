@@ -92,7 +92,10 @@
 .planning-status-chip { padding: 3px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; border: 1px solid #d7e5df; border-radius: 10px; color: #48635e; background: #f0f5f2; font-size: 9px; font-weight: 650; transition: background var(--motion-fast), color var(--motion-fast); }
 .planning-block[data-status=pending] .planning-status-chip { background: #fff1d8; color: #7b5415; border-color: #ead4a6; }
 .planning-block[data-status=done] .planning-status-chip { background: #dff4e8; color: #166940; border-color: #b7deca; }
-.planning-block-link { grid-row: 4; width: fit-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 5px; border: 0; border-radius: 5px; color: #176f62; background: #edf8f4; font-size: 10px; font-weight: 680; }
+.planning-block-footer { grid-row: 4; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.planning-due { white-space: nowrap; color: #376457; font-size: 10px; }
+.planning-due[data-overdue] { color: #984832; }
+.planning-block-link { width: fit-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 5px; border: 0; border-radius: 5px; color: #176f62; background: #edf8f4; font-size: 10px; font-weight: 680; }
 .planning-block-link:hover { background: #d5eee7; }
 .planning-block-image { width: 100%; height: 100%; min-height: 0; object-fit: contain; object-position: center; }
 .planning-block[data-kind=note] .planning-block-surface { background: color-mix(in srgb, var(--planning-tint), white 49%); }
@@ -135,3 +138,6 @@
 @keyframes planning-enter { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: 0 0; } }
 @media (max-width: 920px) { #planningViewport { grid-template-columns: 216px minmax(0, 1fr); } .planning-toolbar { gap: 4px; } .planning-toolbar .pcb-tool { padding-inline: 7px; } }
 [data-interface-motion=reduced] #planningViewport *, [data-interface-motion=reduced] #planningViewport *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+.planning-reminders { display: grid; gap: 7px; border: 1px solid #c1d9d0; border-radius: 9px; color: #295b4e; padding: 8px; }
+.planning-reminders .planning-notify { display: flex; gap: 6px; align-items: center; }
+.planning-reminders small { color: #48675e; }

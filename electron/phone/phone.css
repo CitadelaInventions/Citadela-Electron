@@ -1,0 +1,29 @@
+:root { color-scheme: light; color: #173c34; background: #e9f4f0; font: 16px system-ui, sans-serif; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; }
+header { position: sticky; z-index: 3; top: 0; background: #155649; color: #fff; padding: 12px max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left));
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; box-shadow: 0 2px 12px #0e4b3935; }
+header strong, header small { display: block; } header small { color: #d7eee6; font-size: 11px; }
+h1 { margin: 0; font-size: 21px; } main { max-width: 760px; padding: 14px; margin: auto; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button, select { min-height: 42px; border: 1px solid #a6cdbf; border-radius: 9px; background: #f9fffc; padding: 7px 10px; }
+button { cursor: pointer; touch-action: manipulation; }
+button:active { background: #c9eadf; transform: scale(.97); } button:disabled { opacity: .48; }
+header select { color: #165748; font-size: 13px; max-width: 50%; }
+#view-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+#screen { border: 1px solid #a6cdbf; border-radius: 12px; overflow: hidden; background: #d0e7e0; line-height: 0; margin-bottom: 10px; }
+#screen img { width: 100%; height: auto; min-height: 100px; display: block; user-select: none; -webkit-user-drag: none; }
+#screen[data-touch] { touch-action: none; }
+#controls, #planner, #machine { display: grid; gap: 8px; }
+#controls { grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); margin-bottom: 10px; align-items: start; }
+#planner, #machine, #pairing { padding: 12px; border: 1px solid #bed9ce; border-radius: 12px; background: #f8fffc; }
+#planner { gap: 10px; }
+#planner form, #planner details, #machine label { display: grid; gap: 7px; }
+#planner details { border: 1px solid #cce1da; border-radius: 8px; padding: 8px; }
+#planner details form { margin-top: 8px; }
+label { display: grid; gap: 3px; font-size: 13px; }
+label :is(select,input,textarea) { width: 100%; min-width: 0; padding: 8px; background: #fafffc; border: 1px solid #b6d6c9; border-radius: 8px; }
+.status-done { color: #276247; text-decoration: line-through; }
+.jog-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.danger { color: #773424; border-color: #d0a394; }

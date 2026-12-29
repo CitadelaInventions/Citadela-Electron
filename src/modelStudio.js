@@ -8,7 +8,9 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Evaluator } from 'three-bvh-csg';
 import { solidCatalog, solidGeometry, solidThumbnail, supportsSolidDetail } from './solidCatalog.js';
 import { applyVertexEdits, vertexGroups, writeVertex } from './solidVertices.js';
-import { meshGeometry, modelExtensions, readSolidFiles, validMeshCoordinates } from './solidImport.js';
+import { meshGeometry, modelExtensions, readSolidFiles } from './solidImport.js';
+import { archiveSolidBodies, MAX_MESH_COORDINATES, restoreMesh, writeSolidWorkspace } from './solidArchive.js';
+import { bakeSculpt, brushes, globalBrush, sculptMesh, sculptPositions } from './solidSculpt.js';
 import { grabCanvas } from './workspaceMedia.js';
 import { createFaceResizer } from './solidFaceResize.js';
 import { createSurfacePicker, ensureSurfaceUV, surfaceCatalog, surfaceMaterial } from './surfaceMaterials.js';
@@ -16,7 +18,6 @@ import { forkProgram } from './shapeProgram.js';
 import { evaluateSolid as generate, solidOperations as operations } from './solidEvaluation.js';
 import { createWindTracers, MAX_WIND_PARTICLES } from './windTracers.js';
 
-const storage = 'citadela-solid-studio-v1';
 const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const triple = (array, min, max, fallback) => [0, 1, 2].map((i) => clamp(array?.[i], min, max, fallback));
 const hash = () => crypto.randomUUID();
@@ -25,16 +26,17 @@ const modelNodes = (body) => 1 + (body.parts ?? []).reduce((sum, item) => sum + 
 function normalizeBody(body, depth = 0, budget = { left: 80 }) {
   if (!body || depth >= 9 || --budget.left < 0) return null;
   const vertices = Array.isArray(body.vertices) ? body.vertices.slice(0, 4096).filter((entry) => Array.isArray(entry) && entry.length === 4 &&
-    Number.isInteger(entry[0]) && entry[0] >= 0 && entry[0] < 100000 && entry.slice(1).every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) : [];
+    Number.isInteger(entry[0]) && entry[0] >= 0 && entry[0] < MAX_MESH_COORDINATES / 3 && entry.slice(1).every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) : [];
   const common = { id: String(body.id || hash()).slice(0, 80), position: triple(body.position, -2000, 2000, 0),
     angles: triple(body.angles, -360, 360, 0), ...(vertices.length && { vertices }),
     ...(typeof body.recipe === 'string' && body.recipe.length <= 60000 && { recipe: body.recipe }),
     ...(/^#[0-9a-f]{6}$/i.test(body.color ?? '') && { color: body.color }),
     ...(surfaceCatalog.has(body.texture) && { texture: body.texture }) };
-  if (body.shape === 'Imported mesh' && validMeshCoordinates(body.mesh)) return {
-    ...common, shape: body.shape, name: String(body.name || 'Mesh').slice(0, 80), mesh: body.mesh,
-    size: triple(body.size, .1, 500, 20),
-  };
+  if (body.shape === 'Imported mesh') {
+    const mesh = restoreMesh(body.mesh);
+    if (!mesh) return null;
+    return { ...common, shape: body.shape, name: String(body.name || 'Mesh').slice(0, 80), mesh, size: triple(body.size, .1, 500, 20) };
+  }
   if (solidCatalog.has(body.shape)) return { ...common, shape: body.shape, size: triple(body.size, .1, 500, 20),
     ...(Number.isInteger(body.detail) && supportsSolidDetail(body.shape) && { detail: clamp(body.detail, 4, 96, 32) }) };
   if (!Object.hasOwn(operations, body.shape) || !Array.isArray(body.parts) || body.parts.length !== 2) return null;
@@ -172,12 +174,13 @@ function projectedArea(meshes, flow) {
   return count * width * height / 190 ** 2 / 1e6;
 }
 
-export function createModelStudio(model, aero, download, registerGlow) {
+export function createModelStudio(model, aero, download, registerGlow, initial) {
   model.innerHTML = `<aside class="studio-tools model-tools"><h2>3D Modeling</h2>
     <button class="pcb-tool model-catalog-trigger" data-model="catalog">＋ Shape catalog</button><button class="pcb-tool model-ai-trigger" data-model="ai" type="button">AI Shape Builder</button>
     <div class="model-editor-tabs" role="tablist" aria-label="Model editing">
       <button class="pcb-tool" type="button" role="tab" id="modelObjectsTab" aria-selected="true" aria-controls="modelObjects" data-model="objects">Objects</button>
       <button class="pcb-tool" type="button" role="tab" id="modelVerticesTab" aria-selected="false" aria-controls="modelVertices" data-model="vertices">Vertices</button>
+      <button class="pcb-tool" type="button" role="tab" id="modelSculptTab" aria-selected="false" aria-controls="modelSculpt" data-model="sculpt">Sculpt</button>
     </div>
     <div class="studio-fields"><label>Active body <select name="body"></select></label><output class="model-selection-count" aria-live="polite"></output></div>
     <div id="modelObjects" role="tabpanel" aria-labelledby="modelObjectsTab">
@@ -201,6 +204,15 @@ export function createModelStudio(model, aero, download, registerGlow) {
       <label>Vertex <select name="vertex" aria-label="Vertex"><option value="">Click a vertex</option></select></label>
       ${['X', 'Y', 'Z'].map((axis, i) => `<label>Local ${axis} <input data-vertex="${i}" type="number" min="-5000" max="5000" step=".01"></label>`).join('')}</div>
       <div class="studio-actions"><button class="pcb-tool" data-model="reset-vertices">Reset vertex edits</button></div>
+    </div>
+    <div id="modelSculpt" role="tabpanel" aria-labelledby="modelSculptTab" hidden>
+      <div class="studio-fields"><label>Tool<select name="sculpt-tool" aria-label="Sculpt tool">${Object.entries(brushes).map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select></label>
+      <label>Brush radius <output data-sculpt-radius>36%</output><input name="sculpt-radius" aria-label="Brush radius" type="range" min="5" max="110" value="36"></label>
+      <label>Strength <output data-sculpt-strength>40%</output><input name="sculpt-strength" aria-label="Sculpt strength" type="range" min="-100" max="100" value="40"></label></div>
+      <p data-sculpt-guide>Point at a surface to preview a brush. Click to hold the preview and adjust it before applying.</p>
+      <div class="studio-actions"><button class="pcb-tool pcb-route-tool" data-model="sculpt-apply" disabled>Apply sculpt</button>
+      <button class="pcb-tool" data-model="sculpt-cancel">Clear preview</button>
+      <button class="pcb-tool" data-model="sculpt-undo" disabled>Undo sculpt</button></div>
     </div>
     <div class="studio-fields"><label>File format <select name="format"><option>STL</option><option>OBJ</option><option>PLY</option><option>GLB</option></select></label></div>
     <div class="studio-actions"><button class="pcb-tool" data-model="export">Export mesh</button></div><output class="studio-readout" hidden></output></aside>
@@ -274,13 +286,18 @@ export function createModelStudio(model, aero, download, registerGlow) {
   const get = () => bodies.find(({ id }) => id === selected);
   const mesh = () => models.children.find((part) => part.userData.body === selected);
   function choose(ids, primary) {
+    const previous = selected;
     selection = new Set(ids.filter(Boolean));
     selected = selection.has(primary) ? primary : [...selection].at(-1);
+    if (previous !== selected && sculptPreview) clearSculpt();
     vertex = null;
   }
   const snapshot = () => ({ bodies, air: { ...Object.fromEntries([...aeroFields.map(([key]) => key), 'tracers']
     .map((key) => [key, slider(key).valueAsNumber])), particleRay: raySwitch.checked } });
-  const persist = () => { try { localStorage.setItem(storage, JSON.stringify(snapshot())); } catch { /* use the project file */ } };
+  const portable = () => ({ ...snapshot(), bodies: archiveSolidBodies(bodies) });
+  const persist = () => { void writeSolidWorkspace(portable()).catch(() => report('Save the CI2E project to keep its large meshes.')); };
+  const sculptHistory = [];
+  let sculptPreview, sculptSource, sculptPoint, sculptPinned = false, sculptFrame, sculptPointer;
   const showTextures = createSurfacePicker((texture, id) => {
     const body = bodies.find((item) => item.id === id);
     if (!body) return;
@@ -619,6 +636,8 @@ export function createModelStudio(model, aero, download, registerGlow) {
   }
   function load(data) {
     cancelPlacement();
+    clearSculpt();
+    sculptHistory.length = 0;
     const budget = { left: 80 };
     bodies = Array.isArray(data?.bodies) ? data.bodies.slice(0, 32).map((body) => normalizeBody(body, 0, budget)).filter(Boolean) : [];
     choose([bodies[0]?.id]);
@@ -689,7 +708,7 @@ export function createModelStudio(model, aero, download, registerGlow) {
       gizmo.setTranslationSnap(null);
       refreshMarkers(part);
       pickVertex(vertex);
-    } else if (part && !placement && tool !== 'scale' && selection.size === 1) {
+    } else if (mode === 'objects' && part && !placement && tool !== 'scale' && selection.size === 1) {
       gizmo.setMode(tool);
       gizmo.setSpace('world');
       gizmo.setTranslationSnap(1);
@@ -697,14 +716,87 @@ export function createModelStudio(model, aero, download, registerGlow) {
     }
   }
   function setMode(next) {
-    if (next === 'vertices' && selection.size > 1) { choose([selected]); rebuild(); }
+    if (next !== mode && mode === 'sculpt') clearSculpt();
+    if (['vertices', 'sculpt'].includes(next) && selection.size > 1) { choose([selected]); rebuild(); }
     mode = next;
-    for (const [name, id] of [['objects', 'Objects'], ['vertices', 'Vertices']]) {
+    for (const [name, id] of [['objects', 'Objects'], ['vertices', 'Vertices'], ['sculpt', 'Sculpt']]) {
       model.querySelector(`#model${id}Tab`).setAttribute('aria-selected', String(name === mode));
       model.querySelector(`#model${id}`).hidden = name !== mode;
     }
     refreshTools(); view.render();
+    if (next === 'sculpt' && globalBrush(field('sculpt-tool').value)) queueSculpt();
   }
+  const sculptNotice = (message) => { model.querySelector('[data-sculpt-guide]').textContent = message; };
+  const sculptButton = (name) => model.querySelector(`[data-model="sculpt-${name}"]`);
+  function clearSculpt() {
+    cancelAnimationFrame(sculptFrame); sculptFrame = undefined;
+    if (sculptPreview) {
+      view.scene.remove(sculptPreview);
+      sculptPreview.geometry.dispose(); sculptPreview.material.dispose();
+    }
+    sculptSource = sculptPreview = sculptPoint = sculptPointer = undefined;
+    sculptPinned = false;
+    sculptButton('apply').disabled = true;
+    sculptButton('undo').disabled = !sculptHistory.length;
+    sculptNotice('Point at a surface to preview a brush. Click to hold the preview before applying.');
+  }
+  function paintSculpt() {
+    sculptFrame = undefined;
+    if (mode !== 'sculpt' || model.hidden) return;
+    const body = get(), part = mesh(), brush = field('sculpt-tool').value, whole = globalBrush(brush);
+    if (!part || !body || !whole && !sculptPoint) return;
+    try {
+      if (sculptSource?.geometry !== part.geometry || sculptSource.whole !== whole) {
+        sculptSource = { geometry: part.geometry, whole, values: sculptMesh(part.geometry, brush) };
+      }
+      const { center, normal } = sculptPoint ?? {};
+      const coords = sculptPositions(sculptSource.values, brush, { center, normal, scale: body.size,
+        radius: field('sculpt-radius').valueAsNumber / 100, strength: field('sculpt-strength').valueAsNumber / 100 });
+      if (!sculptPreview) {
+        sculptPreview = new THREE.Mesh(new THREE.BufferGeometry(),
+          new THREE.MeshStandardMaterial({ color: '#1fae9c', emissive: '#157e76', emissiveIntensity: .34,
+            transparent: true, opacity: .73, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+            side: THREE.DoubleSide }));
+        sculptPreview.renderOrder = 6;
+        view.scene.add(sculptPreview);
+      }
+      const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(coords, 3));
+      geometry.computeVertexNormals();
+      sculptPreview.geometry.dispose(); sculptPreview.geometry = geometry;
+      sculptPreview.position.copy(part.position); sculptPreview.quaternion.copy(part.quaternion); sculptPreview.scale.copy(part.scale);
+      sculptButton('apply').disabled = false;
+      sculptNotice(whole || sculptPinned ? 'Preview ready. Adjust the tool or apply the change.' : 'Click to hold this preview, or adjust the brush.');
+      view.render();
+    } catch (error) { clearSculpt(); report(error.message); view.render(); }
+  }
+  function queueSculpt() { if (!sculptFrame) sculptFrame = requestAnimationFrame(paintSculpt); }
+  function aimSculpt(event) {
+    const part = mesh(), body = get();
+    if (!part || !body) return false;
+    setRay(event);
+    const hit = ray.intersectObject(part, false)[0];
+    if (!hit?.face) return false;
+    const normal = hit.face.normal.clone().divide(new THREE.Vector3(...body.size)).normalize().toArray();
+    sculptPoint = { center: part.worldToLocal(hit.point.clone()).toArray(), normal };
+    queueSculpt();
+    return true;
+  }
+  function applySculpt() {
+    if (!sculptPreview || !get() || !mesh()) return;
+    const body = get(), value = bakeSculpt(sculptPreview.geometry.attributes.position.array, mesh(), body);
+    sculptHistory.push(body);
+    if (sculptHistory.length > 6) sculptHistory.shift();
+    bodies = bodies.map((existing) => existing === body ? value : existing);
+    clearSculpt(); rebuild(); persist();
+    sculptNotice('Sculpt applied. Choose another brush or undo the last sculpt.');
+  }
+  for (const name of ['sculpt-tool', 'sculpt-radius', 'sculpt-strength']) field(name).addEventListener('input', () => {
+    const whole = globalBrush(field('sculpt-tool').value);
+    field('sculpt-radius').disabled = whole;
+    for (const key of ['radius', 'strength']) model.querySelector(`[data-sculpt-${key}]`).textContent = field('sculpt-' + key).value + '%';
+    if (whole || sculptPoint) queueSculpt();
+    else if (sculptPreview) { clearSculpt(); view.render(); }
+  });
   function moveVertex(point) {
     const part = mesh(), body = get();
     if (!part || !body || vertex === null) return;
@@ -792,7 +884,16 @@ export function createModelStudio(model, aero, download, registerGlow) {
       if (action === 'close-catalog') { catalog.close(); return; }
       if (action === 'textures' && get()) { showTextures(get().id, get().texture); return; }
       if (action === 'import') { field('mesh-file').click(); return; }
-      if (['objects', 'vertices'].includes(action)) { cancelPlacement(); setMode(action); return; }
+      if (['objects', 'vertices', 'sculpt'].includes(action)) { cancelPlacement(); setMode(action); return; }
+      if (action === 'sculpt-apply') { applySculpt(); return; }
+      if (action === 'sculpt-cancel') { clearSculpt(); view.render(); return; }
+      if (action === 'sculpt-undo') {
+        const previous = sculptHistory.pop();
+        if (previous && bodies.some(({ id }) => id === previous.id)) {
+          bodies = bodies.map((body) => body.id === previous.id ? previous : body); choose([previous.id]);
+        }
+        clearSculpt(); rebuild(); persist(); return;
+      }
       if (['translate', 'scale', 'rotate'].includes(action)) {
         tool = action;
         for (const name of ['translate', 'scale', 'rotate']) model.querySelector(`[data-model="${name}"]`).setAttribute('aria-pressed', String(name === tool));
@@ -947,12 +1048,33 @@ export function createModelStudio(model, aero, download, registerGlow) {
     persist();
   });
   modelStage.addEventListener('pointerleave', () => { if (ghost) { ghost.visible = false; view.render(); } });
+  modelStage.addEventListener('pointermove', (event) => {
+    if (mode === 'sculpt' && !globalBrush(field('sculpt-tool').value) &&
+        (!sculptPinned && event.buttons === 0 || event.pointerId === sculptPointer)) aimSculpt(event);
+  });
+  modelStage.addEventListener('pointerdown', (event) => {
+    if (mode !== 'sculpt' || event.button !== 0 || globalBrush(field('sculpt-tool').value)) return;
+    setRay(event);
+    const hit = ray.intersectObjects(models.children)[0];
+    if (!hit) return;
+    if (hit.object !== mesh()) {
+      clearSculpt(); selectVisible([hit.object.userData.body]);
+    }
+    if (!aimSculpt(event)) return;
+    sculptPointer = event.pointerId; sculptPinned = true;
+    modelStage.setPointerCapture(event.pointerId);
+    event.preventDefault(); event.stopImmediatePropagation();
+  }, true);
+  modelStage.addEventListener('lostpointercapture', () => { sculptPointer = undefined; });
   modelStage.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
     movedGizmo = gizmo.dragging;
     selectionPoint = [event.clientX, event.clientY];
   });
   modelStage.addEventListener('pointerup', (event) => {
+    if (mode === 'sculpt') {
+      sculptPointer = undefined; selectionPoint = null; return;
+    }
     if (event.button === 0 && marquee) {
       const { x, y, extend } = marquee, rect = modelStage.getBoundingClientRect();
       stopMarquee();
@@ -995,6 +1117,7 @@ export function createModelStudio(model, aero, download, registerGlow) {
     }
     if (event.key === 'Escape') {
       stopMarquee();
+      if (mode === 'sculpt') { clearSculpt(); view.render(); }
       if (placement) { cancelPlacement(); report(); refreshTools(); view.render(); }
     }
   }, true);
@@ -1098,13 +1221,13 @@ export function createModelStudio(model, aero, download, registerGlow) {
     if (event.target.type !== 'range') return;
     cancelAnimationFrame(windFrame); windFrame = requestAnimationFrame(() => { wind(); persist(); });
   });
-  try { load(JSON.parse(localStorage.getItem(storage))); } catch { load(); }
-  return { snapshot, load, addAssets(items) { placeAssets(prepareAssets(items)); },
+  try { load(initial); } catch { load(); }
+  return { snapshot, portable, load, addAssets(items) { placeAssets(prepareAssets(items)); },
     importAsset(asset) { startPlacement(asset); },
     capture(viewName) {
       if (!models.children.length) return null;
       if (viewName === 'aero') { wind(true); return flowView.capture(); }
       return view.capture();
     },
-    show() { view.render(); wind(); }, hide() { stopFiring(); tracers.suspend(); } };
+    show() { view.render(); wind(); }, hide() { clearSculpt(); stopFiring(); tracers.suspend(); } };
 }

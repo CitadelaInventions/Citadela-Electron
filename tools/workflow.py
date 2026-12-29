@@ -69,6 +69,10 @@ def run_tests(npm, node, suite):
     elif suite == "documentation":
         run_step("Documentation interface build", [npm, "run", "build"])
         run_step("Documentation captures, exports, AI draft and project previews", [node, "tools/documentation-ui.mjs"])
+    elif suite == "phone":
+        run_step("Large mesh archives and sculpt math", [node, "tools/mesh-cap.test.mjs"])
+        run_step("Phone workspace interface build", [npm, "run", "build"])
+        run_step("Phone pairing, touch, reminders, stress and sculpt UI", [node, "tools/phone-workbench-ui.mjs"])
     elif suite == "studio":
         run_step("Project archive, mechanical, aerodynamic and Python logic", [node, "tools/studio.test.mjs"])
         run_step("Engineering constraints and exact STEP round-trip", [node, "tools/exact-cad.test.mjs"])
@@ -111,6 +115,7 @@ def file_stamp(path):
 def build_release(npm, node):
     ensure_dependencies(npm)
     run_tests(npm, node, "esp")
+    run_step("Large mesh archives and sculpt math", [node, "tools/mesh-cap.test.mjs"])
     run_step("Project archive, mechanical, aerodynamic and Python logic", [node, "tools/studio.test.mjs"])
     run_step("Engineering constraints and exact STEP round-trip", [node, "tools/exact-cad.test.mjs"])
     run_step("Contra collaboration, access and account quota", [sys.executable, "tools/contra_test.py"])
@@ -132,6 +137,7 @@ def build_release(npm, node):
     run_step("Packaged project homepage and recent projects", [node, "tools/project-home-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged in-app browser and persistent session", [node, "tools/workspace-browser-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged Documentation and workspace previews", [node, "tools/documentation-ui.mjs", str(PACKAGED_APP)])
+    run_step("Packaged phone pairing, touch and sculpt UI", [node, "tools/phone-workbench-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged interface animation checks", [node, "tools/ai-glow.test.mjs", str(PACKAGED_APP)])
     run_step("Citadela Contra Windows build and smoke test", [sys.executable, "tools/build_contra.py"])
     for path in artifacts:
@@ -174,7 +180,7 @@ def main():
     commands.add_parser("contra", help="Build and smoke-test the standalone Citadela Contra server")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio", "browser", "documentation"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio", "browser", "documentation", "phone"))
     args = parser.parse_args()
 
     if sys.platform != "win32":

@@ -74,7 +74,7 @@ export function gearContactOutlines({ a, b, contact }) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const share = radius(a) / (radius(a) + radius(b));
   const pitch = { x: a.x + dx * share, y: a.y + dy * share };
-  const contactWidth = a.module * 1.38;
+  const contactWidth = a.module * (1.45 + Math.min(.95, contact / 600));
   const segments = [a, b].map((gear) => {
     const cos = Math.cos(gear.angle), sin = Math.sin(gear.angle);
     const world = gearOutline(gear).map(({ x, y }) => ({ x: gear.x + x * cos - y * sin, y: gear.y + x * sin + y * cos }));
@@ -82,10 +82,28 @@ export function gearContactOutlines({ a, b, contact }) {
       const next = world[(index + 1) % world.length];
       return { point, next, distance: Math.hypot((point.x + next.x) / 2 - pitch.x, (point.y + next.y) / 2 - pitch.y) };
     }).sort((first, second) => first.distance - second.distance);
-    return { gear, points: amount.filter(({ distance }, index) => index === 0 || distance < contactWidth)
-      .flatMap(({ point, next }) => [point, next]) };
+    const edges = amount.filter(({ distance }, index) => index === 0 || distance < contactWidth).map(({ point, next, distance }) => ({
+      point, next, stress: contact * Math.max(.18, Math.exp(-2.2 * (distance / contactWidth) ** 2)),
+    }));
+    return { gear, pitch, spread: gear.module * (1.6 + Math.min(1.6, contact / 550)),
+      points: edges.flatMap(({ point, next }) => [point, next]), edges };
   });
-  return { color: contact > 650 ? '#e03b37' : contact > 260 ? '#f07822' : '#dc9a22', segments };
+  return { color: stressColor(contact), segments };
+}
+
+const thermalStops = [[0, '#302db1'], [110, '#277bea'], [225, '#28d9d4'], [380, '#e3ec50'],
+  [540, '#ff9629'], [720, '#f33e30'], [920, '#fff0bd']];
+export function stressColor(mpa) {
+  for (let i = 1; i < thermalStops.length; i++) {
+    const [max, high] = thermalStops[i];
+    if (mpa > max) continue;
+    const [min, low] = thermalStops[i - 1];
+    const fraction = Math.max(0, (mpa - min) / (max - min));
+    const read = (color, offset) => Number.parseInt(color.slice(offset, offset + 2), 16);
+    return '#' + [1, 3, 5].map((offset) => Math.round(read(low, offset) * (1 - fraction) + read(high, offset) * fraction)
+      .toString(16).padStart(2, '0')).join('');
+  }
+  return thermalStops.at(-1)[1];
 }
 
 const svg = (tag, attributes = {}) => {
@@ -128,7 +146,9 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
     <label>Input torque (N·m) <input name="torque" type="number" min="0" max="1000" step=".1" value="2"></label>
     <label>Input speed (RPM) <input name="rpm" type="number" min="0" max="12000" value="300"></label>
     <label>Friction coefficient <input name="friction" type="number" min="0" max="1" step=".01" value=".08"></label>
-    <label>Stress overlay <input name="overlay" type="checkbox" checked></label></div>
+    <label>Stress overlay <input name="overlay" type="checkbox" checked></label>
+    <label>Transparent selected gear <input name="stress-only" type="checkbox"></label></div>
+    <div class="gear-stress-legend" aria-label="Estimated contact stress in MPa"><span>Contact stress</span><i></i><small>0 MPa <b>920+ MPa</b></small></div>
     <output class="studio-readout" aria-live="polite"></output>
     <p>Left-drag rotates a gear. Right-drag moves it. Scroll over a gear to change its tooth count. In 3D, drag empty space or use the arrow keys to orbit.</p>`;
   panel.append(sidebar);
@@ -141,12 +161,12 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
   const read = (name) => field(name).valueAsNumber;
   const chosen = () => gears.find((gear) => gear.id === selected);
   const options = () => ({ torque: number(read('torque'), 0, 1000, 2), rpm: number(read('rpm'), 0, 12000, 300),
-    friction: number(read('friction'), 0, 1, .08), overlay: field('overlay').checked });
+    friction: number(read('friction'), 0, 1, .08), overlay: field('overlay').checked, stressOnly: field('stress-only').checked });
   const snapshot = () => ({ gears, ...options() });
   const save = () => { try { localStorage.setItem(storage, JSON.stringify(snapshot())); } catch { /* project archive remains available */ } };
   function draw() {
     const settings = options(), contacts = gearContacts(gears, settings.torque, settings.rpm, settings.friction);
-    if (view3d && !model.hidden && !panel.hidden) view3d.update(gears, selected, settings.overlay ? contacts : []);
+    if (view3d && !model.hidden && !panel.hidden) view3d.update(gears, selected, settings.overlay ? contacts : [], settings.stressOnly);
     if (model.hidden) {
       board.replaceChildren();
       const defs = svg('defs'), grid = svg('pattern', { id: 'gear-grid', width: 10, height: 10, patternUnits: 'userSpaceOnUse' });
@@ -165,14 +185,25 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
         svg('circle', { r: radius(gear), fill: 'none', stroke: '#d3f0e9', 'stroke-width': '.4', 'stroke-dasharray': '1 1' }),
         svg('circle', { r: gear.bore / 2, fill: '#e8f4f1', stroke: '#1e5554', 'stroke-width': '.6' }),
         svg('path', { d: `M0 ${-gear.module * 2.6} V ${-radius(gear) * .79}`, stroke: '#e4fbf7', 'stroke-width': '1' }));
+        if (settings.stressOnly && gear.id === selected) g.setAttribute('opacity', '.13');
         board.append(g);
       }
-      if (settings.overlay) for (const pair of contacts) {
-        const { color, segments } = gearContactOutlines(pair);
-        for (const { points } of segments) for (let index = 0; index < points.length; index += 2) {
-          const [from, to] = points.slice(index, index + 2);
-          board.append(svg('path', { d: `M${from.x} ${from.y}L${to.x} ${to.y}`,
-            fill: 'none', stroke: color, 'stroke-width': Math.max(.8, pair.a.module * .42),
+      if (settings.overlay) for (const [index, pair] of contacts.entries()) {
+        const { segments } = gearContactOutlines(pair);
+        for (const [side, { gear, pitch, spread, edges }] of segments.entries()) {
+          const gradientId = `gear-spread-${index}-${side}`, clipId = `gear-clip-${index}-${side}`;
+          const gradient = svg('radialGradient', { id: gradientId, gradientUnits: 'userSpaceOnUse', cx: pitch.x, cy: pitch.y, r: spread * 1.8 });
+          for (const [offset, scale, alpha] of [[0, 1, .94], [.26, .64, .86], [.57, .33, .65], [.81, .10, .38], [1, 0, 0]]) {
+            gradient.append(svg('stop', { offset, 'stop-color': stressColor(pair.contact * scale), 'stop-opacity': alpha }));
+          }
+          const clip = svg('clipPath', { id: clipId });
+          clip.append(svg('polygon', { points: toothPath(gear),
+            transform: `translate(${gear.x} ${gear.y}) rotate(${gear.angle / radians})` }));
+          defs.append(clip, gradient);
+          board.append(svg('circle', { cx: pitch.x, cy: pitch.y, r: spread * 1.8, fill: `url(#${gradientId})`,
+            'clip-path': `url(#${clipId})`, 'pointer-events': 'none', class: 'gear-stress-spread' }));
+          for (const { point, next, stress } of edges) board.append(svg('path', { d: `M${point.x} ${point.y}L${next.x} ${next.y}`,
+            fill: 'none', stroke: stressColor(stress), 'stroke-width': Math.max(.62, pair.a.module * .30),
             'stroke-linecap': 'round', 'pointer-events': 'none', class: 'gear-contact-stress' }));
         }
       }
@@ -198,6 +229,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
     selected = gears[0]?.id;
     for (const [name, fallback] of [['torque', 2], ['rpm', 300], ['friction', .08]]) field(name).value = Number.isFinite(data?.[name]) ? data[name] : fallback;
     field('overlay').checked = data?.overlay !== false;
+    field('stress-only').checked = data?.stressOnly === true;
     inspect(); draw(); save();
   }
   function rotate(gear, delta) {
@@ -278,7 +310,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
           rotate(gear, angle) { rotate(gear, angle); draw(); },
           finish() { draw(); save(); },
           teeth(gear, delta) { selected = gear.id; resizeTeeth(gear, gear.teeth + delta); inspect(); draw(); save(); },
-        });
+        }, stressColor);
         board.toggleAttribute('hidden', next);
         model.toggleAttribute('hidden', !next);
         event.target.setAttribute('aria-pressed', String(next));

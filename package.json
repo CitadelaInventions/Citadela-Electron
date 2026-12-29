@@ -1,11 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.67.0",
+  "version": "0.68.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Browser tabs return to the workbench on restart. Downloaded 3D models can be opened in 3D Modeling or Engineering.",
-    "Documentation imports workspace content through an animated two-ring menu, captures custom 3D views, drafts with local AI and exports to Word, PowerPoint and other formats.",
-    "Project files now have an ordered workspace preview stack with syntax-highlighted code and right-click navigation from the file tree."
+    "Planning tasks and notes support optional deadlines, reminder times and custom Windows notification text.",
+    "Phone Access pairs over local Wi-Fi and follows the desktop workspace with live previews, touch gestures and dedicated controls.",
+    "3D Modeling accepts up to 400,000 triangles per imported mesh and adds sculpting with a live preview, apply and undo.",
+    "Mechanical adds optional gear transparency and a color-mapped contact stress spread in 2D and 3D."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -43,6 +44,7 @@
     "docx": "9.5.1",
     "fflate": "^0.8.4",
     "pptxgenjs": "4.0.1",
+    "qrcode": "1.5.4",
     "replicad": "1.2.2",
     "replicad-opencascadejs": "1.2.1",
     "serialport": "13.0.0",
