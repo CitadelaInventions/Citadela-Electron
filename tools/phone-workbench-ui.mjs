@@ -38,7 +38,8 @@ try {
     if (count === 49) throw new Error('The saved Planning reminder did not produce its Windows notification.');
     await new Promise((resolve) => setTimeout(resolve, 55));
   }
-  await page.locator('#phoneAccessButton').click();
+  await page.locator('#projectTab').click();
+  await page.locator('#projectViewport #phoneAccessButton').click();
   const dialog = page.getByRole('dialog', { name: 'Phone Access' });
   await dialog.getByLabel('Network name').fill('Citadela test network');
   await dialog.getByLabel('Password').fill('local-test-password');
@@ -58,6 +59,8 @@ try {
     void globalThis.phoneTestWindow.loadURL(url);
   }, url);
   const phone = await opened;
+  await phone.getByRole('heading', { name: 'Project', exact: true }).waitFor();
+  await phone.getByLabel('Workspace', { exact: true }).selectOption('planning');
   await phone.getByRole('heading', { name: 'Planning', exact: true }).waitFor();
   const landscapeLayout = await phone.locator('#phone-shell').evaluate((shell) => ({
     rotated: getComputedStyle(shell).transform !== 'none', width: shell.clientWidth, height: shell.clientHeight,
@@ -92,7 +95,8 @@ try {
   const blocked = await fetch(origin + '/action', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json',
     Cookie: `ctPhone=${session.value}` }, body: JSON.stringify({ view: 'cnc', action: 'cnc-motion', data: { action: 'home', confirm: true } }) });
   assert.equal(blocked.status, 400);
-  await page.locator('#phoneAccessButton').click();
+  await page.locator('#projectTab').click();
+  await page.locator('#projectViewport #phoneAccessButton').click();
   await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await app.evaluate(() => globalThis.phoneTestWindow.close());

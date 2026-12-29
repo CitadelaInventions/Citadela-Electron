@@ -1,12 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.69.0",
+  "version": "0.70.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Phone Access has a landscape dashboard, fullscreen controls and direct photo uploads into Documentation.",
-    "Liquidity adds fluid immersion and through-flow simulation, and Heat dissipation maps interactive heating and cooling on 3D models.",
-    "Mechanical gear contact stress now follows 3D tooth faces and flanks, and the browser wheel supports pages, links and editable fields.",
-    "Autosave keeps recoverable project drafts in Recent projects with a configurable interval."
+    "Citadela Workflow shares one project with up to 50 admitted LAN collaborators, with independent browser viewports and host approval for AI.",
+    "The Liquidity tank conserves water volume during ripples and gives through-flow up to 300,000 tracers.",
+    "Phone Access and its motion controls are grouped under Project."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

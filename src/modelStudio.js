@@ -1,3 +1,4 @@
+import { workflowGuest, authorizeWorkflowAI } from './workflowWeb.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -433,6 +434,7 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       if (fallback) void validateDraft(fallback, { provisional: true });
       makerStatus.textContent = 'The local model is writing the geometry program…';
       try {
+        if (workflowGuest) { makerStatus.textContent = 'Waiting for host approval…'; await authorizeWorkflowAI('shape', prompt); }
         for (let attempt = 0; attempt < 2; attempt++) {
           const request = ++shapeRequest;
           streamingRequest = request;

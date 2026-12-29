@@ -1,0 +1,298 @@
+const http = require('node:http');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const { networkInterfaces } = require('node:os');
+const { randomBytes } = require('node:crypto');
+const { ipcMain, dialog, app } = require('electron');
+
+const rosterLimit = 50, maximum = 88 * 1024 ** 2, dormant = 90_000;
+const token = () => randomBytes(24).toString('base64url');
+const fileName = (name) => typeof name === 'string' && name.length <= 180 &&
+  /^[\p{L}\p{N} ._()@+/-]+$/u.test(name) &&
+  name.split('/').every((part) => part && !['.', '..', '__proto__', 'constructor', 'prototype'].includes(part));
+const valueBytes = (value) => typeof value === 'string' ? Buffer.byteLength(value) :
+  value && typeof value.b64 === 'string' && value.b64.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(value.b64) ?
+    Buffer.byteLength(value.b64, 'base64') : -1;
+const jsonFiles = new Set(['planning/board.json', 'documentation/document.json', 'circuits/schematic.json',
+  'pcb/board.json', 'simulation/3d-view.json', 'ide/settings.json', 'mechanical/gear-train.json',
+  'plotter/paper.json', 'engineering/model.cieng', 'modeling/solids.json', 'aerodynamics/wind-tunnel.json',
+  'cnc/design.json', 'liquidity/settings.json', 'thermal/settings.json', 'cnc/program.json']);
+const local = /^(127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
+const adapters = () => [{ name: 'This PC only', address: '127.0.0.1' },
+  ...Object.entries(networkInterfaces()).flatMap(([name, list]) => (list ?? [])
+    .filter(({ family, address, internal }) => !internal && family === 'IPv4' && local.test(address))
+    .map(({ address }) => ({ name, address })))];
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css',
+  '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
+  '.json': 'application/json', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
+const services = {
+  models: 'metadata', plan: 'circuit', planCompact: 'circuit', planGroups: 'circuit', planEdit: 'circuit',
+  design: 'circuit', firmware: 'circuit', generate: 'circuit', shapeProgram: 'shape',
+  cancelShape: 'shape', documentation: 'documentation', draft: 'sketch',
+};
+const labels = { circuit: 'Schematic AI', shape: 'AI Shape Builder', documentation: 'Documentation AI', sketch: 'IDE Sketch AI' };
+function fail(status, message) { throw Object.assign(new Error(message), { status }); }
+function reply(res, status, value) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(value));
+}
+async function readJson(req, limit) {
+  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) fail(415, 'Use JSON.');
+  if (Number(req.headers['content-length']) > limit) fail(413, 'Request exceeds the workspace limit.');
+  const data = [];
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > limit) fail(413, 'Request exceeds the workspace limit.');
+    data.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(data, length)); } catch { fail(400, 'Invalid request.'); }
+}
+
+function createSharedProject(entries = []) {
+  const files = new Map();
+  let revision = 0, bytes = 0;
+  function exchange(input, author) {
+    const { since, changes = [] } = input ?? {};
+    if (!Number.isSafeInteger(since) || since < 0 || since > revision || !Array.isArray(changes) || changes.length > 200) {
+      fail(400, 'Invalid project revision.');
+    }
+    const unique = new Set(), conflicts = [], accepted = [], planned = [];
+    let projectedBytes = bytes, projectedCount = [...files.values()].filter(({ value }) => value !== null).length;
+    for (const change of changes) {
+      if (!change || !fileName(change.name) || unique.has(change.name) || !Number.isSafeInteger(change.rev) || change.rev < 0) fail(400, 'Invalid project file.');
+      const { name, value } = change;
+      unique.add(name);
+      const size = value === null ? 0 : valueBytes(value);
+      if (size < 0 || size > 64 * 1024 ** 2) fail(413, 'Project file exceeds 64 MB.');
+      if (value !== null && jsonFiles.has(name)) {
+        let parsed;
+        try { if (typeof value !== 'string') throw new Error(); parsed = JSON.parse(value); }
+        catch { fail(400, `Invalid Citadela project data in ${name}.`); }
+        if (name === 'circuits/schematic.json' && (!Array.isArray(parsed?.components) || !Array.isArray(parsed?.wires))) {
+          fail(400, 'The shared schematic is missing its components or wire list.');
+        }
+      }
+      if (name === 'circuits/schematic.json' && value === null) fail(400, 'The shared schematic cannot be removed.');
+      const prior = files.get(name);
+      if (change.rev !== (prior?.rev ?? 0)) { conflicts.push({ name, rev: prior?.rev ?? 0, value: prior?.value ?? null }); continue; }
+      if (!prior && value === null) continue;
+      planned.push({ name, value, size });
+      projectedBytes += size - (prior?.size ?? 0);
+      projectedCount += (value === null ? 0 : 1) - (prior && prior.value !== null ? 1 : 0);
+    }
+    if (projectedBytes > 64 * 1024 ** 2 || projectedCount > 200 || files.size + planned.length > 4096) fail(413, 'Shared project exceeds its archive limit.');
+    if (planned.length) revision++;
+    for (const item of planned) { files.set(item.name, { ...item, rev: revision, author }); accepted.push(item.name); }
+    bytes = projectedBytes;
+    return { cursor: revision, accepted, conflicts,
+      updates: [...files.values()].filter((item) => item.rev > since && item.author !== author)
+        .map(({ name, value, rev }) => ({ name, value, rev })) };
+  }
+  exchange({ since: 0, changes: entries.map(([name, value]) => ({ name, value, rev: 0 })) }, 'initial');
+  return { exchange };
+}
+
+function bindCitadelaWorkflow(getWindow, trusted) {
+  const staticRoot = path.join(__dirname, '..', 'dist');
+  let server, endpoint, secret, project, starting = false, transfers = 0, activeAi = 0;
+  const users = new Map(), pending = new Map(), sockets = new Set();
+  function stop() {
+    const prior = server;
+    server = endpoint = secret = project = undefined;
+    users.clear();
+    for (const work of pending.values()) work.finish(undefined, 'The workflow was stopped.');
+    if (prior) {
+      prior.close();
+      for (const socket of sockets) socket.destroy();
+    }
+  }
+  const alive = (user) => users.get(user.session) === user && user.state === 'active';
+  function detail() {
+    const now = Date.now();
+    for (const [session, user] of users) if (now - user.seen > dormant) {
+      users.delete(session);
+      for (const work of pending.values()) if (work.user === user) work.finish(undefined, 'The collaborator disconnected.');
+    }
+    return { adapters: adapters(), url: endpoint && `${endpoint}/#join=${secret}`,
+      users: [...users.values()].map(({ id, name, state, view, activity, seen }) => ({ id, name, state, view, activity, seen })) };
+  }
+  function current(req) {
+    const session = (req.headers.cookie ?? '').split(';').map((part) => part.trim())
+      .find((part) => part.startsWith('ctWorkflow='))?.slice(11);
+    return users.get(session);
+  }
+  function presence(user, input, result) {
+    user.view = String(input.view ?? '').replace(/[^a-z]/gi, '').slice(0, 25);
+    if (result.accepted.length) {
+      user.activity = 'Edited ' + [...new Set(result.accepted.slice(0, 6).map((name) => name.split('/')[0]))].join(', ');
+      user.edited = Date.now();
+    } else if (Date.now() - (user.edited ?? 0) > 8000) user.activity = 'Viewing';
+  }
+  async function asset(res, route, user) {
+    const landing = { '/': 'join.html', '/join.js': 'join.js', '/join.css': 'join.css' }[route];
+    let filename;
+    if (landing) filename = path.join(__dirname, 'workflow', landing);
+    else {
+      if (!user || user.state === 'waiting') fail(401, 'Join the workflow first.');
+      const relative = route === '/workbench/' ? 'index.html' : route.slice('/workbench/'.length);
+      if (!route.startsWith('/workbench/') || !/^[a-z0-9._/-]+$/i.test(relative) || relative.split('/').some((part) => !part || part.startsWith('.'))) fail(404, 'Not found.');
+      filename = path.join(staticRoot, relative);
+    }
+    const type = types[path.extname(filename)];
+    if (!type) fail(404, 'Not found.');
+    const data = await fs.readFile(filename).catch(() => fail(404, 'Not found.'));
+    if (/^workflowCadWorker-[\w-]+\.js$/.test(path.basename(filename))) {
+      // OpenCascade's Embind creates JavaScript wrappers inside its isolated worker.
+      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'");
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': route.includes('/assets/') ? 'private, max-age=3600' : 'no-store' }).end(data);
+  }
+  async function approve(user, input) {
+    const kind = input?.kind;
+    if (!Object.hasOwn(labels, kind) || typeof input.prompt !== 'string' || input.prompt.length > 3500) fail(400, 'Invalid AI request.');
+    if (user.asking || Date.now() - (user.lastAsk ?? 0) < 4000) fail(429, 'An approval is already pending or was just requested.');
+    const win = getWindow();
+    if (!win || win.isDestroyed()) fail(503, 'The host window is unavailable.');
+    user.asking = true; user.lastAsk = Date.now();
+    try {
+      const { response } = await dialog.showMessageBox(win, { type: 'question', title: 'Citadela Workflow',
+        message: `${user.name} requests ${labels[kind]}`, detail: input.prompt.slice(0, 420),
+        buttons: ['Decline', 'Allow this task'], defaultId: 0, cancelId: 0, noLink: true });
+      if (response !== 1 || !alive(user)) fail(403, 'The host declined this AI task.');
+      const grant = token();
+      user.grants.set(kind, { grant, expires: Date.now() + 10 * 60_000, remaining: 22 });
+      return { grant };
+    } finally { user.asking = false; }
+  }
+  async function service(user, input) {
+    const kind = Object.hasOwn(services, input?.method) && services[input.method];
+    if (!kind || !Array.isArray(input.args) || input.args.length > 7) fail(400, 'Unknown workflow service.');
+    if (kind !== 'metadata') {
+      const grant = user.grants.get(kind);
+      if (!grant || grant.grant !== input.grant || grant.expires < Date.now() || grant.remaining <= 0) fail(403, 'Ask the host to approve this AI task.');
+      if (input.method !== 'cancelShape' && (user.busy || activeAi >= 2)) fail(429, 'Wait for the current host AI tasks.');
+      grant.remaining--;
+    }
+    const id = token(), win = getWindow();
+    if (!win || win.isDestroyed() || pending.size >= 24) fail(503, 'The host services are busy.');
+    const count = kind !== 'metadata' && input.method !== 'cancelShape';
+    if (count) { activeAi++; user.busy = true; user.activity = labels[kind]; user.edited = Date.now(); }
+    try {
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => finish(undefined, 'The host AI request timed out.'), 345_000);
+        function finish(value, error) {
+          clearTimeout(timer); pending.delete(id);
+          if (error || !alive(user)) reject(new Error(error || 'The workflow connection ended.'));
+          else resolve(value);
+        }
+        pending.set(id, { user, finish });
+        win.webContents.send('workflow:service', id, user.id, input.method, input.args);
+      });
+    } finally { if (count) { activeAi--; user.busy = false; } }
+  }
+  async function handle(req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; frame-src http: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    if (!endpoint || req.headers.host !== new URL(endpoint).host) fail(404, 'Not found.');
+    const route = req.url.split('?')[0], user = current(req);
+    if (req.method === 'POST' && req.headers.origin !== endpoint) fail(403, 'Open the workflow from its invitation link.');
+    if (req.method === 'POST' && route === '/api/join') {
+      const input = await readJson(req, 2048);
+      const name = typeof input.name === 'string' ? input.name.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 45) : '';
+      if (input.code !== secret || !name) fail(403, 'Enter a name and use the current invitation.');
+      if (user) { user.seen = Date.now(); reply(res, 200, { state: user.state }); return; }
+      detail();
+      if (users.size >= rosterLimit) fail(429, 'This workspace has 50 participants.');
+      const session = token();
+      users.set(session, { id: token(), session, name, state: 'waiting', seen: Date.now(), grants: new Map() });
+      res.setHeader('Set-Cookie', `ctWorkflow=${session}; Path=/; HttpOnly; SameSite=Strict`);
+      reply(res, 200, { state: 'waiting' }); return;
+    }
+    if (req.method === 'GET' && route === '/api/access') {
+      if (!user) fail(401, 'Use the current invitation.');
+      user.seen = Date.now(); reply(res, 200, { state: user.state }); return;
+    }
+    if (req.method === 'GET' && !route.startsWith('/api/')) { await asset(res, route, user); return; }
+    if (req.method !== 'POST' || !user) fail(401, 'Join the workflow first.');
+    user.seen = Date.now();
+    if (!alive(user)) fail(423, user.state === 'waiting' ? 'Waiting for the host to admit you.' : 'The host paused your connection.');
+    if (route === '/api/sync') {
+      if (user.syncing || Number(req.headers['content-length']) > 1_000_000 && transfers >= 3) fail(429, 'The workflow is busy. Retrying shortly.');
+      user.syncing = true;
+      const large = Number(req.headers['content-length']) > 1_000_000;
+      if (large) transfers++;
+      try {
+        const input = await readJson(req, maximum);
+        if (!alive(user)) fail(423, 'This connection is paused.');
+        const result = project.exchange(input, user.id);
+        presence(user, input, result);
+        result.activity = user.events?.splice(0) ?? [];
+        reply(res, 200, result);
+      } finally { if (large) transfers--; user.syncing = false; }
+    } else if (route === '/api/approve') {
+      const input = await readJson(req, 5000);
+      if ([...users.values()].filter((entry) => entry.asking).length >= 5) fail(429, 'Wait for the host to review existing requests.');
+      reply(res, 200, await approve(user, input));
+    } else if (route === '/api/service') {
+      const input = await readJson(req, 1_000_000);
+      if (!alive(user)) fail(423, 'This connection is paused.');
+      reply(res, 200, await service(user, input));
+    } else fail(404, 'Not found.');
+  }
+
+  ipcMain.handle('workflow:host', async (event, name, input) => {
+    if (!trusted(event)) fail(403, 'Open Project in Citadela.');
+    if (name === 'status') return detail();
+    if (name === 'start') {
+      if (server || starting) fail(409, 'A workflow is already open.');
+      if (!adapters().some(({ address }) => address === input.address) || !Array.isArray(input.files)) fail(400, 'Choose a LAN address.');
+      starting = true;
+      const next = http.createServer({ requestTimeout: 45_000, headersTimeout: 12_000, maxHeaderSize: 8192 }, (req, res) => {
+        void handle(req, res).catch((error) => { if (!res.headersSent) reply(res, error.status ?? 400, { error: error.message }); });
+      });
+      next.maxConnections = 300;
+      next.on('connection', (socket) => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
+      try {
+        project = createSharedProject(input.files);
+        await new Promise((resolve, reject) => {
+          next.once('error', reject);
+          next.listen(0, input.address, resolve);
+        });
+        secret = token();
+        server = next; endpoint = `http://${input.address}:${next.address().port}`;
+        next.on('error', stop);
+      } finally { starting = false; }
+      return detail();
+    }
+    if (name === 'stop') { stop(); return detail(); }
+    if (!server) fail(409, 'Start Citadela Workflow first.');
+    if (name === 'sync') return project.exchange(input, 'host');
+    if (name === 'invite') { secret = token(); return detail(); }
+    const user = [...users.values()].find((entry) => entry.id === input);
+    if (!user) fail(404, 'That collaborator left.');
+    if (['admit', 'resume'].includes(name)) user.state = 'active';
+    else if (name === 'pause' || name === 'disconnect') {
+      user.state = 'paused'; user.grants.clear();
+      if (name === 'disconnect') users.delete(user.session);
+      for (const work of pending.values()) if (work.user === user) work.finish(undefined, 'Your connection was paused or disconnected.');
+    } else fail(400, 'Unknown workflow control.');
+    return detail();
+  });
+  ipcMain.on('workflow:service-result', (event, id, result) => {
+    if (trusted(event)) pending.get(id)?.finish(result?.value, result?.error);
+  });
+  ipcMain.on('workflow:service-progress', (event, id, type, entry) => {
+    if (!trusted(event) || !['circuit', 'shape'].includes(type)) return;
+    const user = pending.get(id)?.user;
+    if (!user || !alive(user)) return;
+    user.events ??= [];
+    if (user.events.length >= 24) user.events.shift();
+    user.events.push({ type, entry });
+  });
+  app.on('will-quit', stop);
+}
+
+module.exports = { bindCitadelaWorkflow, createSharedProject };

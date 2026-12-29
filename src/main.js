@@ -1,3 +1,5 @@
+import { workflowGuest, authorizeWorkflowAI } from './workflowWeb.js';
+import { installWorkflow } from './workflowStudio.js';
 import { COMPONENT_LIST, createComponent, getComponentDefinition } from './componentCatalog.js';
 import { installNumericKeyboard } from './cncFormControls.js';
 import { componentBehavior, componentBehaviorReadings } from './componentBehavior.js';
@@ -292,7 +294,7 @@ const additionalViews = { planning: 'Project planning', documentation: 'Document
 let plotterStudio;
 let mechanicalStudio, modelStudio, loadingModel, projectStudio, planningStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft, browserStudio;
 let documentationStudio, documentationDraft, captureRequest;
-let phoneAccess;
+let phoneAccess, workflow;
 let modelDraft;
 const physicsLabs = new Map(), labLoads = new Map();
 let labDrafts = {};
@@ -616,6 +618,10 @@ function getProjectStudio() {
     liquidity: 'liquidity/settings.json', heat: 'thermal/settings.json', job: 'cnc/program.json', gcode: 'cnc/program.nc' };
   projectStudio = createProjectStudio($('projectViewport'), {
     accounts: getAccounts(),
+    beforeReplace() {
+      if (workflowGuest) throw new Error('Open other projects in a separate Citadela window.');
+      return workflow?.stop();
+    },
     title: () => doc.title || 'Citadela Project',
     preview: collectDocumentationSource,
     openWorkspace: switchView,
@@ -643,42 +649,55 @@ function getProjectStudio() {
         [keys.heat]: json(physicsLabs.get('heat')?.snapshot() ?? labDrafts.heat),
         ...(job && { [keys.job]: json({ file: job.file, start: job.start }), [keys.gcode]: job.text }) };
     },
-    restore({ title, files }) {
+    restore({ title, files }, changed) {
       const parse = (key) => files[key] ? JSON.parse(strFromU8(files[key])) : null;
-      if (!files[keys.circuit]) throw new Error('Project is missing its schematic.');
-      const circuit = validate({ ...parse(keys.circuit), pcb: parse(keys.board) ?? undefined });
-      const plan = normalizePlanning(parse(keys.plan));
-      const documentation = parse(keys.documentation);
-      circuit.title ||= title;
-      const job = cnc?.prepareProject(files[keys.gcode] ? { ...parse(keys.job), text: strFromU8(files[keys.gcode]) } : null);
-      const visuals = normalizeVisualSettings(parse(keys.simulation)), cncDesign = parse(keys.design), gears = parse(keys.gears);
-      const plotter = parse(keys.plotter);
-      const rawEngineering = parse(keys.engineering);
-      const engineering = rawEngineering ? normalizeEngineering(rawEngineering) : null;
-      const solids = { bodies: parse(keys.model), air: parse(keys.aero) };
-      const labs = { liquidity: parse(keys.liquidity), heat: parse(keys.heat) };
-      const sketch = { ...parse(keys.ide), ...(files[keys.cpp] && { source: strFromU8(files[keys.cpp]) }),
-        ...(files[keys.py] && { pythonSource: strFromU8(files[keys.py]) }) };
-      for (const part of doc.components) espFirmwareBench?.stop(part.id);
-      unoFleet.clear(); undoStack.length = 0; redoStack.length = 0;
-      cancelPendingAction(); restore(circuit); applyVisualSettings(visuals);
-      documentationDraft = documentation;
-      documentationStudio?.load(documentation);
-      if (planningStudio) planningStudio.load(plan);
-      else try { localStorage.setItem(planningStorage, json(plan)); } catch {}
-      cncDesigner?.loadProject(cncDesign); cnc?.loadProject(job); ide?.loadSketches(sketch);
-      getMechanicalStudio().load(gears);
-      if (plotterStudio) plotterStudio.load(plotter);
-      else try { localStorage.setItem(plotterStorage, json(plotter)); } catch {}
-      engineeringDraft = engineering;
-      if (engineeringStudio) engineeringStudio.load(engineering);
-      else try { localStorage.setItem(engineeringStorage, json(engineering)); } catch {}
-
-      modelDraft = solids;
-      if (modelStudio) modelStudio.load(solids);
-      else void writeSolidWorkspace(solids).catch(() => {});
-      labDrafts = labs;
-      for (const [view, studio] of physicsLabs) studio.load(labs[view]);
+      const needs = (...fields) => !changed || fields.some((field) => changed.has(keys[field]));
+      const job = needs('job', 'gcode') ? cnc?.prepareProject(files[keys.gcode] ? { ...parse(keys.job), text: strFromU8(files[keys.gcode]) } : null) : undefined;
+      if (needs('circuit', 'board')) {
+        if (!files[keys.circuit]) throw new Error('Project is missing its schematic.');
+        const circuit = validate({ ...parse(keys.circuit), pcb: parse(keys.board) ?? undefined });
+        circuit.title ||= title;
+        if (needs('circuit')) {
+          for (const part of doc.components) espFirmwareBench?.stop(part.id);
+          unoFleet.clear(); undoStack.length = 0; redoStack.length = 0;
+          cancelPendingAction(); restore(circuit);
+        } else { doc.pcb = circuit.pcb; pcbView?.update(); pcb3DView?.update(); }
+      }
+      if (needs('simulation')) applyVisualSettings(normalizeVisualSettings(parse(keys.simulation)));
+      if (needs('documentation')) {
+        documentationDraft = parse(keys.documentation);
+        documentationStudio?.load(documentationDraft);
+      }
+      if (needs('plan')) {
+        const plan = normalizePlanning(parse(keys.plan));
+        if (planningStudio) planningStudio.load(plan);
+        else try { localStorage.setItem(planningStorage, json(plan)); } catch {}
+      }
+      if (needs('design')) cncDesigner?.loadProject(parse(keys.design));
+      if (needs('job', 'gcode')) cnc?.loadProject(job);
+      if (needs('ide', 'cpp', 'py')) ide?.loadSketches({ ...parse(keys.ide),
+        ...(files[keys.cpp] && { source: strFromU8(files[keys.cpp]) }),
+        ...(files[keys.py] && { pythonSource: strFromU8(files[keys.py]) }) });
+      if (needs('gears')) getMechanicalStudio().load(parse(keys.gears));
+      if (needs('plotter')) {
+        const plotter = parse(keys.plotter);
+        if (plotterStudio) plotterStudio.load(plotter);
+        else try { localStorage.setItem(plotterStorage, json(plotter)); } catch {}
+      }
+      if (needs('engineering')) {
+        const raw = parse(keys.engineering);
+        engineeringDraft = raw ? normalizeEngineering(raw) : null;
+        if (engineeringStudio) engineeringStudio.load(engineeringDraft);
+        else try { localStorage.setItem(engineeringStorage, json(engineeringDraft)); } catch {}
+      }
+      if (needs('model', 'aero')) {
+        modelDraft = { bodies: parse(keys.model), air: parse(keys.aero) };
+        if (modelStudio) modelStudio.load(modelDraft);
+        else void writeSolidWorkspace(modelDraft).catch(() => {});
+        if (needs('model')) physicsLabs.get(activeTab)?.refreshModel();
+      }
+      if (needs('liquidity')) { labDrafts.liquidity = parse(keys.liquidity); physicsLabs.get('liquidity')?.load(labDrafts.liquidity); }
+      if (needs('heat')) { labDrafts.heat = parse(keys.heat); physicsLabs.get('heat')?.load(labDrafts.heat); }
       return Object.values(keys);
     },
   });
@@ -826,7 +845,10 @@ function showStudio(view) {
     if (!documentationStudio) {
       documentationStudio = createDocumentationStudio($('documentationViewport'), {
         projectTitle: () => doc.title, pickSource: importDocumentationSource, registerGlow,
-        generate: (prompt, report) => draftProjectDocumentation(window.documentationAI, getProjectStudio().contents(), prompt, report),
+        async generate(prompt, report) {
+          if (workflowGuest) { report('Waiting for host approval…'); await authorizeWorkflowAI('documentation', prompt); }
+          return draftProjectDocumentation(window.documentationAI, getProjectStudio().contents(), prompt, report);
+        },
       });
       documentationStudio.load(documentationDraft);
     }
@@ -3489,6 +3511,7 @@ $('schemeAssistantForm').addEventListener('submit', async (event) => {
     setSchemeAssistantStatus(`${progressPhase} · ${Math.floor((Date.now() - progressStarted) / 1000)} s`);
   };
   try {
+    if (workflowGuest) { setSchemeAssistantStatus('Waiting for host approval…'); await authorizeWorkflowAI('circuit', prompt); }
     const isCurrent = () => generationId === schemeGeneration;
     const codeEdit = /^\s*(?:please\s+)?(?:program|write|rewrite|modify|update|change|edit)\b/i.test(prompt) &&
       /\b(?:arduino|uno|sketch|firmware)\b/i.test(prompt) && /\b(?:write|program|code|sketch|firmware)\b/i.test(prompt) &&
@@ -3765,17 +3788,20 @@ window.addEventListener('beforeunload', () => {
 
 const workspaceMotion = installWorkspaceMotion(document.querySelector('.workspace'), $('workspacePanelControls'));
 installFileManager();
-if (!previewOnly) installProjectHome({
+if (!previewOnly && !workflowGuest) installProjectHome({
   async create(title) {
+    await workflow?.stop();
     await getProjectStudio().openBytes(writeProject(title, { 'circuits/schematic.json': JSON.stringify({ title, components: [], wires: [] }) }), { create: true });
     switchView('planning');
   },
   async open(bytes, entry) {
+    await workflow?.stop();
     await getProjectStudio().openBytes(bytes, entry);
     switchView('planning');
   },
 });
 if (!previewOnly) {
+  workflow = installWorkflow({ getProject: getProjectStudio, view: () => activeTab, switchView });
   phoneAccess = installWorkbenchPhone({ activeView: () => activeTab, switchView,
     getPlanning: () => planningStudio, getSketch: () => ide?.sourceText() ?? '', setSketch: (value) => ide?.replaceSource(value),
     addPhoto: async (photo) => {
@@ -3830,3 +3856,4 @@ if (aiIntegrity) {
   });
 }
 start();
+workflow?.connect();

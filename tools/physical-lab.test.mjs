@@ -12,6 +12,10 @@ for (let frame = 0; frame < 5; frame++) waves = tank.step();
 assert.ok(waves.seconds > 0 && Math.abs(waves.data[18 + 14 * 33]) > 1e-4);
 assert.equal(waves.data[20 + 14 * 33], 0);
 assert.ok(waves.data.every(Number.isFinite));
+for (let frame = 0; frame < 110; frame++) {
+  waves = tank.step(frame % 9 === 0 ? { impulse: [20, 13, .1] } : {});
+  assert.ok(Math.abs(waves.data.reduce((sum, height) => sum + height, 0)) < 1e-5, 'Ripples conserve free-surface volume');
+}
 
 const ring = modelLabScale(new TorusGeometry(25, 8, 24, 56).rotateY(Math.PI / 2));
 const tunnel = voxelizeLabMesh(ring.geometry, tunnelDomain);

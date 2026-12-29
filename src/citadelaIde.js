@@ -1,3 +1,4 @@
+import { authorizeWorkflowAI } from './workflowWeb.js';
 import { saveCitadelaBlob } from './fileManager.js';
 import { basicSetup, EditorView } from 'codemirror';
 import { cpp } from '@codemirror/lang-cpp';
@@ -382,6 +383,7 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     submit.disabled = true;
     void task('Qwen 9B is drafting a sketch from the circuit…', async () => {
       if (!api) throw new Error('Open the Windows desktop app to use the local AI.');
+      await authorizeWorkflowAI('sketch', prompt);
       const sketch = request(), view = snapshot(currentBoard()?.id);
       draft = { ...await api.draft({ ...sketch, ...view, prompt }), board: sketch.fqbn, base: sketch.source };
       $('ideAiDraft').hidden = false; $('ideAiSummary').textContent = draft.summary;

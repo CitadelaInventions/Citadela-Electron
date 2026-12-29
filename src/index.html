@@ -41,8 +41,6 @@
           <button id="exportCad" class="top-action" type="button" title="Export KiCad and EasyEDA project files as a ZIP"><span class="action-symbol" aria-hidden="true">⇧</span> Export CAD</button>
           </div>
           <button id="accountsButton" class="top-action top-account" type="button" aria-haspopup="dialog" aria-controls="accountsDialog">Accounts</button>
-          <button id="phoneAccessButton" class="top-action" type="button" aria-haspopup="dialog" aria-pressed="false" hidden>Phone</button>
-          <button id="phoneMotionButton" class="top-action" type="button" hidden>Enable phone motion</button>
           <button id="stopCncAiGlobal" class="top-action cnc-stop" type="button" hidden>Stop AI motion</button>
           <input id="loadFile" type="file" accept=".json,application/json" hidden />
           <div class="citadela-window-controls" id="citadelaWindowControls" role="group" aria-label="Window controls" hidden>
@@ -163,7 +161,13 @@
             <section id="aeroViewport" class="studio-panel" role="tabpanel" aria-labelledby="aeroTab" hidden></section>
             <section id="liquidityViewport" class="studio-panel" role="tabpanel" aria-labelledby="liquidityTab" hidden></section>
             <section id="heatViewport" class="studio-panel" role="tabpanel" aria-labelledby="heatTab" hidden></section>
-            <section id="projectViewport" class="studio-panel" role="tabpanel" aria-labelledby="projectTab" hidden></section>
+            <section id="projectViewport" class="studio-panel" role="tabpanel" aria-labelledby="projectTab" hidden>
+              <div id="projectAccessActions" class="studio-actions">
+                <button id="phoneAccessButton" class="pcb-tool" type="button" aria-haspopup="dialog" aria-pressed="false" hidden>Phone Access</button>
+                <button id="phoneMotionButton" class="pcb-tool" type="button" hidden>Enable phone motion</button>
+                <button id="citadelaWorkflowButton" class="pcb-tool" type="button" aria-haspopup="dialog" hidden>Citadela Workflow</button>
+              </div>
+            </section>
             <section id="browserViewport" class="studio-panel" role="tabpanel" aria-labelledby="browserTab" hidden></section>
             <section id="documentationViewport" class="studio-panel" role="tabpanel" aria-labelledby="documentationTab" hidden></section>
             <div id="viewport" class="viewport" role="region" aria-label="Interactive 3D circuit editor"></div>

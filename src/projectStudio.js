@@ -47,7 +47,8 @@ export function downloadFile(name, bytes) {
   void saveCitadelaBlob(name, new Blob([bytes])).catch(reportFileError);
 }
 
-export function createProjectStudio(panel, { capture, restore, title, accounts, preview, openWorkspace, sendToDocument }) {
+export function createProjectStudio(panel, { capture, restore, title, accounts, preview, openWorkspace, sendToDocument, beforeReplace }) {
+  const access = panel.querySelector('#projectAccessActions');
   panel.classList.add('project-summary-studio');
   panel.innerHTML = `<main class="project-area"><h2>Project files</h2>
     <div class="studio-actions"><button class="pcb-tool" data-project="open">Open CI2E</button><button class="pcb-tool" data-project="save">Save CI2E</button>
@@ -61,6 +62,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
     <button class="pcb-tool" data-project="join">Join project</button>
     <button class="pcb-tool" data-project="pull">Pull revision</button>
     <button class="pcb-tool" data-project="push">Push revision</button></div><output class="studio-readout" aria-live="polite"></output></aside>`;
+  if (access) panel.querySelector('.project-area > .studio-actions').after(access);
   const field = (name) => panel.querySelector(`[name="${name}"]`);
   const list = panel.querySelector('ul'), output = panel.querySelector('output');
   let files = Object.create(null), room, busy = false;
@@ -114,6 +116,24 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
     draft.begin(options);
     show();
   }
+  function loadWorkflow(entries) {
+    const filesReady = Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== null)
+      .map(([name, value]) => [name, typeof value === 'string' ? strToU8(value) : value]));
+    load(writeProject('Shared Citadela project', filesReady));
+  }
+  function applyWorkflow(updates) {
+    const changed = Object.keys(updates);
+    const complete = { ...contents(), ...updates };
+    const incoming = Object.fromEntries(Object.entries(complete).filter(([, value]) => value !== null)
+      .map(([name, value]) => [name, typeof value === 'string' ? strToU8(value) : value]));
+    const managed = restore({ title: title(), files: incoming }, new Set(changed));
+    for (const [name, value] of Object.entries(updates)) {
+      if (managed.includes(name)) continue;
+      if (value === null) delete files[name]; else files[name] = value;
+    }
+    if (!panel.hidden) show();
+    return changed;
+  }
   async function addSourceFiles(folder, selected) {
     const staged = { ...files };
     for (const file of selected) {
@@ -156,6 +176,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
         if (!api) { panel.querySelector('#projectArchive').click(); return; }
         const result = await api.open();
         if (result.canceled) return;
+        await beforeReplace?.();
         await draft.flush(); load(new Uint8Array(result.bytes), result); room = null; field('code').value = '';
         output.textContent = 'Opened local project.'; return;
       }
@@ -169,6 +190,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
         const result = await request(action, { code });
         if (action === 'join' || result.revision !== room.revision) {
           if (!window.confirm('Replace the current workspace with this project revision? Save a CI2E copy first to keep local work.')) return;
+          await beforeReplace?.();
           await draft.flush(); load(new Uint8Array(result.bytes));
         }
         room = { code: result.code, revision: result.revision };
@@ -183,6 +205,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
     const file = event.target.files[0]; event.target.value = '';
     if (file) void task(async () => {
       if (file.size > MAX_PROJECT) throw new Error('Project exceeds 64 MB.');
+      await beforeReplace?.();
       await draft.flush(); load(new Uint8Array(await file.arrayBuffer())); room = null; field('code').value = '';
     });
   });
@@ -190,7 +213,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
     const selected = [...event.target.files]; event.target.value = '';
     void task(() => addSourceFiles('attachments', selected));
   });
-  return { show, addSourceFiles, contents, setAutosaveInterval: draft.interval, async openBytes(bytes, options) {
+  return { show, addSourceFiles, contents, loadWorkflow, applyWorkflow, setAutosaveInterval: draft.interval, async openBytes(bytes, options) {
     await draft.flush();
     load(new Uint8Array(bytes), options);
     room = null;

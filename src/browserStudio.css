@@ -65,3 +65,7 @@
   .browser-home { padding: 8px; }
   .browser-shortcut-grid { gap: 5px; }
 }
+.workflow-browser { width: 100%; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.workflow-browser[hidden] { display: none; }
+.workflow-browser iframe { width: 100%; height: 100%; border: 0; background: white; }
+.workflow-browser a { padding: 6px 12px; color: #236657; background: #e9f8f2; font-size: 12px; }

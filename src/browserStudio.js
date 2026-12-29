@@ -1,11 +1,13 @@
 import './browserStudio.css';
 import { installBrowserHome } from './browserHome.js';
 import { motionEnabled } from './interfaceMotion.js';
+import { workflowGuest } from './workflowWeb.js';
+import { workflowBrowser } from './workflowBrowser.js';
 
 const globe = '<svg class="browser-globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18"/></svg>';
 
 export function createBrowserStudio(panel, strip, { activate, transfer }) {
-  const api = window.workspaceBrowser;
+  let api = window.workspaceBrowser;
   panel.innerHTML = `<form class="browser-toolbar" aria-label="Browser navigation">
       <button class="pcb-tool" type="button" data-browser="back" aria-label="Back">←</button>
       <button class="pcb-tool" type="button" data-browser="forward" aria-label="Forward">→</button>
@@ -16,6 +18,7 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
     <output class="browser-status" role="status" hidden></output>`;
   const toolbar = panel.querySelector('form'), address = toolbar.elements.address;
   const page = panel.querySelector('.browser-page'), status = panel.querySelector('.browser-status'), home = page.querySelector('.browser-home');
+  if (workflowGuest) api = workflowBrowser(page);
   const rememberIcon = installBrowserHome(home, (url) => void command('go', url), (url) => api?.command('shortcut-icon', url));
   const rows = new Map();
   const sessionKey = 'citadela-browser-tabs-v1';

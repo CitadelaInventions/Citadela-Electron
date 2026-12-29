@@ -1042,6 +1042,7 @@ const inWorkspace = (event) => window && event.sender === window.webContents && 
 require('./workspaceBrowser.cjs').bindWorkspaceBrowser(() => window, inWorkspace);
 require('./planningReminders.cjs').bindPlanningReminders(() => window, inWorkspace);
 require('./workbenchPhone.cjs').createWorkbenchPhone({ getWindow: () => window, controller: cncController, trusted: inWorkspace });
+require('./citadelaWorkflow.cjs').bindCitadelaWorkflow(() => window, inWorkspace);
 ipcMain.handle('documentation:pdf', async (event, html) => {
   if (!inWorkspace(event) || typeof html !== 'string' || html.length > 18_000_000) throw new Error('This PDF export is too large.');
   const folder = await fs.mkdtemp(path.join(app.getPath('temp'), 'citadela-print-'));

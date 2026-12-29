@@ -1,0 +1,16 @@
+.workflow-dialog { width: min(840px, 94vw); max-height: 88vh; overflow: auto; }
+.workflow-dialog header p { margin: 3px 0 0; color: #47796c; font-size: 13px; }
+.workflow-dialog header { gap: 14px; align-items: start; }
+.workflow-share { display: flex; align-items: end; gap: 9px; margin: 10px 0; flex-wrap: wrap; }
+.workflow-share label { display: grid; gap: 4px; flex: 1 1 260px; color: #296555; font-size: 12px; }
+.workflow-share :is(input, select) { color: #234f45; background: #f7fffb; border: 1px solid #aacdc2; border-radius: 8px; padding: 8px; min-width: 0; font: inherit; }
+.workflow-roster, .workflow-conflicts { display: grid; gap: 6px; max-height: 46vh; overflow: auto; }
+.workflow-person { display: flex; justify-content: space-between; align-items: center; gap: 9px; padding: 8px;
+  border: 1px solid #c2ded6; border-radius: 9px; background: #f4fcf8; color: #254f45; overflow-wrap: anywhere; }
+.workflow-person small { display: block; color: #467267; margin-top: 3px; }
+.workflow-status { display: block; padding: 7px 0; color: #315f53; font-size: 12px; }
+.workflow-indicator { color: #236657; padding: 3px 8px; margin-right: 6px; min-height: 24px; }
+#projectAccessActions { margin: 5px 0 10px; }
+.workflow-dialog [hidden], .workflow-indicator[hidden] { display: none; }
+.workflow-loading { position: fixed; inset: 0; z-index: 20; margin: 0; display: grid; place-items: center;
+  background: #e7f5f0; color: #245c50; font-size: 15px; }

@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import os from 'node:os';
+import { access, mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { _electron as electron, chromium } from 'playwright-core';
+import { firstWorkspaceWindow } from './workspace-window.mjs';
+import { mergeWorkflowFile } from '../src/workflowMerge.js';
+import { engineeringExample } from '../src/engineeringModel.js';
+
+const root = path.resolve(import.meta.dirname, '..'), executable = process.argv[2];
+const profile = await mkdtemp(path.join(os.tmpdir(), 'ct-workflow-ui-'));
+const edge = path.join(process.env['ProgramFiles(x86)'] ?? 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe');
+const chrome = path.join(process.env.ProgramFiles ?? 'C:/Program Files', 'Google/Chrome/Application/chrome.exe');
+const browserExe = process.env.CITADELA_TEST_BROWSER || await access(edge).then(() => edge, () => chrome);
+let app, browser;
+const ollama = createServer((request, response) => {
+  response.setHeader('Content-Type', 'application/json');
+  if (request.url === '/api/tags') return response.end(JSON.stringify({ models: [{ name: 'qwen3.5:9b-q3_K_M', size: 4700000000 }] }));
+  if (request.url === '/api/chat') return response.end(JSON.stringify({ message: { content: JSON.stringify({
+    sections: [{ heading: 'Workflow test', text: 'Approved on the host.' }],
+  }) } }));
+  response.writeHead(404).end('{}');
+});
+await new Promise((resolve) => ollama.listen(0, '127.0.0.1', resolve));
+
+const sample = (a, b) => JSON.stringify({ tasks: [{ id: 'a', title: a }, { id: 'b', title: b }] });
+assert.deepEqual(JSON.parse(mergeWorkflowFile(sample('one', 'two'), sample('local', 'two'), sample('one', 'remote')).value),
+  { tasks: [{ id: 'a', title: 'local' }, { id: 'b', title: 'remote' }] });
+assert.ok(mergeWorkflowFile(sample('one', 'two'), sample('local', 'two'), sample('remote', 'two')).conflict);
+
+try {
+  app = await electron.launch({
+    executablePath: executable ?? path.join(root, 'node_modules/electron/dist/electron.exe'),
+    args: [...(executable ? [] : ['.']), `--user-data-dir=${profile}`], cwd: root,
+    env: { ...process.env, CITADELA_LOCAL_AI_PORT: String(ollama.address().port) },
+  });
+  const host = await firstWorkspaceWindow(app);
+  await host.emulateMedia({ reducedMotion: 'reduce' });
+  await host.waitForFunction(() => document.body?.dataset.startup === 'ready');
+  await host.locator('#planningTab').click();
+  await host.locator('#planningViewport').getByRole('button', { name: 'Try an example', exact: true }).click();
+  await host.locator('#projectTab').click();
+  assert.ok(await host.locator('#projectViewport #phoneAccessButton').isVisible());
+  await host.getByRole('button', { name: 'Citadela Workflow', exact: true }).click();
+  const controls = host.getByRole('dialog', { name: 'Citadela Workflow' });
+  const address = process.env.CITADELA_TEST_LAN_ADDRESS || '127.0.0.1';
+  await controls.getByLabel('LAN address').selectOption(address);
+  await controls.getByRole('button', { name: 'Start Workflow', exact: true }).click();
+  const invite = controls.getByLabel('Workflow invitation');
+  await invite.waitFor();
+  const url = await invite.inputValue(), origin = new URL(url).origin;
+  assert.equal((await fetch(origin + '/workbench/')).status, 401);
+  assert.equal((await fetch(origin + '/api/join', { method: 'POST', headers: { Origin: 'https://other.invalid',
+    'Content-Type': 'application/json' }, body: '{}' })).status, 403);
+  browser = await chromium.launch({ executablePath: browserExe, headless: true, args: ['--enable-unsafe-swiftshader'] });
+  async function guest(name) {
+    const client = await browser.newPage({ viewport: { width: 1300, height: 825 }, reducedMotion: 'reduce' });
+    await client.goto(url);
+    await client.getByLabel('Display name').fill(name);
+    await client.getByRole('button', { name: 'Ask to join' }).click();
+    await client.getByText('Waiting for the host to admit you…').waitFor();
+    await controls.getByRole('button', { name: 'Admit ' + name }).click();
+    await client.waitForURL('**/workbench/');
+    await client.locator('#planningViewport').getByRole('button', { name: 'Input hardware', exact: true }).waitFor();
+    assert.equal(await client.evaluate(() => typeof window.citadelaWindow), 'undefined');
+    if (address !== '127.0.0.1') assert.equal(await client.evaluate(() => isSecureContext), false);
+    return client;
+  }
+  const maya = await guest('Maya');
+  const alex = await guest('Alex');
+  const errors = [];
+  for (const guest of [maya, alex]) guest.on('pageerror', (error) => errors.push(error.message));
+  const frontTab = (name) => `#${name}Tab`;
+  await maya.locator(frontTab('documentation')).click();
+  const roam = controls.locator('.workflow-person').filter({ hasText: 'Maya' });
+  await roam.getByText(/Documentation/).waitFor();
+  assert.equal(await alex.locator('#planningTab').getAttribute('aria-selected'), 'true');
+  assert.equal(await host.locator('#projectTab').getAttribute('aria-selected'), 'true');
+  const note = maya.locator('#documentationViewport').getByLabel('Document name');
+  const alexPlanning = alex.locator('#planningViewport');
+  await alexPlanning.getByRole('button', { name: 'Input hardware', exact: true }).click();
+  await Promise.all([note.fill('Shared lab report'), alexPlanning.getByLabel('Title', { exact: true }).fill('Connector audit')]);
+  await note.blur(); await alexPlanning.getByLabel('Title', { exact: true }).blur();
+  await controls.getByRole('button', { name: 'Close', exact: true }).click();
+  await host.locator('#planningTab').click();
+  await host.locator('#planningViewport').getByRole('button', { name: 'Connector audit', exact: true }).waitFor();
+  await host.locator('#documentationTab').click();
+  await host.waitForFunction(() => document.querySelector('#documentationViewport [aria-label="Document name"]').value === 'Shared lab report');
+  await host.locator('#projectTab').click();
+  await host.getByRole('button', { name: 'Citadela Workflow', exact: true }).click();
+  await controls.getByRole('button', { name: 'Pause Maya', exact: true }).click();
+  await maya.getByRole('button', { name: 'Workflow paused' }).waitFor();
+  assert.equal(await maya.evaluate(async () => (await fetch('/api/service', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'models', args: [] }) })).status), 423);
+  await controls.getByRole('button', { name: 'Resume Maya', exact: true }).click();
+  await maya.getByRole('button', { name: 'Workflow connected' }).waitFor();
+  assert.equal(await maya.evaluate(async () => (await fetch('/api/service', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'documentation', args: [] }) })).status), 403);
+  await app.evaluate(({ dialog }) => {
+    globalThis.workflowApproval = [];
+    dialog.showMessageBox = async (_window, settings) => {
+      globalThis.workflowApproval.push(settings.message);
+      return { response: settings.detail.includes('Accept') ? 1 : 0 };
+    };
+  });
+  const request = (prompt) => maya.evaluate(async (text) => {
+    const response = await fetch('/api/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'documentation', prompt: text }) });
+    return { status: response.status, grant: (await response.json()).grant };
+  }, prompt);
+  assert.equal((await request('Decline this test')).status, 403);
+  assert.deepEqual(await app.evaluate(() => globalThis.workflowApproval), ['Maya requests Documentation AI']);
+  const approved = await alex.evaluate(async () => {
+    const response = await fetch('/api/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'documentation', prompt: 'Accept this test' }) });
+    return { status: response.status, grant: (await response.json()).grant };
+  });
+  assert.equal(approved.status, 200);
+  assert.ok(approved.grant);
+  const draft = await alex.evaluate(async (grant) => {
+    const response = await fetch('/api/service', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method: 'documentation', grant, args: [{ prompt: 'Draft a handoff', source: 'planning/board.json' }] }) });
+    if (!response.ok) throw new Error((await response.json()).error);
+    return response.json();
+  }, approved.grant);
+  assert.equal(draft[0].heading, 'Workflow test');
+  await alex.locator('#liquidityTab').click();
+  await alex.locator('#liquidityViewport').getByText(/34,760 surface dots/).waitFor();
+  const engineering = engineeringExample();
+  engineering.features.length = 2;
+  assert.ok(await alex.evaluate(async (model) => (await window.engineeringCAD.run(model, 'build')).parts[0].volume, engineering));
+  await controls.getByRole('button', { name: 'Disconnect Alex', exact: true }).click();
+  await alex.getByRole('button', { name: 'Workflow disconnected' }).waitFor();
+  const code = new URLSearchParams(new URL(url).hash.slice(1)).get('join');
+  const join = (name) => fetch(origin + '/api/join', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, code }) });
+  for (let index = 0; index < 49; index++) assert.equal((await join('Waiting collaborator ' + index)).status, 200);
+  assert.equal((await join('Over the limit')).status, 429);
+  assert.deepEqual(errors, []);
+  await controls.getByRole('button', { name: 'Stop Workflow' }).click();
+  console.log('Edge clients joined independently, merged edits on separate tabs, ran a local simulation, and respected pause, disconnect and AI approvals.');
+} finally {
+  await browser?.close();
+  await app?.close();
+  await new Promise((resolve) => ollama.close(resolve));
+  await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+}

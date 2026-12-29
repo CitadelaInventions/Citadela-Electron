@@ -43,7 +43,8 @@ const controls = {
   aero: [['#aeroViewport [data-wind]', 'Pause or resume'], ['#aeroViewport [name=speed]', 'Air speed'],
     ['#aeroViewport [name=humidity]', 'Humidity'], ['#aeroViewport [name=tracers]', 'Particles'], ['#aeroViewport [data-wind-sample]', 'Record paths']],
   liquidity: [['#liquidityViewport [name=mode]', 'Mode'], ['#liquidityViewport [name=model]', 'Model'], ['#liquidityViewport [name=level]', 'Water level'],
-    ['#liquidityViewport [name=inlet]', 'Inlet speed'], ['#liquidityViewport [name=yaw]', 'Yaw'], ['#liquidityViewport [name=pitch]', 'Pitch'],
+    ['#liquidityViewport [name=inlet]', 'Inlet speed'], ['#liquidityViewport [name=particles]', 'Inlet particles'],
+    ['#liquidityViewport [name=yaw]', 'Yaw'], ['#liquidityViewport [name=pitch]', 'Pitch'],
     ['#liquidityViewport [data-lab=pause]', 'Pause or resume'], ['#liquidityViewport [data-lab=disturb]', 'Make a ripple']],
   heat: [['#heatViewport [name=model]', 'Model'], ['#heatViewport [name=material]', 'Material'], ['#heatViewport [name=ambient]', 'Ambient temperature'],
     ['#heatViewport [name=pressure]', 'Pressure (kPa)'], ['#heatViewport [name=power]', 'Power (W)'], ['#heatViewport [data-lab=pause]', 'Pause or resume']],
@@ -102,8 +103,8 @@ export function installWorkbenchPhone({ activeView, switchView, getPlanning, get
     find('#phoneUrlRow').hidden = !running;
     find('#phoneUrlRow input').value = data.url || '';
     toggle.setAttribute('aria-pressed', String(running));
-    toggle.textContent = data.paired ? 'Phone connected' : 'Phone';
-    motion.hidden = !running || !data.paired || activeView() !== 'cnc';
+    toggle.textContent = data.paired ? 'Phone connected' : 'Phone Access';
+    motion.hidden = !running || !data.paired;
     motion.textContent = data.motion ? 'Disarm phone motion' : 'Enable phone motion';
     if (pairUrl !== data.url) {
       pairUrl = data.url;
@@ -188,8 +189,8 @@ export function installWorkbenchPhone({ activeView, switchView, getPlanning, get
     sync(true);
   });
   motion.addEventListener('click', async () => {
-    if (activeView() !== 'cnc') return;
     if (!details?.motion && !window.confirm('Enable phone jogging and homing for two minutes? Stay at the machine with a clear view of its travel and the stop control.')) return;
+    if (!details?.motion && activeView() !== 'cnc') { switchView('cnc'); sync(true); }
     try { renderDetails(await api.control(details?.motion ? 'disarm' : 'arm')); }
     catch (error) { document.getElementById('statusText')?.replaceChildren(error.message); window.alert(error.message.replace(/^Error invoking remote method .*?: Error: /, '')); }
   });

@@ -155,3 +155,9 @@ contextBridge.exposeInMainWorld('workbenchPhone', {
   response: (id, result) => ipcRenderer.send('phone:response', id, result),
   onCommand(callback) { ipcRenderer.on('phone:command', (_event, id, command) => callback(id, command)); },
 });
+contextBridge.exposeInMainWorld('citadelaWorkflow', {
+  host: (action, input) => ipcRenderer.invoke('workflow:host', action, input),
+  onService(callback) { ipcRenderer.on('workflow:service', (_event, ...args) => callback(...args)); },
+  reply: (id, value) => ipcRenderer.send('workflow:service-result', id, value),
+  progress: (id, type, entry) => ipcRenderer.send('workflow:service-progress', id, type, entry),
+});

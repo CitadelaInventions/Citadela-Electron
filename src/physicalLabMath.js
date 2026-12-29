@@ -24,13 +24,26 @@ export function heightAt(values, nx, nz, x, z) {
 export function createWaveTank({ nx, nz, wall }) {
   const total = nx * nz;
   let prev = new Float32Array(total), height = new Float32Array(total), next = new Float32Array(total);
+  const wet = total - wall.reduce((count, cell) => count + Number(Boolean(cell)), 0);
   let seconds = 0;
-  function push(x, z, amount = .22, radius = 4) {
-    for (let j = Math.max(0, Math.floor(z - radius)); j <= Math.min(nz - 1, Math.ceil(z + radius)); j++) {
-      for (let i = Math.max(0, Math.floor(x - radius)); i <= Math.min(nx - 1, Math.ceil(x + radius)); i++) {
-        const k = i + nx * j, r = Math.hypot(i - x, j - z) / radius;
-        if (!wall[k] && r < 1) height[k] = clamp(height[k] + amount * (1 - r ** 2) ** 2, -.36, .36);
+  function push(x, z, amount = .076, radius = 5) {
+    const footprint = radius * 2.65, splash = [];
+    let basin = 0, rim = 0;
+    for (let j = Math.max(0, Math.floor(z - footprint)); j <= Math.min(nz - 1, Math.ceil(z + footprint)); j++) {
+      for (let i = Math.max(0, Math.floor(x - footprint)); i <= Math.min(nx - 1, Math.ceil(x + footprint)); i++) {
+        const index = i + nx * j, r = Math.hypot(i - x, j - z) / radius;
+        if (wall[index] || r >= 2.65) continue;
+        const trough = Math.max(0, 1 - r * r) ** 3;
+        const crest = Math.max(0, 1 - ((r - 1.42) / 1.23) ** 2) ** 3;
+        basin += trough; rim += crest;
+        splash.push({ index, trough, crest });
       }
+    }
+    if (!basin || !rim) return;
+    for (const { index, trough, crest } of splash) {
+      const shift = amount * (crest * basin / rim - trough);
+      height[index] += shift;
+      prev[index] += shift;
     }
   }
   function step({ metrePerUnit = .06, depth = 1, damping = .017, dx = .025, dz = .03, impulse } = {}) {
@@ -40,6 +53,7 @@ export function createWaveTank({ nx, nz, wall }) {
     const dt = .46 * Math.min(cellX, cellZ) / c;
     const px = (c * dt / cellX) ** 2, pz = (c * dt / cellZ) ** 2;
     for (let pass = 0; pass < 6; pass++) {
+      let displacement = 0;
       for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
         const k = i + nx * j;
         if (wall[k]) { next[k] = 0; continue; }
@@ -48,9 +62,12 @@ export function createWaveTank({ nx, nz, wall }) {
         const right = i + 1 < nx && !wall[k + 1] ? height[k + 1] : center;
         const near = j && !wall[k - nx] ? height[k - nx] : center;
         const far = j + 1 < nz && !wall[k + nx] ? height[k + nx] : center;
-        next[k] = clamp(center + (center - prev[k]) * (1 - damping) +
-          px * (left + right - 2 * center) + pz * (near + far - 2 * center), -.38, .38);
+        next[k] = center + (center - prev[k]) * (1 - damping) +
+          px * (left + right - 2 * center) + pz * (near + far - 2 * center);
+        displacement += next[k];
       }
+      const drift = wet ? displacement / wet : 0;
+      if (drift) for (let k = 0; k < total; k++) if (!wall[k]) next[k] -= drift;
       [prev, height, next] = [height, next, prev]; seconds += dt;
     }
     return { data: height, seconds };

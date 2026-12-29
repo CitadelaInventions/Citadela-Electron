@@ -1,0 +1,268 @@
+import { mergeWorkflowFile } from './workflowMerge.js';
+import { workflowGuest, workflowRequest, workflowActivity } from './workflowWeb.js';
+import './workflowStudio.css';
+
+const same = (a, b) => a === b || a?.b64 !== undefined && a.b64 === b?.b64;
+function encode(bytes) {
+  if (bytes.toBase64) return { b64: bytes.toBase64() };
+  const chunks = [];
+  for (let offset = 0; offset < bytes.length; offset += 16383) chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + 16383))));
+  return { b64: chunks.join('') };
+}
+const decode = (value) => value === null || typeof value === 'string' ? value :
+  Uint8Array.fromBase64 ? Uint8Array.fromBase64(value.b64) : Uint8Array.from(atob(value.b64), (char) => char.charCodeAt(0));
+const describe = (error) => error.message.replace(/^Error invoking remote method .*?: Error: /, '');
+
+function installHostServices(api) {
+  const ids = { planGroups: 3, planEdit: 4, generate: 4, design: 4, firmware: 3, shapeProgram: 3, cancelShape: 0 };
+  const methods = new Set(['models', 'plan', 'planCompact', ...Object.keys(ids)]);
+  const streaming = new Map(), reverse = new Map();
+  let next = -1;
+  function relay(type, entry) {
+    const ticket = reverse.get(entry.requestId);
+    if (ticket) api.progress(ticket.id, type, { ...entry, requestId: ticket.remote });
+  }
+  window.localAI?.onActivity((entry) => relay('circuit', entry));
+  window.localAI?.onShapeProgress((entry) => relay('shape', entry));
+  api.onService(async (id, user, method, args) => {
+    const index = ids[method], shape = method === 'shapeProgram' || method === 'cancelShape', remote = args[index];
+    const key = `${user}/${shape ? 'shape' : 'circuit'}/${remote}`;
+    let active;
+    try {
+      let value;
+      if (method === 'draft') value = await window.citadelaIde.draft(args[0]);
+      else if (method === 'documentation') value = await window.documentationAI(args[0]);
+      else if (method === 'cancelShape') {
+        const request = streaming.get(key);
+        if (request !== undefined) value = await window.localAI.cancelShape(request);
+      } else if (methods.has(method)) {
+        if (index !== undefined && Number.isSafeInteger(remote)) {
+          active = next--;
+          streaming.set(key, active); reverse.set(active, { id, remote });
+          args[index] = active;
+        }
+        value = await window.localAI[method](...args);
+      } else throw new Error('Unsupported host service.');
+      api.reply(id, { value: value ?? null });
+    } catch (error) { api.reply(id, { error: describe(error) }); }
+    finally { if (active !== undefined) { if (streaming.get(key) === active) streaming.delete(key); reverse.delete(active); } }
+  });
+}
+
+export function installWorkflow({ getProject, view, switchView }) {
+  const api = window.citadelaWorkflow, button = document.querySelector('#citadelaWorkflowButton');
+  if (!api && !workflowGuest) return;
+  const modal = document.createElement('dialog');
+  modal.className = 'workspace-modal workflow-dialog';
+  modal.setAttribute('aria-label', 'Citadela Workflow');
+  modal.innerHTML = `<header><div><h2>Citadela Workflow</h2><p data-session-info></p></div><button class="pcb-tool" data-workflow="close">Close</button></header>
+    ${api ? `<section class="workflow-share"><label>LAN address<select aria-label="LAN address"></select></label>
+      <button class="pcb-tool pcb-route-tool" data-workflow="start">Start Workflow</button>
+      <button class="pcb-tool" data-workflow="stop" hidden>Stop Workflow</button></section>
+      <div class="workflow-share" data-invite hidden><label>Invitation link<input readonly aria-label="Workflow invitation"></label>
+      <button class="pcb-tool" data-workflow="copy">Copy link</button><button class="pcb-tool" data-workflow="invite">New invitation</button></div>
+      <section class="workflow-roster" aria-label="Collaborators"></section>` : ''}
+    <section class="workflow-conflicts" aria-label="Conflicting project edits" hidden></section>
+    <output class="workflow-status" role="status"></output>`;
+  document.body.append(modal);
+  const find = (selector) => modal.querySelector(selector);
+  const report = (message) => { find('output').textContent = message; };
+  const status = document.createElement('button');
+  status.className = 'top-action workflow-indicator';
+  status.type = 'button'; status.hidden = true;
+  status.setAttribute('aria-haspopup', 'dialog');
+  document.querySelector('.statusbar')?.prepend(status);
+  const roster = find('.workflow-roster'), conflicts = find('.workflow-conflicts');
+  const known = new Map(), unresolved = new Map(), byteCache = new WeakMap();
+  let baseline = new Map(), cursor = 0, live = false, first = true, busy = false, generation = 0, pointer = false;
+  let interval, lastStatus, lastHost = 0, reloadNeeded = false;
+  const snapshot = () => new Map(Object.entries(getProject().contents()).map(([name, value]) => {
+    if (typeof value === 'string') return [name, value];
+    let wire = byteCache.get(value);
+    if (!wire) { wire = encode(value); byteCache.set(value, wire); }
+    return [name, wire];
+  }));
+  const exchange = (input) => api ? api.host('sync', input) : workflowRequest('sync', input);
+  function badge(text) {
+    const value = unresolved.size ? `${unresolved.size} workflow conflict${unresolved.size === 1 ? '' : 's'}` : text;
+    if (value !== lastStatus) { status.textContent = value; lastStatus = value; }
+    status.hidden = !value;
+  }
+  function makeButton(text, action, id) {
+    const element = document.createElement('button');
+    element.type = 'button'; element.className = 'pcb-tool'; element.textContent = text; element.dataset.workflow = action;
+    if (id) element.dataset.id = id;
+    return element;
+  }
+  function renderHost({ adapters, url, users }) {
+    if (!api) return;
+    const select = find('select'), address = select.value;
+    if (select.options.length !== adapters.length || adapters.some(({ address }, index) => select.options[index]?.value !== address)) {
+      select.replaceChildren(...adapters.map(({ name, address }) => new Option(`${name} · ${address}`, address)));
+      select.value = adapters.some((adapter) => adapter.address === address) ? address : (adapters[1] ?? adapters[0])?.address ?? '';
+    }
+    select.disabled = Boolean(url);
+    find('[data-workflow=start]').hidden = Boolean(url);
+    find('[data-workflow=stop]').hidden = !url;
+    find('[data-invite]').hidden = !url;
+    find('[data-invite] input').value = url ?? '';
+    find('[data-session-info]').textContent = url ? `${users.length} of 50 participant places in use` : 'Share your current project over the local network.';
+    const rosterKey = JSON.stringify(users.map(({ seen, ...person }) => person));
+    if (roster.dataset.key === rosterKey) return;
+    roster.dataset.key = rosterKey;
+    roster.replaceChildren(...users.map(({ id, name, state, view: workspace, activity }) => {
+      const row = document.createElement('article'), label = document.createElement('div'), title = document.createElement('strong');
+      const note = document.createElement('small'), actions = document.createElement('div');
+      row.className = 'workflow-person'; title.textContent = name;
+      const work = { ide: 'Citadela IDE', designer: 'CNC Designer', cnc: 'CNC', pcb: 'PCB', model: '3D Modeling',
+        aero: 'Aerodynamics', optical: 'Optical Inspection', plotter: 'Plotter Scribble', heat: 'Heat dissipation', preview: '3D Preview' };
+      note.textContent = state === 'waiting' ? 'Waiting for admission' : state === 'paused' ? 'Paused' :
+        [work[workspace] || (workspace && workspace[0].toUpperCase() + workspace.slice(1)), activity].filter(Boolean).join(' · ');
+      label.append(title, note); row.append(label, actions);
+      actions.className = 'studio-actions';
+      actions.append(makeButton(state === 'waiting' ? 'Admit' : state === 'paused' ? 'Resume' : 'Pause',
+        state === 'waiting' ? 'admit' : state === 'paused' ? 'resume' : 'pause', id), makeButton('Disconnect', 'disconnect', id));
+      for (const control of actions.children) control.setAttribute('aria-label', `${control.textContent} ${name}`);
+      return row;
+    }));
+  }
+  function conflictPane() {
+    conflicts.hidden = !unresolved.size;
+    conflicts.replaceChildren(...[...unresolved.keys()].map((name) => {
+      const row = document.createElement('article'), label = document.createElement('span'), actions = document.createElement('div');
+      row.className = 'workflow-person'; label.textContent = name;
+      actions.className = 'studio-actions';
+      actions.append(makeButton('Keep my edit', 'mine', name), makeButton('Use shared edit', 'shared', name));
+      row.append(label, actions); return row;
+    }));
+  }
+  function start(baselineAtStart, host) {
+    generation++;
+    baseline = baselineAtStart; cursor = 0; first = true; live = true;
+    known.clear(); unresolved.clear(); conflictPane();
+    clearInterval(interval);
+    interval = setInterval(tick, 1150);
+    badge(host ? 'Workflow live' : 'Joining Workflow…');
+    void tick();
+  }
+  function stop() {
+    generation++; live = false; clearInterval(interval); unresolved.clear(); conflictPane(); badge('');
+  }
+  function applyRemote(remote) {
+    if (!remote.size) return;
+    const accepted = getProject().applyWorkflow(Object.fromEntries([...remote].map(([key, value]) => [key, decode(value)])));
+    const captured = snapshot();
+    for (const name of accepted) baseline.set(name, captured.get(name) ?? null);
+  }
+  async function tick() {
+    if (!live || busy) return;
+    busy = true;
+    const epoch = generation;
+    try {
+      if (api && modal.open && Date.now() - lastHost > 1200) { lastHost = Date.now(); renderHost(await api.host('status')); }
+      if (pointer) return;
+      const before = first ? baseline : snapshot(), changes = [];
+      if (!first) for (const name of new Set([...baseline.keys(), ...before.keys()])) {
+        const value = before.get(name) ?? null;
+        if (!unresolved.has(name) && !same(value, baseline.get(name) ?? null)) changes.push({ name, value, rev: known.get(name)?.rev ?? 0 });
+      }
+      const response = await exchange({ since: cursor, changes, view: view() });
+      if (!live || generation !== epoch) return;
+      const after = first ? before : snapshot(), updates = new Map(), resubmit = new Map();
+      const sent = new Map(changes.map(({ name, value }) => [name, value]));
+      for (const name of response.accepted) {
+        const value = sent.get(name);
+        known.set(name, { rev: response.cursor, value });
+        baseline.set(name, value);
+      }
+      for (const item of [...response.updates, ...response.conflicts]) {
+        const { name, rev, value } = item;
+        if (!workflowGuest && first) { known.set(name, item); continue; }
+        const local = after.get(name) ?? null, prior = baseline.get(name) ?? null;
+        const base = unresolved.get(name)?.base ?? prior;
+        const result = mergeWorkflowFile(base, local, value);
+        const needsMachineReview = api && ['cnc/program.nc', 'cnc/program.json'].includes(name);
+        if (first || !needsMachineReview && !unresolved.has(name) && !result.conflict) {
+          updates.set(name, first ? value : result.value);
+          if (!first && !same(result.value, value)) resubmit.set(name, value);
+        } else unresolved.set(name, { value, rev, base });
+        known.set(name, item);
+      }
+      if (updates.size) {
+        if (first && workflowGuest) {
+          getProject().loadWorkflow(Object.fromEntries([...updates].map(([name, value]) => [name, decode(value)])));
+          baseline = snapshot(); switchView('planning');
+          document.querySelector('.app-shell').inert = false;
+          document.querySelector('.workflow-loading')?.remove();
+        } else {
+          applyRemote(updates);
+          for (const [name, value] of resubmit) baseline.set(name, value);
+        }
+      }
+      cursor = response.cursor; first = false; reloadNeeded = false;
+      workflowActivity(response.activity);
+      conflictPane(); badge(api ? 'Workflow live' : 'Workflow connected');
+      if (workflowGuest) find('[data-session-info]').textContent = 'Changes are shared with the host and admitted collaborators.';
+    } catch (error) {
+      if (!live || generation !== epoch) return;
+      if (first && workflowGuest) {
+        const loading = document.querySelector('.workflow-loading');
+        if (loading) loading.textContent = describe(error);
+      }
+      if (error.status === 401 && workflowGuest) {
+        reloadNeeded = true;
+        badge('Workflow disconnected');
+        find('[data-session-info]').textContent = 'This connection ended. You can save local work from Project.';
+      } else {
+        badge(error.status === 423 ? 'Workflow paused' : 'Reconnecting Workflow…');
+      }
+      report(describe(error));
+    } finally { busy = false; }
+  }
+  if (api) {
+    installHostServices(api);
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      try { renderHost(await api.host('status')); if (!modal.open) modal.showModal(); }
+      catch (error) { report(describe(error)); }
+    });
+  }
+  status.addEventListener('click', () => { if (!modal.open) modal.showModal(); });
+  modal.addEventListener('click', async (event) => {
+    const target = event.target.closest('[data-workflow]');
+    if (!target) return;
+    const { workflow: action, id } = target.dataset;
+    try {
+      if (action === 'close') modal.close();
+      else if (['mine', 'shared'].includes(action)) {
+        const selected = unresolved.get(id);
+        if (!selected) return;
+        if (action === 'shared') applyRemote(new Map([[id, selected.value]]));
+        else baseline.set(id, selected.value);
+        unresolved.delete(id); conflictPane();
+        badge(api ? 'Workflow live' : 'Workflow connected');
+      } else if (action === 'start') {
+        const files = snapshot();
+        renderHost(await api.host('start', { address: find('select').value, files: [...files] }));
+        start(files, true); report('Share the invitation and admit each collaborator.');
+      } else if (action === 'stop') {
+        renderHost(await api.host('stop')); stop(); report('Workflow stopped.');
+      } else if (action === 'copy') {
+        await navigator.clipboard.writeText(find('[data-invite] input').value); report('Invitation copied.');
+      } else if (api) renderHost(await api.host(action, id));
+    } catch (error) { report(describe(error)); }
+  });
+  window.addEventListener('pointerdown', (event) => { if (event.target.closest('.stage') && event.pointerType !== 'touch') pointer = true; });
+  for (const event of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(event, () => { pointer = false; });
+  return {
+    async stop() { if (api && live) { renderHost(await api.host('stop')); stop(); } },
+    connect() {
+      if (!workflowGuest || reloadNeeded || live) return;
+      document.querySelector('.app-shell').inert = true;
+      const blocking = document.createElement('p');
+      blocking.className = 'workflow-loading'; blocking.textContent = 'Opening the shared Citadela project…';
+      document.body.append(blocking);
+      start(new Map(), false);
+    },
+  };
+}

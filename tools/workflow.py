@@ -81,6 +81,13 @@ def run_tests(npm, node, suite):
                               ("Project draft recovery", "project-home-ui"),
                               ("Page, link and editing browser wheel", "workspace-browser-ui")):
             run_step(label, [node, f"tools/{script}.mjs"])
+    elif suite == "workflow-lan":
+        run_step("Water volume conservation and thermal solver checks", [node, "tools/physical-lab.test.mjs"])
+        run_step("Citadela workbench and browser frontend build", [npm, "run", "build"])
+        for label, script in (("LAN access and independent browser workspaces", "workflow-lan-ui"),
+                              ("Tank, tracer count and Heat dissipation", "physical-lab-ui"),
+                              ("Project Phone Access", "phone-workbench-ui")):
+            run_step(label, [node, f"tools/{script}.mjs"])
     elif suite == "studio":
         run_step("Project archive, mechanical, aerodynamic and Python logic", [node, "tools/studio.test.mjs"])
         run_step("Engineering constraints and exact STEP round-trip", [node, "tools/exact-cad.test.mjs"])
@@ -148,6 +155,7 @@ def build_release(npm, node):
     run_step("Packaged Documentation and workspace previews", [node, "tools/documentation-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged phone pairing, touch and sculpt UI", [node, "tools/phone-workbench-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged Liquidity and Heat dissipation", [node, "tools/physical-lab-ui.mjs", str(PACKAGED_APP)])
+    run_step("Packaged Citadela Workflow with browser clients", [node, "tools/workflow-lan-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged interface animation checks", [node, "tools/ai-glow.test.mjs", str(PACKAGED_APP)])
     run_step("Citadela Contra Windows build and smoke test", [sys.executable, "tools/build_contra.py"])
     for path in artifacts:
@@ -190,7 +198,7 @@ def main():
     commands.add_parser("contra", help="Build and smoke-test the standalone Citadela Contra server")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio", "browser", "documentation", "phone", "labs"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio", "browser", "documentation", "phone", "labs", "workflow-lan"))
     args = parser.parse_args()
 
     if sys.platform != "win32":

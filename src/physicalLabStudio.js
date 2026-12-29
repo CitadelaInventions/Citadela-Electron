@@ -5,7 +5,7 @@ import { modelLabScale, thermalDomain, tunnelDomain, voxelizeLabMesh } from './p
 import { grabCanvas } from './workspaceMedia.js';
 import './physicalLabStudio.css';
 
-const waterTop = [96, 66], dotRows = [220, 158], flowDots = 26500;
+const waterTop = [96, 66], dotRows = [220, 158], initialFlowDots = 26500, maxFlowDots = 300000;
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const options = (table) => Object.entries(table).map(([id, value]) => `<option value="${id}">${escape(value.label)}</option>`).join('');
 const range = (id, label, min, max, step, value, unit) => `<label class="lab-slider"><span>${label} <output data-value="${id}">${value} ${unit}</output></span>
@@ -51,10 +51,33 @@ function makePoints(count, size, renderOrder) {
   const geometry = new THREE.BufferGeometry(), positions = new Float32Array(count * 3), colors = new Float32Array(count * 3);
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
-  const mesh = new THREE.Points(geometry, new THREE.PointsMaterial({ size, vertexColors: true, transparent: true,
-    depthWrite: false, opacity: .80, sizeAttenuation: true }));
+  const material = new THREE.PointsMaterial({ size, vertexColors: true, transparent: true,
+    depthWrite: false, opacity: .70, sizeAttenuation: true });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>',
+      'diffuseColor.a *= 1.0 - smoothstep(0.20, 0.50, length(gl_PointCoord - vec2(0.5)));');
+  };
+  const mesh = new THREE.Points(geometry, material);
   mesh.frustumCulled = false; mesh.renderOrder = renderOrder;
   return { mesh, positions, colors, dirty() { geometry.attributes.position.needsUpdate = geometry.attributes.color.needsUpdate = true; } };
+}
+
+function waterSides() {
+  const corners = [[-1.5, -1.05], [1.5, -1.05], [1.5, 1.05], [-1.5, 1.05]];
+  const edges = new THREE.BufferGeometry(), indices = [], vertices = [];
+  for (let side = 0; side < 4; side++) {
+    const [x0, z0] = corners[side], [x1, z1] = corners[(side + 1) % 4];
+    for (let segment = 0; segment <= 80; segment++) {
+      const t = segment / 80, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
+      const n = vertices.length / 3;
+      vertices.push(x, -.9, z, x, 0, z);
+      if (segment) indices.push(n - 2, n, n + 1, n - 2, n + 1, n - 1);
+    }
+  }
+  edges.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  edges.setIndex(indices); edges.computeBoundingSphere();
+  return new THREE.Mesh(edges, new THREE.MeshBasicMaterial({ color: '#237f99',
+    transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide }));
 }
 
 export function createPhysicalLab(host, kind, models) {
@@ -70,7 +93,8 @@ export function createPhysicalLab(host, kind, models) {
         ${range('level', 'Fill level', 24, 86, 1, 62, '%')}${range('immersion', 'Model height', -50, 50, 1, 2, '%')}
         <button class="pcb-tool" type="button" data-lab="disturb">Make a ripple</button>
       </fieldset>
-      <fieldset data-lab-mode="flow" hidden><legend>Channel</legend>${range('inlet', 'Inlet speed', .05, 2.5, .05, .45, 'm/s')}</fieldset>
+      <fieldset data-lab-mode="flow" hidden><legend>Channel</legend>${range('inlet', 'Inlet speed', .05, 2.5, .05, .45, 'm/s')}
+        ${range('particles', 'Inlet particles', 1000, maxFlowDots, 500, initialFlowDots, 'particles')}</fieldset>
       <fieldset><legend>Rotate about center</legend>${range('yaw', 'Yaw', -180, 180, 1, 0, '°')}
         ${range('pitch', 'Pitch', -180, 180, 1, 0, '°')}${range('roll', 'Roll', -180, 180, 1, 0, '°')}</fieldset>` :
     `<label>Material <select aria-label="Thermal material" name="material">${options(thermalMaterials)}</select></label>
@@ -126,13 +150,14 @@ export function createPhysicalLab(host, kind, models) {
   const arrows = [new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1.6, .99, -.85), .58, '#177b87', .15, .12),
     new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(1.1, .99, -.85), .50, '#177b87', .15, .12)];
   channel.add(...arrows);
-  const volume = new THREE.Mesh(new THREE.BoxGeometry(3, 1, 2.1), new THREE.MeshBasicMaterial({ color: '#30afc5',
-    transparent: true, opacity: .115, depthWrite: false, side: THREE.DoubleSide }));
+  const volume = waterSides();
   const top = new THREE.Mesh(new THREE.PlaneGeometry(3, 2.1, 100, 72).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: '#58afc5', transparent: true, opacity: .31, roughness: .34,
-      metalness: .03, depthWrite: false, side: THREE.DoubleSide }));
-  const dots = makePoints(dotRows[0] * dotRows[1], .016, 4), stream = makePoints(flowDots, .023, 5);
-  tank.add(volume, top, dots.mesh); channel.add(stream.mesh);
+    new THREE.MeshPhysicalMaterial({ color: '#55b6cf', transparent: true, opacity: .44, roughness: .19,
+      clearcoat: 1, clearcoatRoughness: .14, depthWrite: false, side: THREE.DoubleSide }));
+  volume.renderOrder = 1; top.renderOrder = 2;
+  const dots = makePoints(dotRows[0] * dotRows[1], .011, 4);
+  let stream, flowCount = 0, flowElapsed = 0;
+  tank.add(volume, top, dots.mesh);
   tank.visible = channel.visible = false;
   scene.add(tank, channel);
   const ray = new THREE.Raycaster(), cursor = new THREE.Vector2(), hitPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -153,10 +178,12 @@ export function createPhysicalLab(host, kind, models) {
   function updateTank(data) {
     const [nx, nz] = waterTop, [ex, ez] = dotRows;
     const base = waterLine() + (currentMask?.rise ?? 0), pos = top.geometry.attributes.position;
-    volume.position.y = (base + lower()) / 2; volume.scale.y = base - lower();
+    const sample = (x, z) => base + (data ? heightAt(data, nx, nz, (x + 1.5) / 3 * (nx - 1), (z + 1.05) / 2.1 * (nz - 1)) : 0);
+    const side = volume.geometry.attributes.position;
+    for (let i = 1; i < side.count; i += 2) side.setY(i, sample(side.getX(i), side.getZ(i)));
+    side.needsUpdate = true;
     for (let i = 0; i < pos.count; i++) {
-      const x = (pos.getX(i) + 1.5) / 3, z = (pos.getZ(i) + 1.05) / 2.1;
-      pos.setY(i, base + (data ? heightAt(data, nx, nz, x * (nx - 1), z * (nz - 1)) : 0));
+      pos.setY(i, sample(pos.getX(i), pos.getZ(i)));
     }
     pos.needsUpdate = true; top.geometry.computeVertexNormals();
     for (let z = 0; z < ez; z++) for (let x = 0; x < ex; x++) {
@@ -165,13 +192,23 @@ export function createPhysicalLab(host, kind, models) {
       const solidSurface = currentMask?.wall[Math.round(hx) + Math.round(hz) * nx];
       dots.positions[i] = a * 3 - 1.5; dots.positions[i + 1] = solidSurface ? -8 : base + variation + .018;
       dots.positions[i + 2] = b * 2.1 - 1.05;
-      const tint = clamp(.44 + variation * 2.8, .10, 1);
+      const tint = clamp(.31 + variation * 6.5, .08, .95);
       dots.colors[i] = .055 + tint * .42; dots.colors[i + 1] = .32 + tint * .64; dots.colors[i + 2] = .47 + tint * .48;
     }
     dots.dirty();
   }
   function seedStreams(whole) {
-    for (let i = 0; i < flowDots; i++) resetPoint(i * 3, whole);
+    resizeStream();
+    for (let i = 0; i < flowCount; i++) resetPoint(i * 3, whole);
+    stream.dirty();
+  }
+  function resizeStream() {
+    const count = val('particles');
+    if (!stream) { stream = makePoints(maxFlowDots, .017, 5); channel.add(stream.mesh); }
+    for (let i = flowCount; i < count; i++) resetPoint(i * 3, true);
+    flowCount = count;
+    stream.mesh.geometry.setDrawRange(0, count);
+    stream.mesh.material.opacity = clamp(1.1 - count / 325000, .24, .76);
     stream.dirty();
   }
   function resetPoint(i, whole = false) {
@@ -185,7 +222,8 @@ export function createPhysicalLab(host, kind, models) {
     const { positions, colors } = stream;
     const worldStep = dt / Math.max(.005, partInfo?.metrePerUnit ?? .055);
     const ranges = max.map((value, i) => value - min[i]);
-    for (let i = 0; i < positions.length; i += 3) {
+    const inlet = Math.max(.08, val('inlet'));
+    for (let i = 0; i < flowCount * 3; i += 3) {
       const x = (positions[i] - min[0]) * nx / ranges[0] - .5;
       const y = (positions[i + 1] - min[1]) * ny / ranges[1] - .5;
       const z = (positions[i + 2] - min[2]) * nz / ranges[2] - .5;
@@ -196,7 +234,7 @@ export function createPhysicalLab(host, kind, models) {
           positions[i + 1] < -.92 || positions[i + 1] > .92 || positions[i + 2] < -.96 || positions[i + 2] > .96 ||
           Math.random() < .0017 && u < .025) { resetPoint(i); continue; }
       positions[i] += u * worldStep; positions[i + 1] += v * worldStep; positions[i + 2] += w * worldStep;
-      const tint = clamp(Math.hypot(u, v, w) / Math.max(.08, val('inlet')) * .65, .05, 1);
+      const tint = clamp(Math.sqrt(u*u + v*v + w*w) / inlet * .65, .05, 1);
       colors[i] = .035 + tint * .25; colors[i + 1] = .23 + tint * .67; colors[i + 2] = .52 + tint * .45;
     }
     stream.dirty();
@@ -224,7 +262,7 @@ export function createPhysicalLab(host, kind, models) {
         wall[x + z * xCount] = solid[qx + surf * nx + qz * nx * ny];
       }
       currentMask.wall = wall;
-      if (splash && part) splashAt = [xCount * .61, zCount * .52, .16];
+      if (splash && part) splashAt = [xCount * .67, zCount * .54, .046];
       config = { nx: xCount, nz: zCount, wall }; updateTank();
     } else if (mode === 'heat') {
       heatTex.image.data.fill(0); heatTex.needsUpdate = true;
@@ -261,7 +299,7 @@ export function createPhysicalLab(host, kind, models) {
     } else if (mode === 'flow') {
       const liquid = liquids[field('fluid').value] ?? liquids.water;
       const re = liquid.density * val('inlet') * ((partInfo?.millimetres ?? 100) / 1000) / liquid.viscosity;
-      readout.textContent = `${val('inlet').toFixed(2)} m/s · Re ≈ ${Math.round(re).toLocaleString()}${time}`;
+      readout.textContent = `${val('inlet').toFixed(2)} m/s · ${val('particles').toLocaleString()} particles · Re ≈ ${Math.round(re).toLocaleString()}${time}`;
       find('.lab-legend small span').textContent = 'Slow'; find('.lab-legend b').textContent = 'Fast';
     } else {
       readout.textContent = `Peak ${(result?.peak ?? val('ambient')).toFixed(1)} °C${time}`;
@@ -283,7 +321,12 @@ export function createPhysicalLab(host, kind, models) {
     if (!running || host.hidden) return;
     orbit.update(); renderer.render(scene, camera);
     const dt = last ? (now - last) / 1000 : .016; last = now;
-    if (!paused && result && mode === 'flow') updateStream(result, Math.min(.035, dt) * .32);
+    if (!paused && result && mode === 'flow') {
+      flowElapsed += dt;
+      if (flowElapsed >= (flowCount > 80000 ? 1/30 : 1/60)) {
+        updateStream(result, Math.min(.07, flowElapsed) * .32); flowElapsed = 0;
+      }
+    }
     if (!paused && !awaiting && now > (timer || 0) && (mode !== 'heat' || part)) {
       timer = now + 37; awaiting = true;
       const metrePerUnit = partInfo?.metrePerUnit ?? .05;
@@ -371,10 +414,10 @@ export function createPhysicalLab(host, kind, models) {
     if (!fluid || mode !== 'tank' || event.button || !pointerStart ||
         Math.hypot(event.clientX - pointerStart[0], event.clientY - pointerStart[1]) > 5) return;
     hit(event);
-    hitPlane.constant = -waterLine();
+    hitPlane.constant = -(waterLine() + (currentMask?.rise ?? 0));
     const point = ray.ray.intersectPlane(hitPlane, initialPoint());
     if (point && Math.abs(point.x) < 1.5 && Math.abs(point.z) < 1.05) impulse = [
-      (point.x + 1.5) / 3 * (waterTop[0] - 1), (point.z + 1.05) / 2.1 * (waterTop[1] - 1), .22,
+      (point.x + 1.5) / 3 * (waterTop[0] - 1), (point.z + 1.05) / 2.1 * (waterTop[1] - 1), .076,
     ];
   });
   for (const event of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(event, () => { leftPressed = false; });
@@ -389,6 +432,7 @@ export function createPhysicalLab(host, kind, models) {
   let rebuildDelay;
   host.addEventListener('input', ({ target }) => {
     if (target.type !== 'range') return;
+    if (fluid && target.name === 'particles' && mode === 'flow') resizeStream();
     syncFields();
     if (!fluid || !['yaw', 'pitch', 'roll', 'level', 'immersion'].includes(target.name)) return;
     pose();
@@ -411,7 +455,7 @@ export function createPhysicalLab(host, kind, models) {
     if (action === 'pause') pause();
     if (action === 'reset') reset(false);
     if (action === 'fit') fit();
-    if (action === 'disturb') { impulse = [waterTop[0] * .32, waterTop[1] * .46, .22]; if (paused) pause(); }
+    if (action === 'disturb') { impulse = [waterTop[0] * .32, waterTop[1] * .46, .086]; if (paused) pause(); }
   });
   host.addEventListener('keydown', (event) => {
     if (event.code === 'Space' && !event.target.matches('button,input,textarea,select')) { event.preventDefault(); pause(); }
@@ -424,6 +468,7 @@ export function createPhysicalLab(host, kind, models) {
       if (!drawing) drawing = requestAnimationFrame(step);
     },
     hide() { running = false; leftPressed = false; spot.visible = false; cancelAnimationFrame(drawing); drawing = undefined; },
+    refreshModel() { if (running) void refresh(); },
     capture() { renderer.render(scene, camera); return grabCanvas(renderer.domElement); },
     snapshot() { return { selection: partId ?? cachedModel, controls: Object.fromEntries([...projectFields()]
       .map((input) => [input.name, input.value])) }; },

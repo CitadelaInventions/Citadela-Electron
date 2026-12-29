@@ -103,6 +103,8 @@ const lessons = {
     ['Attach source files', 'Add files', 'Use the file tree to inspect or download project files. Attach source drawings and data that should travel with the project.'],
     ['Connect an account', 'Accounts', 'Open Accounts and sign in to Contra. For another network, paste the private connection code from the host into Pair.'],
     ['Exchange revisions', 'Push revision', 'Share the project code. Pull a collaborator’s revision before pushing new edits. Save a local CI2E copy before replacing your workspace.'],
+    ['Host a LAN session', 'Citadela Workflow', 'On the same private network, share the invitation with collaborators and admit them from Project. Each participant works on their own tab in the browser.'],
+    ['Manage collaborators', 'Pause or Disconnect', 'Watch each participant’s tab and recent edits. Pause or disconnect anyone from the roster. Approve an AI task on the host when it asks.'],
   ]],
   documentation: ['Documentation', [
     ['Add a block', 'Right-click', 'Open the wheel on the document page. Add headings, notes, pictures, links, or code. Select a block and edit it in Properties.'],

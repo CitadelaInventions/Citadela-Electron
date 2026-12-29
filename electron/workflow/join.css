@@ -1,0 +1,12 @@
+:root { color-scheme: light; color: #204f45; font: 16px "Segoe UI", system-ui, sans-serif; background: #e6f4f0; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 18px; box-sizing: border-box;
+  background: radial-gradient(ellipse at 38% 5%, #fff, #d6ebe6); }
+main { width: min(335px, 100%); background: #fbfffd; border: 1px solid #b5d7cf; border-radius: 22px;
+  padding: clamp(18px, 6vw, 35px); box-sizing: border-box; box-shadow: 0 20px 70px #214e4025; animation: appear .24s ease both; }
+svg { color: #62939b; } h1 { margin: 8px 0 20px; font-size: 24px; letter-spacing: -.025em; }
+form, label { display: grid; gap: 8px; } label, p { font-size: 13px; } p { margin: 12px 0 0; }
+input, button { font: inherit; border-radius: 9px; padding: 9px; border: 1px solid #9dbfb4; min-width: 0; }
+input { background: #f9fefb; color: inherit; } button { color: white; background: #286f60; cursor: pointer; font-weight: 650; }
+button:disabled { opacity: .6; cursor: wait; } [hidden] { display: none; }
+@keyframes appear { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { main { animation: none; } }

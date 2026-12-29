@@ -187,6 +187,10 @@ const animations = {
       enter(batch(319, 79, 'Contra paired'), '14px 0px', 680)),
     () => frame('Project · exchange revisions', batch(95, 78, 'Your workspace') + batch(321, 78, 'Shared project') +
       motion(dot(0, 0, 6, 'hot'), 'M215 79h102') + motion(dot(0, 0, 5, 'pin'), 'M317 104H215', 680)),
+    () => frame('Project · share a LAN invitation', batch(88, 83, 'Start Workflow') + trace('M206 94h71', 'wire', 260) +
+      enter(batch(286, 67, 'Copy invitation') + batch(286, 98, 'Admit guest'), '11px 0px', 550)),
+    () => frame('Project · collaborator controls', batch(90, 69, 'Guest · Planning') + trace('M207 80h66', 'wire', 380) +
+      enter(batch(285, 62, 'Pause connection'), '10px 0px', 680) + enter(batch(285, 98, 'Review AI request'), '10px 0px', 860)),
   ],
   documentation: [
     () => frame('Documentation · add a block', rect(132, 59, 104, 87, 'board') + enter(text(146, 83, 'Project notes'), '0px 10px', 200) +

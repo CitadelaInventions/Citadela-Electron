@@ -34,6 +34,8 @@ try {
   await fluid.getByRole('button', { name: 'Make a ripple', exact: true }).click();
   await fluid.getByLabel('Liquidity mode').selectOption('flow');
   await fluid.getByText(/Re ≈/).waitFor();
+  await fluid.getByLabel('Inlet particles', { exact: true }).fill('300000');
+  await fluid.getByText(/300,000 particles.*Re/).waitFor();
   await fluid.getByLabel('Yaw', { exact: true }).fill('90');
   await fluid.getByText('90 °', { exact: true }).waitFor();
   await page.waitForFunction(() => / · [\d.]+ s/.test(document.querySelector('#liquidityViewport .lab-reading output').textContent));
