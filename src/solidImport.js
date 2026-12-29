@@ -51,6 +51,30 @@ export function readSolidMesh(name, contents) {
   return solidFromScene(name, stl ? new THREE.Mesh(new STLLoader().parse(contents)) : new OBJLoader().parse(contents));
 }
 
+export async function readStepMeshes(file, engine) {
+  if (!engine) throw new Error('STEP import needs the desktop Engineering engine.');
+  if (file.size > 8_000_000) throw new Error('Choose a STEP assembly smaller than 8 MB.');
+  const source = await file.text();
+  if (!source.trimStart().startsWith('ISO-10303-21;')) throw new Error('Choose a valid STEP assembly.');
+  const model = { version: 1, title: file.name, features: [{ id: 'step', kind: 'step', input: {} }], stepFiles: { step: source } };
+  const { parts, errors } = await engine.run(model, 'build');
+  if (!parts.length) throw new Error(errors?.step || 'This STEP file has no tessellated solids.');
+  if (parts.length > 32) throw new Error('This STEP assembly has more than 32 bodies.');
+  let left = Infinity, bottom = Infinity, front = Infinity;
+  const result = parts.map(({ vertices, triangles }, index) => {
+    const name = file.name.replace(/\.[^.]+$/, '') + (parts.length > 1 ? ' · ' + (index + 1) : '');
+    const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+    geometry.setIndex(new THREE.BufferAttribute(triangles, 1));
+    geometry.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry);
+    geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox, center = bounds.getCenter(new THREE.Vector3()).toArray();
+    left = Math.min(left, bounds.min.x); bottom = Math.min(bottom, bounds.min.y); front = Math.min(front, bounds.min.z);
+    return { ...solidFromScene(name + '.step', mesh), position: center };
+  });
+  return result.map((asset) => ({ ...asset, position: asset.position.map((value, axis) => value - [left, bottom, front][axis]) }));
+}
+
 function inspectArchive(buffer) {
   if (new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength)).join(',') !== '80,75') return;
   let bytes = 0, items = 0;

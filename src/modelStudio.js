@@ -9,6 +9,7 @@ import { Evaluator } from 'three-bvh-csg';
 import { solidCatalog, solidGeometry, solidThumbnail, supportsSolidDetail } from './solidCatalog.js';
 import { applyVertexEdits, vertexGroups, writeVertex } from './solidVertices.js';
 import { meshGeometry, modelExtensions, readSolidFiles, validMeshCoordinates } from './solidImport.js';
+import { grabCanvas } from './workspaceMedia.js';
 import { createFaceResizer } from './solidFaceResize.js';
 import { createSurfacePicker, ensureSurfaceUV, surfaceCatalog, surfaceMaterial } from './surfaceMaterials.js';
 import { forkProgram } from './shapeProgram.js';
@@ -104,7 +105,20 @@ function viewport(parent, target, tone) {
     render();
   });
   observer.observe(parent);
-  return { scene, renderer, camera, orbit, render, dispose() {
+  return { scene, renderer, camera, orbit, render,
+    capture() {
+      if (drawnWidth && drawnHeight) {
+        renderer.render(scene, camera);
+        return grabCanvas(renderer.domElement);
+      }
+      const bounds = new THREE.Box3().setFromObject(target);
+      if (bounds.isEmpty()) return null;
+      const frame = camera.clone(), center = bounds.getCenter(new THREE.Vector3()), extent = bounds.getSize(new THREE.Vector3()).length();
+      frame.position.copy(center).add(new THREE.Vector3(1, .8, 1.2).multiplyScalar(Math.max(6, extent)));
+      frame.aspect = 800 / 490; frame.lookAt(center); frame.updateProjectionMatrix();
+      renderer.setSize(800, 490, false); renderer.render(scene, frame);
+      return grabCanvas(renderer.domElement);
+    }, dispose() {
     observer.disconnect(); orbit.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     for (const entry of scene.children) if (entry.type === 'GridHelper') entry.dispose();
   } };
@@ -531,8 +545,8 @@ export function createModelStudio(model, aero, download, registerGlow) {
     field('operand').disabled = selection.size > 1;
     objectFields();
   }
-  function wind() {
-    if (aero.hidden) { tracers.suspend(); return; }
+  function wind(capture = false) {
+    if (aero.hidden && !capture) { tracers.suspend(); return; }
     const { air } = snapshot(), { speed, temperature, humidity, pressure, yaw, pitch, cd } = air;
     const theta = THREE.MathUtils.degToRad(yaw), tilt = THREE.MathUtils.degToRad(pitch);
     const direction = new THREE.Vector3(Math.cos(tilt) * Math.cos(theta), Math.sin(tilt), Math.cos(tilt) * Math.sin(theta));
@@ -545,7 +559,7 @@ export function createModelStudio(model, aero, download, registerGlow) {
       ? `${speed.toFixed(1)} m/s · ${temperature} °C · ${humidity}% RH · ${pressure.toFixed(1)} kPa\nYaw ${yaw}° · pitch ${pitch}° · Cd ${cd.toFixed(2)}\nAir density ${density.toFixed(3)} kg/m³\nProjected area ${(area * 1e6).toFixed(1)} mm²\nDynamic pressure ${q.toFixed(1)} Pa\nEstimated drag ${(q * area * cd).toFixed(4)} N`
       : 'Add a solid in 3D Modeling to measure its projected area and estimated drag.';
     const amount = slider('tracers').valueAsNumber, nextKey = [modelRevision, speed, yaw, pitch, amount].join('/');
-    if (windKey === nextKey) { tracers.play(!windPaused); flowView.render(); return; }
+    if (windKey === nextKey) { tracers.play(!windPaused && !aero.hidden); flowView.render(); return; }
     windKey = nextKey;
     clear(tunnel);
     for (const original of models.children) {
@@ -561,7 +575,7 @@ export function createModelStudio(model, aero, download, registerGlow) {
     }
     aero.querySelector('[data-particle-count]').textContent = amount.toLocaleString();
     tracers.configure(tunnel.children, direction, speed, amount);
-    tracers.play(!windPaused);
+    tracers.play(!windPaused && !aero.hidden);
     flowView.render();
   }
   function rebuild() {
@@ -1086,5 +1100,11 @@ export function createModelStudio(model, aero, download, registerGlow) {
   });
   try { load(JSON.parse(localStorage.getItem(storage))); } catch { load(); }
   return { snapshot, load, addAssets(items) { placeAssets(prepareAssets(items)); },
+    importAsset(asset) { startPlacement(asset); },
+    capture(viewName) {
+      if (!models.children.length) return null;
+      if (viewName === 'aero') { wind(true); return flowView.capture(); }
+      return view.capture();
+    },
     show() { view.render(); wind(); }, hide() { stopFiring(); tracers.suspend(); } };
 }

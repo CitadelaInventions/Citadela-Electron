@@ -1,5 +1,6 @@
 import { reportFileError, saveCitadelaBlob } from './fileManager.js';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { createProjectPreviews } from './projectPreviews.js';
 
 export const MAX_PROJECT = 64 * 1024 ** 2;
 const manifestName = 'citadela.json';
@@ -45,11 +46,13 @@ export function downloadFile(name, bytes) {
   void saveCitadelaBlob(name, new Blob([bytes])).catch(reportFileError);
 }
 
-export function createProjectStudio(panel, { capture, restore, title, accounts }) {
+export function createProjectStudio(panel, { capture, restore, title, accounts, preview, openWorkspace, sendToDocument }) {
+  panel.classList.add('project-summary-studio');
   panel.innerHTML = `<main class="project-area"><h2>Project files</h2>
     <div class="studio-actions"><button class="pcb-tool" data-project="open">Open CI2E</button><button class="pcb-tool" data-project="save">Save CI2E</button>
     <button class="pcb-tool" data-project="attach">Add files</button></div><input type="file" id="projectAttachments" multiple hidden>
     <input type="file" id="projectArchive" accept=".ci2e" hidden><ul class="project-files"></ul></main>
+    <section class="project-summary"><h2>Workspace preview</h2><div class="project-preview-scroll" aria-label="Project preview stack"></div></section>
     <aside class="studio-tools"><h2>Collaboration</h2>
     <div class="project-account"><span data-project-account>Sign in to share projects</span><button class="pcb-tool" data-project="accounts">Accounts</button></div>
     <div class="studio-fields"><label>Project code <input name="code" maxlength="24" autocomplete="off"></label></div>
@@ -62,8 +65,10 @@ export function createProjectStudio(panel, { capture, restore, title, accounts }
   let files = Object.create(null), room, busy = false;
   const contents = () => ({ ...files, ...capture() });
   const build = () => writeProject(title(), contents());
+  const previews = createProjectPreviews(panel.querySelector('.project-preview-scroll'), preview, openWorkspace, sendToDocument);
   function show() {
-    const paths = Object.entries(contents()).sort(([a], [b]) => a.localeCompare(b));
+    const currentFiles = contents();
+    const paths = Object.entries(currentFiles).sort(([a], [b]) => a.localeCompare(b));
     const folders = new Map([['', list]]);
     list.replaceChildren();
     for (const [name, value] of paths) {
@@ -83,6 +88,10 @@ export function createProjectStudio(panel, { capture, restore, title, accounts }
       const row = document.createElement('li'), button = document.createElement('button');
       button.className = 'pcb-tool'; button.textContent = leaf; button.setAttribute('aria-label', name);
       button.addEventListener('click', () => downloadFile(leaf, value));
+      button.addEventListener('contextmenu', (event) => { event.preventDefault(); void previews.jump(name); });
+      button.addEventListener('keydown', (event) => {
+        if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') { event.preventDefault(); void previews.jump(name); }
+      });
       row.append(button);
       if (Object.hasOwn(files, name)) {
         const remove = document.createElement('button');
@@ -92,6 +101,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts }
       }
       parent.append(row);
     }
+    previews.show(currentFiles);
   }
   function load(bytes) {
     const project = readProject(bytes);
@@ -176,7 +186,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts }
     const selected = [...event.target.files]; event.target.value = '';
     void task(() => addSourceFiles('attachments', selected));
   });
-  return { show, addSourceFiles, openBytes(bytes) {
+  return { show, addSourceFiles, contents, openBytes(bytes) {
     load(new Uint8Array(bytes));
     room = null;
     field('code').value = '';

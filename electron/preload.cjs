@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('workspaceBrowser', {
   command: (name, value) => ipcRenderer.invoke('workspace-browser:command', name, value),
   onState(callback) { ipcRenderer.on('workspace-browser:state', (_event, state) => callback(state)); },
   onTransfer(callback) { ipcRenderer.on('workspace-browser:transfer', (_event, payload) => callback(payload)); },
+  onDownload(callback) { ipcRenderer.on('workspace-browser:download', (_event, file) => callback(file)); },
 });
 contextBridge.exposeInMainWorld('cncMachine', {
   command: (action, request) => ipcRenderer.invoke('cnc:command', action, request),
@@ -134,3 +135,5 @@ contextBridge.exposeInMainWorld('citadelaFiles', {
 });
 
 contextBridge.exposeInMainWorld('engineeringCAD', { run: (model, action) => ipcRenderer.invoke('cad:exact', model, action) });
+contextBridge.exposeInMainWorld('documentationAI', (request) => ipcRenderer.invoke('documentation:generate', request));
+contextBridge.exposeInMainWorld('documentationPDF', (html) => ipcRenderer.invoke('documentation:pdf', html));

@@ -18,7 +18,10 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
   const page = panel.querySelector('.browser-page'), status = panel.querySelector('.browser-status'), home = page.querySelector('.browser-home');
   const rememberIcon = installBrowserHome(home, (url) => void command('go', url), (url) => api?.command('shortcut-icon', url));
   const rows = new Map();
+  const sessionKey = 'citadela-browser-tabs-v1';
   let visible = false, tabs = [], selected, lastLayout, frame, preferred;
+  let savedTabs;
+  try { savedTabs = JSON.parse(localStorage.getItem(sessionKey)); } catch {}
 
   function report(message = '') { status.textContent = message; status.hidden = !message; }
   function makeTab(id) {
@@ -49,6 +52,9 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
     if (!state) return;
     const lastId = selected;
     tabs = state.tabs; selected = state.selected;
+    try { localStorage.setItem(sessionKey, JSON.stringify({
+      active: tabs.findIndex(({ id }) => id === selected), tabs: tabs.map(({ url, title, icon }) => ({ url, title, icon })),
+    })); } catch {}
     const active = tabs.find(({ id }) => id === selected), loading = active?.loading === true;
     if (visible && !tabs.length && lastId != null) {
       panel.setAttribute('aria-label', 'Browser');
@@ -86,7 +92,7 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
   }
   async function command(name, value) {
     if (!api) { report('The browser is available in Citadela Electron for Windows.'); return; }
-    try { apply(await api.command(name, value)); }
+    try { await restored; apply(await api.command(name, value)); }
     catch (error) { report(error.message.replace(/^Error invoking remote method .*?: Error: /, '')); }
   }
   function layout() {
@@ -107,6 +113,7 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
   window.addEventListener('resize', queueLayout);
   api?.onState(apply);
   api?.onTransfer(transfer);
+  const restored = api?.command('restore', savedTabs).then(apply).catch(() => {});
   const clickedTab = (event) => event.target.closest('[data-browser-id]');
   strip.addEventListener('click', (event) => {
     const tab = clickedTab(event), action = event.target.closest('[data-browser]')?.dataset.browser;
@@ -133,6 +140,7 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
   return {
     show() { visible = true; selectVisibleTab(); queueLayout(); },
     newTab() { void command('new').then(() => address.focus({ preventScroll: true })); },
+    links: () => tabs.filter(({ url }) => url).map(({ url, title, icon }) => ({ url, title, icon })),
     hide() { visible = false; selectVisibleTab(); layout(); },
   };
 }

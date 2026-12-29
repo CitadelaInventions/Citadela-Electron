@@ -8,6 +8,7 @@ const icons = {
   plotter: 'm4 16 12-12 4 4L8 20H4zm9-9 4 4M3 22h18',
   pcb: 'M4 4h16v16H4zm3 4h3l4 4h3m-10 4h3l2-2',
   project: 'M3 6h7l2 3h9v11H3z',
+  documentation: 'M5 3h10l4 4v14H5zM15 3v5h4M8 11h8m-8 4h8m-8 3h5',
 };
 let state, busy = false;
 function position() {

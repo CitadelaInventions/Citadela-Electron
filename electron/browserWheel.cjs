@@ -2,9 +2,10 @@ const path = require('node:path');
 const { clipboard, ipcMain, WebContentsView } = require('electron');
 
 const destinations = {
-  image: [['planning', 'Planning'], ['designer', 'CNC Designer'], ['plotter', 'Plotter'], ['project', 'Project files']],
+  image: [['planning', 'Planning'], ['designer', 'CNC Designer'], ['plotter', 'Plotter'], ['project', 'Project files'],
+    ['documentation', 'Documentation']],
   text: [['ide', 'Citadela IDE'], ['planning', 'Planning'], ['plotter', 'Plotter'], ['designer', 'CNC Designer'],
-    ['pcb', 'PCB silkscreen'], ['project', 'Project files']],
+    ['pcb', 'PCB silkscreen'], ['project', 'Project files'], ['documentation', 'Documentation']],
 };
 
 function createBrowserWheel(takeImage, deliver) {

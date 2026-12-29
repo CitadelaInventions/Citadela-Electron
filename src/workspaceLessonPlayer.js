@@ -171,6 +171,16 @@ const animations = {
     () => frame('Project · exchange revisions', batch(95, 78, 'Your workspace') + batch(321, 78, 'Shared project') +
       motion(dot(0, 0, 6, 'hot'), 'M215 79h102') + motion(dot(0, 0, 5, 'pin'), 'M317 104H215', 680)),
   ],
+  documentation: [
+    () => frame('Documentation · add a block', rect(132, 59, 104, 87, 'board') + enter(text(146, 83, 'Project notes'), '0px 10px', 200) +
+      enter(dot(302, 103, 23, 'body') + batch(331, 91, 'Add text'), '11px 0px', 550)),
+    () => frame('Documentation · import a perspective', enter(rect(84, 51, 143, 95, 'board') + solid(117, 68), '-14px 0px', 250) +
+      trace('M233 96h68', 'wire', 490) + enter(batch(305, 83, 'Capture view'), '12px 0px', 740)),
+    () => frame('Documentation · review a draft', enter(batch(86, 82, 'Draft with AI'), '-12px 0px', 130) +
+      trace('M203 93h78', 'wire', 420) + enter(batch(288, 70, 'Review draft') + batch(288, 98, 'Add to document'), '8px 0px', 680)),
+    () => frame('Documentation · export', enter(batch(99, 82, 'Choose Word'), '-12px 0px', 130) +
+      trace('M216 94h80', 'wire', 500) + enter(batch(309, 83, 'Export document'), '8px 0px', 770)),
+  ],
   browser: [
     () => frame('Browser · open a shortcut', enter(batch(88, 82, '+ New browser tab'), '-16px 0px') + trace('M205 94h65', 'wire', 360) +
       enter(batch(274, 65, 'GitHub') + batch(274, 95, 'Tinkercad'), '0px 13px', 550)),

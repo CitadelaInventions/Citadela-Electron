@@ -1,5 +1,6 @@
 export const planningStorage = 'citadela-planning-v1';
 export const planningTabs = {
+  documentation: 'Documentation',
   schematic: 'Schematic', preview: '3D View', pcb: 'PCB', ide: 'Citadela IDE', designer: 'CNC Designer',
   cnc: 'CNC Machine', plotter: 'Plotter Scribble', optical: 'Optical Inspection', mechanical: 'Mechanical',
   engineering: 'Engineering', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project',

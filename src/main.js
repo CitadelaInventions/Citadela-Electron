@@ -27,6 +27,12 @@ import { createMechanicalStudio } from './mechanicalStudio.js';
 import { createProjectStudio, downloadFile, writeProject } from './projectStudio.js';
 import { installProjectHome } from './projectHome.js';
 import { createBrowserStudio } from './browserStudio.js';
+import { installBrowserDownloadPrompt } from './browserDownloadPrompt.js';
+import { createDocumentationStudio } from './documentationStudio.js';
+import { collectWorkspace, docSources } from './documentationSources.js';
+import { draftProjectDocumentation } from './documentationAi.js';
+import { grabCanvas } from './workspaceMedia.js';
+import { mediaData } from './documentationModel.js';
 import { createPlanningStudio } from './planningStudio.js';
 import { normalizePlanning, planningStorage } from './planningModel.js';
 import { createAccountsStudio } from './accountsStudio.js';
@@ -278,9 +284,10 @@ let thermalState = createThermalState(visualSettings.ambientC);
 let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, engineState = null;
 let activeTab = 'preview';
 const contextToolbar = createContextToolbar($('contextToolbar'), $('circuitToolbar'));
-const additionalViews = { planning: 'Project planning', plotter: 'Plotter Scribble', mechanical: 'Mechanical simulation', engineering: 'Engineering CAD', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files', browser: 'Browser' };
+const additionalViews = { planning: 'Project planning', documentation: 'Documentation', plotter: 'Plotter Scribble', mechanical: 'Mechanical simulation', engineering: 'Engineering CAD', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project files', browser: 'Browser' };
 let plotterStudio;
 let mechanicalStudio, modelStudio, loadingModel, projectStudio, planningStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft, browserStudio;
+let documentationStudio, documentationDraft, captureRequest;
 let pcbSelectedId = null;
 let pcb3DNeedsUpdate = false;
 let pcbSelectedTraceId = null;
@@ -534,6 +541,7 @@ function updateSelectedTraceIsolation() {
 const ideSimulationVisible = () => activeTab === 'ide' && document.querySelector('.stage').dataset.ideView === 'simulation';
 function switchView(next) {
   if (previewOnly || !['preview', 'schematic', 'pcb', 'ide', 'designer', 'cnc', 'optical', ...Object.keys(additionalViews)].includes(next)) return;
+  if (captureRequest && next !== captureRequest.view) finishDocumentCapture(false, false);
   if (!['preview', 'schematic'].includes(next)) cancelPendingAction();
   activeTab = next;
   forEachView((view) => view.setPlacementPreview?.(null));
@@ -592,19 +600,29 @@ function storedStudio(key) {
 function getProjectStudio() {
   if (projectStudio) return projectStudio;
   const json = (value) => JSON.stringify(value ?? null, null, 2);
-  const keys = { plan: 'planning/board.json', circuit: 'circuits/schematic.json', board: 'pcb/board.json', simulation: 'simulation/3d-view.json',
+  const keys = { plan: 'planning/board.json', documentation: 'documentation/document.json', circuit: 'circuits/schematic.json', board: 'pcb/board.json', simulation: 'simulation/3d-view.json',
     ide: 'ide/settings.json', cpp: 'ide/Sketch.ino', py: 'ide/main.py', gears: 'mechanical/gear-train.json',
     plotter: 'plotter/paper.json', engineering: 'engineering/model.cieng', model: 'modeling/solids.json', aero: 'aerodynamics/wind-tunnel.json', design: 'cnc/design.json',
     job: 'cnc/program.json', gcode: 'cnc/program.nc' };
   projectStudio = createProjectStudio($('projectViewport'), {
     accounts: getAccounts(),
     title: () => doc.title || 'Citadela Project',
+    preview: collectDocumentationSource,
+    openWorkspace: switchView,
+    async sendToDocument(source) {
+      try {
+        const items = await collectDocumentationSource(source, { preview: true });
+        if (!items.length) throw new Error('There is nothing to add from this workspace yet.');
+        switchView('documentation'); documentationStudio.append(items);
+      } catch (error) { status(error.message, true); }
+    },
     capture() {
       const { pcb, ...circuit } = doc;
       const { source, pythonSource, ...ideData } = ide?.snapshot() ?? {};
       const { bodies, air } = modelStudio?.snapshot() ?? storedStudio(modelStorageKey) ?? {};
       const job = cnc?.snapshot();
       return { [keys.plan]: json(planningStudio?.snapshot() ?? storedStudio(planningStorage)),
+        [keys.documentation]: json(documentationStudio?.snapshot() ?? documentationDraft),
         [keys.circuit]: json(circuit), [keys.board]: json(pcb), [keys.simulation]: json(visualSettings),
         [keys.ide]: json(ideData), [keys.cpp]: source ?? '', [keys.py]: pythonSource ?? '',
         [keys.gears]: json(mechanicalStudio?.snapshot() ?? storedStudio('citadela-mechanical-v1')),
@@ -618,6 +636,7 @@ function getProjectStudio() {
       if (!files[keys.circuit]) throw new Error('Project is missing its schematic.');
       const circuit = validate({ ...parse(keys.circuit), pcb: parse(keys.board) ?? undefined });
       const plan = normalizePlanning(parse(keys.plan));
+      const documentation = parse(keys.documentation);
       circuit.title ||= title;
       const job = cnc?.prepareProject(files[keys.gcode] ? { ...parse(keys.job), text: strFromU8(files[keys.gcode]) } : null);
       const visuals = normalizeVisualSettings(parse(keys.simulation)), cncDesign = parse(keys.design), gears = parse(keys.gears);
@@ -630,6 +649,8 @@ function getProjectStudio() {
       for (const part of doc.components) espFirmwareBench?.stop(part.id);
       unoFleet.clear(); undoStack.length = 0; redoStack.length = 0;
       cancelPendingAction(); restore(circuit); applyVisualSettings(visuals);
+      documentationDraft = documentation;
+      documentationStudio?.load(documentation);
       if (planningStudio) planningStudio.load(plan);
       else try { localStorage.setItem(planningStorage, json(plan)); } catch {}
       cncDesigner?.loadProject(cncDesign); cnc?.loadProject(job); ide?.loadSketches(sketch);
@@ -672,16 +693,112 @@ function getModelStudio() {
   return loadingModel;
 }
 
+function getEngineeringStudio() {
+  if (engineeringStudio) return Promise.resolve(engineeringStudio);
+  loadingEngineering ??= import('./engineeringStudio.js').then(({ createEngineeringStudio }) => {
+    engineeringStudio = createEngineeringStudio($('engineeringViewport'), engineeringDraft, (profile, name) => {
+      if (!cncDesigner) throw new Error('Open the desktop CNC Designer before transferring a profile.');
+      cncDesigner.importEngineeringProfile(profile, name);
+      switchView('designer');
+    });
+    return engineeringStudio;
+  }).catch((error) => { loadingEngineering = null; throw error; });
+  return loadingEngineering;
+}
+
+async function documentationMediaFor(view, preview) {
+  if (view === 'model' || view === 'aero') {
+    const saved = modelStudio?.snapshot() ?? storedStudio(modelStorageKey);
+    if (preview && !saved?.bodies?.length) return null;
+    const studio = await getModelStudio();
+    return studio.capture(view);
+  }
+  if (view === 'engineering') {
+    if (preview && !engineeringStudio && !engineeringDraft && !storedStudio(engineeringStorage)) return null;
+    const studio = await getEngineeringStudio();
+    return studio.capture();
+  }
+  if (view === 'preview' && scene && doc.components.length) {
+    const { renderer, canvas, camera, scene: world } = scene;
+    if (canvas.width > 40 && canvas.height > 40 && activeTab === 'preview') {
+      renderer.render(world, camera);
+      return grabCanvas(canvas);
+    }
+    // Hidden viewports can have a 1px drawing buffer. Frame the circuit independently
+    // so the Project preview works before its 3D workspace has been opened.
+    const x = doc.components.map((part) => part.x), y = doc.components.map((part) => part.y);
+    const left = Math.min(...x), right = Math.max(...x), bottom = Math.min(...y), top = Math.max(...y);
+    const centerX = (left + right) / 2, centerY = (bottom + top) / 2;
+    const distance = Math.max(10, (top - bottom) * 1.65 + 6, (right - left) * 1.12 + 6);
+    const frame = camera.clone(), ratio = renderer.getPixelRatio();
+    const old = [canvas.width / ratio, canvas.height / ratio];
+    frame.aspect = 840 / 525;
+    frame.position.set(centerX + distance * .25, centerY - distance * .36, distance);
+    frame.lookAt(centerX, centerY, 0); frame.updateProjectionMatrix();
+    try {
+      renderer.setSize(840, 525, false);
+      renderer.render(world, frame);
+      return grabCanvas(canvas);
+    } finally { renderer.setSize(...old, false); }
+  }
+  return null;
+}
+
+function collectDocumentationSource(source, options) {
+  return collectWorkspace(source, {
+    circuit: doc, schematic, files: options?.files ?? getProjectStudio().contents(), browser: browserStudio?.links() ?? [],
+    capture3d: documentationMediaFor,
+  }, options);
+}
+
+function finishDocumentCapture(capture, returnToDocument = true) {
+  const request = captureRequest;
+  if (!request) return;
+  captureRequest = undefined;
+  $('docCaptureBar').hidden = true;
+  if (!capture) {
+    request.resolve([]);
+    if (returnToDocument) switchView('documentation');
+    return;
+  }
+  void collectDocumentationSource(request.view).then((items) => {
+    if (!items.length) throw new Error('There is no image to capture from this workspace.');
+    request.resolve(items);
+  }).catch(request.reject).finally(() => { if (activeTab === request.view) switchView('documentation'); });
+}
+
+async function importDocumentationSource(source) {
+  const origin = docSources[source];
+  if (!origin?.view) {
+    const items = await collectDocumentationSource(source);
+    if (!items.length) throw new Error('There is nothing to import from ' + (origin?.label || source) + '.');
+    return items;
+  }
+  switchView(source);
+  if (source === 'engineering') (await getEngineeringStudio()).openCaptureView();
+  else await getModelStudio();
+  if (activeTab !== source) return [];
+  $('docCaptureBar').hidden = false;
+  return new Promise((resolve, reject) => { captureRequest = { view: source, resolve, reject }; });
+}
+
 function showStudio(view) {
   if (view === 'browser') {
-    browserStudio ??= createBrowserStudio($('browserViewport'), $('browserWorkbenchTabs'), {
-      activate: () => { if (activeTab !== 'browser') switchView('browser'); }, transfer: receiveBrowserContent,
-    });
     browserStudio.show();
   }
   if (view === 'planning') {
     planningStudio ??= createPlanningStudio($('planningViewport'), storedStudio(planningStorage), switchView);
     planningStudio.show();
+  }
+  if (view === 'documentation') {
+    if (!documentationStudio) {
+      documentationStudio = createDocumentationStudio($('documentationViewport'), {
+        projectTitle: () => doc.title, pickSource: importDocumentationSource, registerGlow,
+        generate: (prompt, report) => draftProjectDocumentation(window.documentationAI, getProjectStudio().contents(), prompt, report),
+      });
+      documentationStudio.load(documentationDraft);
+    }
+    documentationStudio.show();
   }
   if (view === 'plotter') plotterStudio ??= createPlotterStudio($('plotterViewport'), {
     circuit: () => doc, validate, workSystem: () => cnc?.activeWorkSystem(),
@@ -694,16 +811,9 @@ function showStudio(view) {
   if (view === 'mechanical') getMechanicalStudio().refresh();
   if (view === 'engineering') {
     if (engineeringStudio) engineeringStudio.show();
-    else {
-      loadingEngineering ??= import('./engineeringStudio.js').then(({ createEngineeringStudio }) => {
-        engineeringStudio = createEngineeringStudio($('engineeringViewport'), engineeringDraft, (profile, name) => {
-          if (!cncDesigner) throw new Error('Open the desktop CNC Designer before transferring a profile.');
-          cncDesigner.importEngineeringProfile(profile, name);
-          switchView('designer');
-        });
-        if (activeTab === 'engineering') { engineeringStudio.show(); contextToolbar.show(activeTab); }
-      }).catch((error) => { loadingEngineering = null; status(error.message, true); });
-    }
+    else void getEngineeringStudio().then((studio) => {
+      if (activeTab === 'engineering') { studio.show(); contextToolbar.show(activeTab); }
+    }).catch((error) => status(error.message, true));
   }
   if (view === 'model' || view === 'aero') {
     if (modelStudio) modelStudio.show();
@@ -721,6 +831,10 @@ async function receiveBrowserContent({ kind, destination, bytes, type, name, tex
         case 'planning': switchView('planning'); await planningStudio.importImage(image); break;
         case 'designer': switchView('designer'); await cncDesigner.importImage(image); break;
         case 'plotter': switchView('plotter'); await plotterStudio.importImage(image); break;
+        case 'documentation': {
+          const data = await mediaData(image);
+          switchView('documentation'); documentationStudio.append({ kind: 'image', data, title: name, source: 'Browser' }); break;
+        }
         case 'project': {
           const file = new File([image], `${crypto.randomUUID().slice(0, 8)}-${name}`, { type });
           await getProjectStudio().addSourceFiles('attachments/browser', [file]); switchView('project'); break;
@@ -735,11 +849,38 @@ async function receiveBrowserContent({ kind, destination, bytes, type, name, tex
       case 'plotter': switchView('plotter'); plotterStudio.placeText(text); break;
       case 'designer': switchView('designer'); cncDesigner.placeText(text); break;
       case 'pcb': switchView('pcb'); pcbView.placeText(text); break;
+      case 'documentation':
+        switchView('documentation'); documentationStudio.append({ kind: 'text', title, text, source: 'Browser' }); break;
       case 'project': {
         const file = new File([text], `Web selection-${crypto.randomUUID().slice(0, 8)}.txt`, { type: 'text/plain' });
         await getProjectStudio().addSourceFiles('attachments/browser', [file]); switchView('project'); break;
       }
     }
+  } catch (error) { status(error.message, true); }
+}
+
+async function openDownloadedModel(file, destination) {
+  try {
+    const step = /\.(?:step|stp)$/i.test(file.name);
+    if (destination === 'engineering' && step) {
+      const studio = await getEngineeringStudio();
+      await studio.importStep(file); switchView('engineering'); return;
+    }
+    if (destination === 'engineering' && /\.cieng$/i.test(file.name)) {
+      const data = normalizeEngineering(JSON.parse(await file.text()));
+      if (!window.confirm('Open this file in Engineering and replace the current Engineering model?')) return;
+      (await getEngineeringStudio()).load(data); switchView('engineering'); return;
+    }
+    const { readSolidFiles, readStepMeshes } = await import('./solidImport.js');
+    if (step) {
+      const assets = await readStepMeshes(file, window.engineeringCAD);
+      (await getModelStudio()).addAssets(assets); switchView('model'); return;
+    }
+    const asset = await readSolidFiles([file]);
+    if (destination === 'engineering') {
+      (await getEngineeringStudio()).addReference(asset); switchView('engineering'); return;
+    }
+    (await getModelStudio()).importAsset(asset); switchView('model');
   } catch (error) { status(error.message, true); }
 }
 
@@ -3095,6 +3236,15 @@ $('schematicTab').addEventListener('click', () => switchView('schematic'));
 $('pcbTab').addEventListener('click', () => switchView('pcb'));
 $('ideTab').addEventListener('click', () => switchView('ide'));
 installViewNavigation(document.querySelector('.view-tabs-group'), $('accountsButton'));
+const docCaptureBar = document.createElement('div');
+docCaptureBar.id = 'docCaptureBar'; docCaptureBar.className = 'doc-capture-bar'; docCaptureBar.hidden = true;
+docCaptureBar.innerHTML = '<span>Orbit and zoom to frame the picture.</span><button class="pcb-tool pcb-route-tool" type="button">Capture view</button><button class="pcb-tool" type="button">Cancel</button>';
+for (const [index, button] of [...docCaptureBar.querySelectorAll('button')].entries()) button.addEventListener('click', () => finishDocumentCapture(index === 0));
+document.querySelector('.stage').append(docCaptureBar);
+browserStudio = createBrowserStudio($('browserViewport'), $('browserWorkbenchTabs'), {
+  activate: () => { if (activeTab !== 'browser') switchView('browser'); }, transfer: receiveBrowserContent,
+});
+if (!previewOnly) installBrowserDownloadPrompt(openDownloadedModel, status);
 getAccounts();
 contextToolbar.show(activeTab);
 for (const name of Object.keys(additionalViews)) $(`${name}Tab`).addEventListener('click', () => {

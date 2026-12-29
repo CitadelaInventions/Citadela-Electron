@@ -127,7 +127,12 @@ export function normalizeEngineering(input) {
     remaining -= source.length;
     return [[id, source]];
   }));
-  return { version: 1, stepFiles, title: str(input.title, 90) || 'Untitled model', variables: cleanVariables(input.variables),
+  const references = (Array.isArray(input.references) ? input.references : []).slice(0, 8).flatMap((asset) =>
+    Array.isArray(asset?.size) && asset.size.length === 3 && asset.size.every((value) => Number.isFinite(value) && value > 0 && value <= 500) &&
+    Array.isArray(asset.mesh) && asset.mesh.length >= 9 && asset.mesh.length <= 216000 && asset.mesh.length % 9 === 0 &&
+    asset.mesh.every((value) => Number.isFinite(value) && Math.abs(value) < .51)
+      ? [{ name: str(asset.name, 80), size: asset.size.slice(), mesh: asset.mesh.slice() }] : []);
+  return { version: 1, stepFiles, ...(references.length && { references }), title: str(input.title, 90) || 'Untitled model', variables: cleanVariables(input.variables),
     configurations, active: configurations.some(({ name }) => name === input.active) ? input.active : configurations[0].name, features };
 }
 

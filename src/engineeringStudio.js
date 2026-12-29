@@ -4,6 +4,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { saveCitadelaBlob } from './fileManager.js';
 import { createEngineeringGestures } from './engineeringGestures.js';
+import { grabCanvas } from './workspaceMedia.js';
+import { meshGeometry } from './solidImport.js';
 import { buildEngineering, engineeringExample, engineeringInterferences, engineeringMaterials, engineeringStorage,
   evaluateDimension, featureDefaults, normalizeEngineering, sketchDxf } from './engineeringModel.js';
 
@@ -112,7 +114,8 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   const grid = new THREE.GridHelper(600, 60, '#87ada6', '#bad5ce');
   grid.rotation.x = Math.PI / 2;
   grid.position.z = -.1;
-  scene.add(lamp, fill, grid, group);
+  const references = new THREE.Group();
+  scene.add(lamp, fill, grid, group, references);
 
   let exactParts = [], exactVersion = 0, pendingCad = false, edgeMode = 'face', activeTool, freeVertices = [], freeHover, vertexDrag, profileDrag;
   let documentModel, selected, built, sketchMode = !renderer, drawTool, drawing, planScale = 1;
@@ -156,7 +159,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   function restore(value, fit = true) {
     documentModel = normalizeEngineering(value);
     selected = documentModel.features.find(({ id }) => id === selected)?.id ?? documentModel.features.find(({ kind }) => kind === 'sketch')?.id;
-    refresh();
+    drawReferences(); refresh();
     if (fit) fitView();
     persist();
   }
@@ -392,6 +395,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   }
   function fitView() {
     const bounds = new THREE.Box3().setFromObject(group);
+    bounds.union(new THREE.Box3().setFromObject(references));
     if (orbit) {
       const center = bounds.isEmpty() ? new THREE.Vector3() : bounds.getCenter(new THREE.Vector3());
       const size = bounds.isEmpty() ? 55 : bounds.getSize(new THREE.Vector3()).length() / 2;
@@ -566,20 +570,25 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       if (source) (documentModel.stepFiles ??= {})[id] = source;
     });
   }
+  async function importStep(file) {
+    if (file.size > 8_000_000) throw new Error('Choose a STEP assembly smaller than 8 MB.');
+    const text = await file.text();
+    if (!text.trimStart().startsWith('ISO-10303-21;')) throw new Error('Choose a valid STEP assembly.');
+    if (Object.values(documentModel.stepFiles ?? {}).reduce((total, step) => total + step.length, text.length) > 8_000_000) {
+      throw new Error('The saved STEP sources exceed 8 MB.');
+    }
+    addFeature('step', {}, text);
+  }
   find('[name=engineering-file]').addEventListener('change', async (event) => {
     const file = event.target.files[0]; event.target.value = '';
     if (!file) return;
     try {
       if (file.size > 8_000_000) throw new Error('Choose an engineering model smaller than 8 MB.');
-      const text = await file.text();
       if (/\.(step|stp)$/i.test(file.name)) {
-        if (!text.trimStart().startsWith('ISO-10303-21;')) throw new Error('Choose a valid STEP assembly.');
-        if (Object.values(documentModel.stepFiles ?? {}).reduce((total, step) => total + step.length, text.length) > 8_000_000) {
-          throw new Error('The saved STEP sources exceed 8 MB.');
-        }
-        addFeature('step', {}, text);
+        await importStep(file);
         return;
       }
+      const text = await file.text();
       const contents = normalizeEngineering(JSON.parse(text));
       const before = snapshot();
       restore(contents);
@@ -911,10 +920,45 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     drawing?.ghost.remove(); drawing = null;
     if (vertexDrag || profileDrag) { vertexDrag = profileDrag = null; drawPlan(); }
   });
+  function drawReferences() {
+    for (const mesh of [...references.children]) { references.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
+    for (const asset of documentModel.references ?? []) {
+      const mesh = new THREE.Mesh(meshGeometry(asset.mesh), new THREE.MeshStandardMaterial({ color: '#70b3a5', roughness: .8, side: THREE.DoubleSide }));
+      mesh.scale.fromArray(asset.size); mesh.rotation.x = Math.PI / 2;
+      mesh.position.z = asset.size[1] / 2;
+      references.add(mesh);
+    }
+  }
   try { restore(initial ?? JSON.parse(localStorage.getItem(engineeringStorage)) ?? engineeringExample()); }
   catch { restore(engineeringExample()); }
-  return { snapshot, show: () => { syncSketchMode(); render(); }, load: (data) => {
+  return { snapshot, show: () => { syncSketchMode(); render(); },
+    openCaptureView() { if (renderer && sketchMode) { sketchMode = false; syncSketchMode(); fitView(); } },
+    capture() {
+      if (!renderer) return null;
+      const frame = camera.clone();
+      if (panel.hidden || solid.hidden) {
+        const bounds = new THREE.Box3().setFromObject(group).union(new THREE.Box3().setFromObject(references));
+        if (bounds.isEmpty()) return null;
+        const center = bounds.getCenter(new THREE.Vector3()), extent = bounds.getSize(new THREE.Vector3()).length();
+        frame.position.copy(center).add(new THREE.Vector3(1, -1.3, 1.12).multiplyScalar(Math.max(8, extent)));
+        frame.lookAt(center); frame.aspect = 800 / 490; frame.updateProjectionMatrix(); renderer.setSize(800, 490, false);
+      }
+      renderer.render(scene, frame);
+      return grabCanvas(renderer.domElement);
+    },
+    importStep,
+    addReference(asset) {
+      if ((documentModel.references?.length ?? 0) >= 8) throw new Error('Engineering can store up to eight mesh references.');
+      change(() => { (documentModel.references ??= []).push({ name: asset.name, size: asset.size, mesh: asset.mesh }); });
+      drawReferences(); sketchMode = false; syncSketchMode(); fitView();
+      status.textContent = asset.name + ' added as a mesh reference.';
+    },
+    load: (data) => {
     undo.length = redo.length = 0;
     restore(data ?? engineeringExample());
-  }, dispose: () => { observer.disconnect(); clearPreview(); gestures?.dispose(); orbit?.dispose(); built?.dispose(); renderer?.dispose(); } };
+  }, dispose: () => {
+    observer.disconnect(); clearPreview(); gestures?.dispose(); orbit?.dispose(); built?.dispose();
+    for (const mesh of references.children) { mesh.geometry.dispose(); mesh.material.dispose(); }
+    renderer?.dispose();
+  } };
 }

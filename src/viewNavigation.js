@@ -1,5 +1,6 @@
 const icons = {
   planningTab: 'M3 4h7v6H3zm11 10h7v6h-7zM10 7h3v10h1m-2-2 2 2-2 2',
+  documentationTab: 'M5 3h10l4 4v14H5zM15 3v5h4M8 11h8m-8 4h8m-8 3h5',
   browserTab: 'M12 4v16M4 12h16',
   previewTab: 'M12 3 3.5 8v8L12 21l8.5-5V8L12 3Zm0 9v9M3.5 8l8.5 4 8.5-4M7.5 6l9 5',
   schematicTab: 'M3 11h5l1-4 3 9 2-7 2 2h5M4 20h5m5 0h6M5 4h3m8 0h3',

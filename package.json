@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.66.0",
+  "version": "0.67.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Website tabs now live beside workbench tabs, with site favicons and a plus button to open a new tab.",
-    "The browser opens to an editable grid of visual shortcuts for GitHub, Pastebin, Tinkercad, Spotify, ChatGPT, Claude and more.",
-    "The animated browser wheel copies images and selected text or sends them to compatible project workspaces."
+    "Browser tabs return to the workbench on restart. Downloaded 3D models can be opened in 3D Modeling or Engineering.",
+    "Documentation imports workspace content through an animated two-ring menu, captures custom 3D views, drafts with local AI and exports to Word, PowerPoint and other formats.",
+    "Project files now have an ordered workspace preview stack with syntax-highlighted code and right-click navigation from the file tree."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -40,7 +40,9 @@
     "avr8js": "0.21.1",
     "clipper-lib": "6.4.2",
     "codemirror": "6.0.2",
+    "docx": "9.5.1",
     "fflate": "^0.8.4",
+    "pptxgenjs": "4.0.1",
     "replicad": "1.2.2",
     "replicad-opencascadejs": "1.2.1",
     "serialport": "13.0.0",

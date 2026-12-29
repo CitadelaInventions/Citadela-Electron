@@ -4,6 +4,10 @@ export const shortcuts = {
     ['Undo a board edit', 'Ctrl + Z', 'Focus the board. Undo the latest edit with Ctrl+Z, or redo it with Ctrl+Y.', 'Previous board restored'],
     ['Cancel a connection', 'Esc', 'Press Escape when drawing an arrow to cancel the connection in progress.', 'Connection cancelled'],
   ],
+  documentation: [
+    ['Open the block wheel', 'Shift + F10', 'Focus the document page or a block. Press Shift+F10, then use arrow keys and Enter to choose an action.', 'Block wheel opened'],
+    ['Close the wheel', 'Esc', 'Press Escape to dismiss the wheel and return to the document.', 'Block wheel closed'],
+  ],
   schematic: [
     ['Rotate a part', 'R', 'Select a component and press R to rotate it.', 'Part rotated'],
     ['Remove a selection', 'Delete', 'Select a part or wire and press Delete to remove it. Ctrl+Z undoes the edit.', 'Selection removed'],
@@ -57,6 +61,7 @@ export const shortcuts = {
   project: [
     ['Open a file from the tree', 'Tab + Enter', 'Tab to the file in the project tree and press Enter to export a copy through Citadela File Manager.', 'File browser opened'],
     ['Navigate the file picker', '↑ / ↓', 'In Citadela File Manager, focus the file list and use Up or Down to move between entries.', 'Next file highlighted'],
+    ['Jump to a preview', 'Shift + F10', 'Focus a file in the tree. Right-click it or press Shift+F10 to scroll the preview stack to its workspace.', 'Workspace preview revealed'],
   ],
   browser: [
     ['Navigate to a website', 'Enter', 'Press Enter after typing in the address bar to open the website or search.', 'Page opened'],

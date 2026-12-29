@@ -94,9 +94,15 @@ const lessons = {
     ['Connect an account', 'Accounts', 'Open Accounts and sign in to Contra. For another network, paste the private connection code from the host into Pair.'],
     ['Exchange revisions', 'Push revision', 'Share the project code. Pull a collaborator’s revision before pushing new edits. Save a local CI2E copy before replacing your workspace.'],
   ]],
+  documentation: ['Documentation', [
+    ['Add a block', 'Right-click', 'Open the wheel on the document page. Add headings, notes, pictures, links, or code. Select a block and edit it in Properties.'],
+    ['Import workspace content', 'Import', 'Open Import on the wheel to reveal the second ring. Pick a workspace or file tree. For a 3D view, orbit and zoom, then choose Capture view.'],
+    ['Draft from your project', 'Draft with AI', 'Describe your project and its readers. The local model reads project file excerpts. Review its draft before you add it to the document.'],
+    ['Share the result', 'Export', 'Select a format and export the document. Save a CI2E project to keep the document and its source workspaces together.'],
+  ]],
   browser: ['Browser', [
     ['Open a browser tab', '+', 'Use the plus button in the workbench tab bar. Click a shortcut or enter an address or search. Choose Edit shortcuts to add or change sites.'],
-    ['Switch or close tabs', 'Site icons', 'Click a site icon in the workbench tab bar to return to its page. Hover over the icon for the page title and the close button.'],
+    ['Switch or close tabs', 'Site icons', 'Click a site icon in the workbench tab bar to return to its page. Hover for the page title and close button. Open tabs return when you restart Citadela.'],
     ['Use a web image', 'Right-click', 'Right-click an image to open its wheel. Copy it or send it to Planning, CNC Designer, Plotter Scribble, or the project files.'],
     ['Use selected text', 'Right-click', 'Highlight the text, then right-click the selection. Send code to the IDE to edit it, or send text to a workspace that can place lettering.'],
   ]],

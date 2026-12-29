@@ -7,7 +7,7 @@
 .browser-workbench-tab { min-width: 34px; min-height: 31px; justify-content: center; }
 .browser-workbench-tab img { width: 18px; height: 18px; object-fit: contain; }
 .browser-globe { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; }
-.browser-tab-close { position: absolute; inset: -2px -3px auto auto; width: 15px; height: 15px; padding: 0;
+.browser-tab-close { position: absolute; z-index: 2; inset: 1px 0 auto auto; width: 15px; height: 15px; padding: 0;
   line-height: 12px; border-radius: 50%; border: 1px solid #bbd5cd; background: #f7fffc; color: #29665a;
   font-size: 13px; font-weight: 700; opacity: 0; scale: .8; pointer-events: none; cursor: pointer;
   transition: opacity 115ms ease, scale 115ms ease, background 115ms ease; }
@@ -56,6 +56,9 @@
 .browser-home-pages { display: flex; justify-content: center; gap: 8px; margin-top: 8px; align-items: center; font-size: 11px; }
 .browser-home-status, .browser-status { padding: 5px 11px; border-top: 1px solid #cee1dc; font-size: 11px; background: #f7fcfa; }
 .browser-home-status { display: block; color: #803f31; }
+.browser-model-download { width: min(420px, calc(100vw - 32px)); padding: 16px; }
+.browser-model-download h2 { font-size: 17px; color: #23594c; margin: 0 0 8px; }
+.browser-model-download p { color: #416a5e; overflow-wrap: anywhere; }
 @container browser-page (max-height: 370px) {
   .browser-home-heading { margin-bottom: 6px; }
   .browser-home-heading h2 { font-size: 17px; }

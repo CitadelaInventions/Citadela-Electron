@@ -25,14 +25,14 @@ const server = createServer((request, response) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${server.address().port}/fixture`;
 let app;
-async function openBrowser() {
+async function openBrowser(newTab = true) {
   app = await electron.launch({
     executablePath: executable ?? path.join(root, 'node_modules/electron/dist/electron.exe'),
     args: [...(executable ? [] : ['.']), `--user-data-dir=${profile}`], cwd: root,
   });
   const page = await firstWorkspaceWindow(app);
   await page.waitForFunction(() => document.body?.dataset.startup === 'ready', null, { polling: 120 });
-  await page.locator('#browserTab').click();
+  if (newTab) await page.locator('#browserTab').click();
   return page;
 }
 async function visit(page, target) {
@@ -114,7 +114,7 @@ try {
   await page.getByRole('button', { name: 'Close New tab', exact: true }).click();
   await fixture.waitFor();
   const imageMenu = await openWheel('sample');
-  assert.deepEqual(imageMenu.actions, ['Copy image', 'Planning', 'CNC Designer', 'Plotter', 'Project files']);
+  assert.deepEqual(imageMenu.actions, ['Copy image', 'Planning', 'CNC Designer', 'Plotter', 'Project files', 'Documentation']);
   assert.ok(parseFloat(imageMenu.duration) > 0);
   await choose('designer');
   await page.getByRole('button', { name: 'Place on board', exact: true }).waitFor();
@@ -130,7 +130,7 @@ try {
   await page.getByRole('img', { name: 'sample', exact: true }).waitFor();
   await fixture.click();
   const textMenu = await openWheel('snippet', true);
-  assert.deepEqual(textMenu.actions, ['Copy text', 'Citadela IDE', 'Planning', 'Plotter', 'CNC Designer', 'PCB silkscreen', 'Project files']);
+  assert.deepEqual(textMenu.actions, ['Copy text', 'Citadela IDE', 'Planning', 'Plotter', 'CNC Designer', 'PCB silkscreen', 'Project files', 'Documentation']);
   await choose('ide');
   await page.locator('#ideSource .cm-content').getByText(/browserFixture = 42/).waitFor();
   await fixture.click();
@@ -150,12 +150,17 @@ try {
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children
     .filter((child) => child.webContents?.getURL().includes('/fixture')).some((child) => child.getVisible())), false);
   await app.close();
-  page = await openBrowser();
+  page = await openBrowser(false);
+  const restored = page.locator('#browserWorkbenchTabs').getByRole('tab', { name: 'Browser QA first', exact: true });
+  await restored.locator('img').waitFor();
+  assert.equal(await app.evaluate(({ webContents }, url) => webContents.getAllWebContents()
+    .some((contents) => contents.getURL() === url), url), false);
+  await restored.click();
+  await page.getByRole('tab', { name: 'Browser QA returning', exact: true }).waitFor();
+  await page.locator('#browserTab').click();
   await page.getByRole('button', { name: 'More shortcuts' }).click();
   await page.getByRole('button', { name: 'Browser fixture', exact: true }).waitFor();
-  await visit(page, url);
-  await page.getByRole('tab', { name: 'Browser QA returning', exact: true }).waitFor();
-  console.log('Workbench favicon tabs, saved shortcuts, native page isolation, animated image and text transfers, and cookies after restart passed.');
+  console.log('Restored favicon tabs, lazy page loading, saved shortcuts, native isolation, animated transfers, and cookies after restart passed.');
 } finally {
   await app?.close();
   await new Promise((resolve) => server.close(resolve));

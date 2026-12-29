@@ -61,10 +61,10 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 15);
+  assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 16);
   assert.equal(await page.locator('.view-tabs-group [role=tab]').first().getAttribute('id'), 'planningTab');
   assert.deepEqual(await page.locator('.view-tabs-group [role=tab]').evaluateAll((tabs) => tabs.map(({ id }) => id)), [
-    'planningTab', 'schematicTab', 'previewTab', 'pcbTab', 'ideTab', 'engineeringTab', 'mechanicalTab', 'modelTab',
+    'planningTab', 'documentationTab', 'schematicTab', 'previewTab', 'pcbTab', 'ideTab', 'engineeringTab', 'mechanicalTab', 'modelTab',
     'aeroTab', 'cncDesignerTab', 'cncTab', 'opticalTab', 'plotterTab', 'projectTab',
   ]);
   assert.equal(await page.locator('.view-tabs-group').evaluate((node) => node.lastElementChild.id), 'browserTab');
