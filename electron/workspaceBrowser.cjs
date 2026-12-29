@@ -26,7 +26,7 @@ function bindWorkspaceBrowser(getWindow, trusted) {
   }, (contents) => [...tabs.values()].some(({ view }) => view?.webContents === contents));
   const wheel = createBrowserWheel(takeBrowserImage, (payload) => {
     if (owner && !owner.isDestroyed()) owner.webContents.send('workspace-browser:transfer', payload);
-  });
+  }, (target) => { visit(openTab(target), target); notify(); });
   let nextId = 0, selected, shown = false, bounds, owner, browserSession, visibleView, visibleBounds;
   const active = () => tabs.get(selected);
   function snapshot() {

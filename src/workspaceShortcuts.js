@@ -58,6 +58,15 @@ export const shortcuts = {
     ['Fire the particle ray', 'Hold left', 'Enable Particle Ray and hold the left mouse button on the model. Move over its surface to aim as you fire.', 'Continuous particle ray'],
     ['Orbit without firing', 'Right drag', 'Drag with the right mouse button to inspect the model and recorded particle paths.', 'Camera orbited'],
   ],
+  liquidity: [
+    ['Pause the fluid', 'Space', 'With the tank or channel canvas focused, press Space to pause or resume the simulation.', 'Fluid paused'],
+    ['Inspect the surface', 'Left drag', 'Drag on the viewport to orbit the tank or channel. Click the tank surface without dragging to make a ripple.', 'Tank orbited'],
+  ],
+  heat: [
+    ['Apply heat', 'Hold left', 'Aim the ring at a face and hold the left mouse button. Release it to let the model cool.', 'Heat applied'],
+    ['Inspect another face', 'Right drag', 'Right-drag on the viewport to orbit while the temperature map stays on the model.', 'Model orbited'],
+    ['Freeze the temperature', 'Space', 'With the model canvas focused, press Space to freeze or resume the thermal field.', 'Temperature held'],
+  ],
   project: [
     ['Open a file from the tree', 'Tab + Enter', 'Tab to the file in the project tree and press Enter to export a copy through Citadela File Manager.', 'File browser opened'],
     ['Navigate the file picker', '↑ / ↓', 'In Citadela File Manager, focus the file list and use Up or Down to move between entries.', 'Next file highlighted'],

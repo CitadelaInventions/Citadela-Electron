@@ -161,6 +161,23 @@ const animations = {
     () => frame('Aerodynamics · drag estimate', solid(130, 48) + enter(batch(297, 65, '20.0 m/s'), '10px 0px') +
       enter(batch(297, 94, '245 Pa'), '10px 0px', 320) + enter(batch(297, 123, '0.18 N'), '10px 0px', 640)),
   ],
+  liquidity: [
+    () => frame('Liquidity · immersion', rect(134, 64, 266, 83, 'board') +
+      enter(solid(218, 48), '0px -24px') + trace('M137 93h95m76 0h90', 'back', 460)),
+    () => frame('Liquidity · surface ripples', rect(134, 63, 266, 83, 'board') +
+      [18, 30, 45, 59].map((r, i) => enter(`<ellipse class="back" cx="265" cy="106" rx="${r}" ry="${r / 2.7}" fill="none"/>`, '0px 3px', 160 + i * 230)).join('')),
+    () => frame('Liquidity · through-flow', rect(125, 61, 280, 79, 'board') +
+      enter(solid(218, 51, true), '10px -8px') + trace('M128 99h274', 'back', 240) +
+      motion(dot(0, 0, 5, 'hot'), 'M132 99h262', 450)),
+  ],
+  heat: [
+    () => frame('Heat dissipation · setup', solid(135, 52) + enter(batch(300, 58, 'Copper'), '14px 0px') +
+      enter(batch(300, 85, '22 °C'), '14px 0px', 250) + enter(batch(300, 112, '101.325 kPa'), '14px 0px', 470)),
+    () => frame('Heat dissipation · heat source', solid(210, 47) +
+      motion(dot(0, 0, 6, 'hot'), 'M185 51l65 37', 130) + enter(dot(250, 88, 14, 'hot'), '0px 2px', 710)),
+    () => frame('Heat dissipation · conduction', solid(210, 47) +
+      [9, 17, 26, 34].map((r, i) => enter(`<ellipse class="cut" cx="249" cy="95" rx="${r}" ry="${r / 1.65}" fill="none"/>`, '1px 3px', 160 + i * 220)).join('')),
+  ],
   project: [
     () => frame('Project · archive files', enter(batch(104, 59, 'Schematic'), '20px 10px') + enter(batch(104, 87, 'PCB + sketches'), '20px 6px', 270) +
       enter(batch(104, 115, 'CNC + models'), '20px 3px', 540) + trace('M222 97h97', 'wire', 680) + enter(batch(323, 84, 'Project.ci2e'), '0px 8px', 920)),
@@ -191,6 +208,8 @@ const animations = {
       enter(batch(290, 64, 'Copy image') + batch(290, 96, 'CNC Designer'), '10px 0px', 730)),
     () => frame('Browser · selection to sketch', enter(batch(79, 80, 'int pin = 2;'), '-10px 0px') +
       trace('M196 91h99', 'wire', 400) + enter(batch(300, 80, 'Citadela IDE'), '12px 0px', 660)),
+    () => frame('Browser · page actions', enter(batch(84, 83, 'Link'), '-13px 0px') + trace('M202 94h69', 'wire', 400) +
+      enter(batch(282, 64, 'Open in new tab') + batch(282, 96, 'Copy link'), '12px 0px', 650)),
   ],
 };
 

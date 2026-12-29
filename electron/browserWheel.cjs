@@ -1,5 +1,6 @@
 const path = require('node:path');
 const { clipboard, ipcMain, WebContentsView } = require('electron');
+const { isWebsite } = require('./browserImages.cjs');
 
 const destinations = {
   image: [['planning', 'Planning'], ['designer', 'CNC Designer'], ['plotter', 'Plotter'], ['project', 'Project files'],
@@ -8,7 +9,20 @@ const destinations = {
     ['pcb', 'PCB silkscreen'], ['project', 'Project files'], ['documentation', 'Documentation']],
 };
 
-function createBrowserWheel(takeImage, deliver) {
+function pageChoices(contents, params) {
+  const { editFlags = {}, linkURL, isEditable } = params;
+  const navigation = contents.navigationHistory;
+  if (isEditable) return [['cut', 'Cut', !editFlags.canCut], ['copy-field', 'Copy', !editFlags.canCopy],
+    ['paste', 'Paste', !editFlags.canPaste], ['select', 'Select all', !editFlags.canSelectAll],
+    ['undo', 'Undo', !editFlags.canUndo], ['redo', 'Redo', !editFlags.canRedo], ['reload', 'Reload']];
+  if (isWebsite(linkURL)) return [['open-link', 'Open in new tab'], ['copy-link', 'Copy link'],
+    ['back', 'Back', !navigation.canGoBack()], ['forward', 'Forward', !navigation.canGoForward()], ['reload', 'Reload']];
+  return [['back', 'Back', !navigation.canGoBack()], ['forward', 'Forward', !navigation.canGoForward()],
+    ['reload', 'Reload'], ['open-page', 'Duplicate tab'], ['copy-page', 'Copy page link'], ['select', 'Select all'],
+    ['paste', 'Paste', true]];
+}
+
+function createBrowserWheel(takeImage, deliver, openTab) {
   let owner, layer, ready, menu, serial = 0, canAnimate = true, hideTimer;
   function hide() {
     clearTimeout(hideTimer);
@@ -36,10 +50,10 @@ function createBrowserWheel(takeImage, deliver) {
   async function show(window, bounds, contents, params, motion) {
     hide();
     const isImage = params.mediaType === 'image' && params.hasImageContents && params.srcURL;
-    const kind = params.selectionText?.trim() && !isImage ? 'text' : isImage ? 'image' : null;
-    if (!kind || bounds.width < 2 || bounds.height < 2) return;
+    const kind = params.selectionText?.trim() && !isImage && !params.isEditable ? 'text' : isImage ? 'image' : 'page';
+    if (bounds.width < 2 || bounds.height < 2) return;
     const token = ++serial;
-    const choices = [['copy', kind === 'image' ? 'Copy image' : 'Copy text'], ...destinations[kind]];
+    const choices = kind === 'page' ? pageChoices(contents, params) : [['copy', kind === 'image' ? 'Copy image' : 'Copy text'], ...destinations[kind]];
     const selection = kind === 'text' ? params.selectionText : '';
     canAnimate = motion;
     menu = { token, contents, params, kind, choices, selection, working: false };
@@ -70,12 +84,27 @@ function createBrowserWheel(takeImage, deliver) {
     if (!layer || event.sender !== layer.webContents || event.senderFrame !== layer.webContents.mainFrame ||
         !current || current.token !== token) return;
     if (action === 'cancel') { dismiss(current, true); return; }
-    if (current.working || !current.choices.some(([name]) => name === action)) return;
+    if (current.working || !current.choices.some(([name, , disabled]) => name === action && !disabled)) return;
     current.working = true;
     try {
       const { contents, params, kind, selection } = current;
       if (contents.isDestroyed()) throw new Error('The browser tab has closed.');
-      if (action === 'copy') {
+      if (kind === 'page') {
+        const page = contents.getURL();
+        if (action === 'open-link' || action === 'open-page') {
+          const target = action === 'open-link' ? params.linkURL : page;
+          if (isWebsite(target)) openTab(target);
+        }
+        if (action === 'copy-link' || action === 'copy-page') {
+          const target = action === 'copy-link' ? params.linkURL : page;
+          if (isWebsite(target)) clipboard.writeText(target);
+        }
+        if (action === 'back' && contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
+        if (action === 'forward' && contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
+        if (action === 'reload') contents.reload();
+        const edit = { cut: 'cut', 'copy-field': 'copy', paste: 'paste', select: 'selectAll', undo: 'undo', redo: 'redo' };
+        if (Object.hasOwn(edit, action)) { contents.focus(); contents[edit[action]](); }
+      } else if (action === 'copy') {
         if (kind === 'image') contents.copyImageAt(params.x, params.y);
         else clipboard.writeText(selection);
       } else {
@@ -84,7 +113,7 @@ function createBrowserWheel(takeImage, deliver) {
         if (menu !== current) return;
         deliver({ kind, destination: action, ...payload });
       }
-      dismiss(current, action === 'copy');
+      dismiss(current, action === 'copy' || kind === 'page' && !['open-link', 'open-page'].includes(action));
     } finally { current.working = false; }
   });
   return { show, hide };

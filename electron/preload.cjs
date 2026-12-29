@@ -41,6 +41,11 @@ contextBridge.exposeInMainWorld('citadelaProjects', {
   recent: () => ipcRenderer.invoke('project:recent'),
   openRecent: (id) => ipcRenderer.invoke('project:open-recent', id),
   save: (name, bytes) => ipcRenderer.invoke('project:save', name, bytes),
+  draftWrite: (id, name, bytes) => ipcRenderer.invoke('project:draft-write', id, name, bytes),
+  draftForget: (id) => ipcRenderer.invoke('project:draft-forget', id),
+  draftActive: (active) => ipcRenderer.send('project:draft-active', active),
+  draftFlush: (token) => ipcRenderer.send('project:draft-flushed', token),
+  onDraftFlush(callback) { ipcRenderer.on('project:draft-flush', (_event, token) => callback(token)); },
   request: (action, input) => ipcRenderer.invoke('project:request', action, input),
 });
 contextBridge.exposeInMainWorld('workspaceBrowser', {

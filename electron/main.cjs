@@ -974,6 +974,7 @@ function bindMainWindow(editor, reopen) {
     dialog.showMessageBox(window, { type: 'info', message: 'Stop the CNC program before closing Citadela.' });
   });
   window.once('closed', () => cncController.disconnect().catch((error) => console.error(error)));
+  require('./projectDrafts.cjs').protectClose(window, () => !cncController.isSending());
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url);
     return { action: 'deny' };

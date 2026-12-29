@@ -1,12 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.68.0",
+  "version": "0.69.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Planning tasks and notes support optional deadlines, reminder times and custom Windows notification text.",
-    "Phone Access pairs over local Wi-Fi and follows the desktop workspace with live previews, touch gestures and dedicated controls.",
-    "3D Modeling accepts up to 400,000 triangles per imported mesh and adds sculpting with a live preview, apply and undo.",
-    "Mechanical adds optional gear transparency and a color-mapped contact stress spread in 2D and 3D."
+    "Phone Access has a landscape dashboard, fullscreen controls and direct photo uploads into Documentation.",
+    "Liquidity adds fluid immersion and through-flow simulation, and Heat dissipation maps interactive heating and cooling on 3D models.",
+    "Mechanical gear contact stress now follows 3D tooth faces and flanks, and the browser wheel supports pages, links and editable fields.",
+    "Autosave keeps recoverable project drafts in Recent projects with a configurable interval."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

@@ -3,17 +3,27 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Citadela Remote</title><link rel="stylesheet" href="/phone.css"><script defer src="/phone.js"></script></head>
 <body>
-  <header><div><strong>Citadela Electron</strong><small id="status" role="status">Connecting…</small></div>
-    <select id="workspaces" aria-label="Workspace" disabled></select></header>
+ <div id="phone-shell"><header><div class="brand"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 13C4 13 3 2 10 2c3 0 5 2 5 6 0-4 2-6 5-6 7 0 6 11-5 11zm-2 2c0 11-11 12-11 5 0-3 2-5 6-5-4 0-6-2-6-5 0-7 11-6 11 5zm2 2c11 0 12 11 5 11-3 0-5-2-5-6 0 4-2 6-5 6-7 0-6-11 5-11zm2-2c0-11 11-12 11-5 0 3-2 5-6 5 4 0 6 2 6 5 0 7-11 6-11-5z"/></svg>
+      <div><strong>Citadela Electron</strong><small id="status" role="status">Connecting…</small></div></div>
+    <select id="workspaces" aria-label="Workspace" disabled></select>
+    <button id="phone-fullscreen" type="button" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen">⛶</button></header>
   <main>
     <section id="pairing"><h1>Phone access</h1><p>Scan the current QR code shown in Citadela on your PC.</p></section>
     <section id="workbench" hidden>
-      <div id="view-heading"><h1></h1><button id="touch-mode" type="button" hidden>Touch</button></div>
-      <div id="screen" hidden><img alt="Live desktop workspace"></div>
-      <section id="controls" aria-label="Workspace controls"></section>
-      <section id="planner" aria-label="Planning tasks" hidden></section>
-      <section id="machine" aria-label="CNC motion" hidden></section>
+      <div class="phone-visual"><div id="view-heading"><h1></h1><button id="touch-mode" type="button" hidden>Touch</button></div>
+        <div id="screen" hidden><img alt="Live desktop workspace"></div></div>
+      <div class="phone-actions">
+        <section id="controls" aria-label="Workspace controls"></section>
+        <section id="photo-controls" aria-label="Documentation camera" hidden>
+          <label for="phone-camera" class="photo-button">Take photo for Documentation</label>
+          <input id="phone-camera" type="file" accept="image/*" capture="environment">
+          <input id="phone-gallery" type="file" accept="image/*">
+          <label for="phone-gallery" class="photo-link">Choose existing photo</label>
+        </section>
+        <section id="planner" aria-label="Planning tasks" hidden></section>
+        <section id="machine" aria-label="CNC motion" hidden></section>
+      </div>
     </section>
-  </main>
+  </main></div>
 </body>
 </html>

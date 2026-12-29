@@ -58,7 +58,43 @@ try {
   await home.waitFor({ state: 'hidden' });
   await page.locator('#planningViewport').waitFor();
   assert.ok(await page.locator('.app-shell').evaluate((shell) => !shell.inert));
-  console.log('Animated project home, named blank project, File Manager, CI2E save and recent re-open after restart passed.');
+  await page.locator('#openWorkspaceOptions').click();
+  const interval = page.locator('#projectAutosaveInterval');
+  assert.equal(await interval.inputValue(), '2');
+  await interval.fill('0.1');
+  await interval.blur();
+  await page.keyboard.press('Escape');
+  await app.close();
+  app = await launch();
+  page = await homePage();
+  home = page.getByRole('main', { name: 'Citadela project home' });
+  await home.getByRole('button', { name: 'New project', exact: true }).click();
+  await home.getByRole('textbox', { name: 'Project name' }).fill('Unfiled workspace');
+  await home.getByRole('textbox', { name: 'Project name' }).press('Enter');
+  await home.waitFor({ state: 'hidden' });
+  const planning = page.locator('#planningViewport');
+  await page.waitForFunction(async () => (await window.citadelaProjects.recent()).some(({ name }) => name === 'Unfiled workspace'));
+  const created = await page.evaluate(async () => (await window.citadelaProjects.recent()).find(({ name }) => name === 'Unfiled workspace').opened);
+  await planning.getByRole('button', { name: 'Try an example', exact: true }).click();
+  await page.waitForFunction(() => localStorage.getItem('citadela-autosave-minutes') === '0.1');
+  await page.waitForFunction(async (started) => (await window.citadelaProjects.recent())
+    .some(({ name, opened }) => name === 'Unfiled workspace' && opened > started), created, { polling: 300, timeout: 15000 });
+  await planning.getByRole('button', { name: 'Input hardware', exact: true }).click();
+  await planning.getByLabel('Title', { exact: true }).fill('Recovered hardware plan');
+  await planning.getByLabel('Title', { exact: true }).blur();
+  await Promise.all([
+    page.waitForEvent('close'),
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().endsWith('/index.html')).close()),
+  ]);
+  await app.close();
+  app = await launch();
+  page = await homePage();
+  home = page.getByRole('main', { name: 'Citadela project home' });
+  await home.getByText('Recent projects', { exact: true }).click();
+  await home.getByRole('button', { name: /Unfiled workspace.*Unsaved draft/ }).click();
+  await home.waitFor({ state: 'hidden' });
+  await page.locator('#planningViewport').getByRole('button', { name: 'Recovered hardware plan', exact: true }).waitFor();
+  console.log('Named blank project, File Manager, CI2E save, configurable autosave and unsaved draft recovery after restart passed.');
 } finally {
   await app?.close();
   await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });

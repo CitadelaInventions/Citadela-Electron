@@ -3,6 +3,56 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { surfaceMaterial } from './surfaceMaterials.js';
 
 export const gearSurfaces = { Steel: 'turned-3', Aluminium: 'brushed-1', Nylon: 'plastic-2' };
+const stressContacts = 6;
+
+function gearStressMaterial() {
+  const warm = ['#302db1', '#277bea', '#28d9d4', '#e3ec50', '#ff9629', '#f33e30', '#fff0bd']
+    .map((color) => new THREE.Color(color));
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    uniforms: { spots: { value: Array.from({ length: stressContacts }, () => new THREE.Vector4()) },
+      tones: { value: warm }, width: { value: 1 } },
+    vertexShader: `
+      varying vec3 worldPoint;
+      varying float localY;
+      void main() {
+        worldPoint = (modelMatrix * vec4(position, 1.0)).xyz;
+        localY = position.y;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec4 spots[${stressContacts}];
+      uniform vec3 tones[7];
+      uniform float width;
+      varying vec3 worldPoint;
+      varying float localY;
+      vec3 heat(float v) {
+        if (v < 110.0) return mix(tones[0], tones[1], v / 110.0);
+        if (v < 225.0) return mix(tones[1], tones[2], (v - 110.0) / 115.0);
+        if (v < 380.0) return mix(tones[2], tones[3], (v - 225.0) / 155.0);
+        if (v < 540.0) return mix(tones[3], tones[4], (v - 380.0) / 160.0);
+        if (v < 720.0) return mix(tones[4], tones[5], (v - 540.0) / 180.0);
+        return mix(tones[5], tones[6], clamp((v - 720.0) / 200.0, 0.0, 1.0));
+      }
+      void main() {
+        float load = 0.0;
+        float weight = 0.0;
+        for (int i = 0; i < ${stressContacts}; i++) {
+          vec4 contact = spots[i];
+          if (contact.w <= 0.0) continue;
+          float d = length(worldPoint.xz - contact.xy) / contact.w;
+          float spread = exp(-2.6 * d * d) * (1.0 - smoothstep(0.82, 1.42, d));
+          load = max(load, contact.z * spread);
+          weight = max(weight, spread);
+        }
+        float axial = 1.0 - 0.16 * abs(localY * 2.0 / max(0.01, width) - 1.0);
+        float alpha = min(0.97, sqrt(weight) * 1.10) * clamp(load / 12.0, 0.0, 1.0);
+        if (alpha < 0.028) discard;
+        gl_FragColor = vec4(heat(load * axial), alpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
 
 export function gearGeometry(gear, outline) {
   const points = outline(gear).map(({ x, y }) => new THREE.Vector2(x, -y));
@@ -44,7 +94,7 @@ export function gearModelAssets(gears, outline) {
   });
 }
 
-export function createGearScene(host, outline, contactLines, actions, thermalColor) {
+export function createGearScene(host, outline, contactLines, actions) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
   renderer.domElement.tabIndex = 0;
@@ -67,8 +117,7 @@ export function createGearScene(host, outline, contactLines, actions, thermalCol
   const grid = new THREE.GridHelper(540, 54, '#83a6a2', '#b5d3ce');
   grid.position.set(105, -.7, 68);
   scene.add(grid);
-  const objects = new Map(), stress = new THREE.Group();
-  scene.add(stress);
+  const objects = new Map();
   let frame, goal, targetId, gesture, lastWheel = 0;
   const render = () => { if (!host.hidden && host.clientWidth > 1) renderer.render(scene, camera); };
   function resize() {
@@ -174,13 +223,24 @@ export function createGearScene(host, outline, contactLines, actions, thermalCol
     solid.material.emissive.set('#1a7d6a');
     const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(outline(gear).map(({ x, y }) =>
       new THREE.Vector3(x, gear.width + .12, y))), new THREE.LineBasicMaterial({ color: '#117665', transparent: true }));
-    solid.add(line);
+    const heat = new THREE.Mesh(geometry.clone(), gearStressMaterial());
+    heat.name = '3D contact stress';
+    heat.renderOrder = 8; heat.raycast = () => {}; heat.visible = false;
+    solid.add(line, heat);
     scene.add(solid);
     return solid;
   }
 
   function update(gears, selected, contacts, stressOnly = false) {
     const ids = new Set(gears.map(({ id }) => id));
+    const contactSpots = new Map();
+    for (const pair of contacts) {
+      for (const { gear, pitch, spread } of contactLines(pair).segments) {
+        const spots = contactSpots.get(gear.id) ?? [];
+        if (spots.length < stressContacts) spots.push([pitch.x, pitch.y, pair.contact, spread * 1.25]);
+        contactSpots.set(gear.id, spots);
+      }
+    }
     for (const [id, entry] of objects) if (!ids.has(id)) { clearEntry(entry.mesh); objects.delete(id); }
     for (const gear of gears) {
       const key = [gear.teeth, gear.module, gear.width, gear.bore, gear.material].join('/');
@@ -200,47 +260,11 @@ export function createGearScene(host, outline, contactLines, actions, thermalCol
       entry.mesh.material.opacity = ghost ? .13 : 1;
       entry.mesh.material.depthWrite = !ghost;
       entry.mesh.children[0].visible = gear.id === selected && !ghost;
-    }
-    for (const line of stress.children) { line.geometry.dispose(); line.material.dispose(); }
-    stress.clear();
-    for (const pair of contacts) {
-      const { segments } = contactLines(pair);
-      for (const { gear, edges, spread } of segments) {
-        const coords = [], colors = [], linePoints = [], lineColors = [];
-        const color = new THREE.Color(), top = gear.width + .15;
-        const surface = (point, distance, height) => {
-          const dx = gear.x - point.x, dy = gear.y - point.y, length = Math.hypot(dx, dy) || 1;
-          return [point.x + dx * distance / length, height, point.y + dy * distance / length];
-        };
-        const heat = (stress, fade, opacity) => {
-          color.set(thermalColor(stress * fade));
-          return [color.r, color.g, color.b, opacity];
-        };
-        for (const { point, next, stress: load } of edges) {
-          const stops = [[0, 1, .95], [.32, .62, .83], [.67, .27, .54], [1, .01, 0]];
-          for (let index = 1; index < stops.length; index++) {
-            const [distanceA, fadeA, alphaA] = stops[index - 1], [distanceB, fadeB, alphaB] = stops[index];
-            const pa = surface(point, spread * distanceA, top), pb = surface(next, spread * distanceA, top);
-            const pc = surface(point, spread * distanceB, top), pd = surface(next, spread * distanceB, top);
-            const a = heat(load, fadeA, alphaA), b = heat(load, fadeB, alphaB);
-            coords.push(...pa, ...pb, ...pc, ...pc, ...pb, ...pd);
-            colors.push(...a, ...a, ...b, ...b, ...a, ...b);
-          }
-          linePoints.push(...surface(point, 0, top + .04), ...surface(next, 0, top + .04));
-          const strength = heat(load, 1, 1).slice(0, 3);
-          lineColors.push(...strength, ...strength);
-        }
-        const patch = new THREE.Mesh(new THREE.BufferGeometry()
-          .setAttribute('position', new THREE.Float32BufferAttribute(coords, 3))
-          .setAttribute('color', new THREE.Float32BufferAttribute(colors, 4)),
-        new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-        const line = new THREE.LineSegments(new THREE.BufferGeometry()
-          .setAttribute('position', new THREE.Float32BufferAttribute(linePoints, 3))
-          .setAttribute('color', new THREE.Float32BufferAttribute(lineColors, 3)),
-        new THREE.LineBasicMaterial({ vertexColors: true, depthWrite: false }));
-        patch.renderOrder = 5; line.renderOrder = 6;
-        stress.add(patch, line);
-      }
+      const heat = entry.mesh.children[1], spots = heat.material.uniforms.spots.value;
+      const active = contactSpots.get(gear.id) ?? [];
+      heat.visible = active.some((spot) => spot[2] > 0);
+      heat.material.uniforms.width.value = gear.width;
+      for (let index = 0; index < stressContacts; index++) spots[index].set(...(active[index] ?? [0, 0, 0, 0]));
     }
     const center = gears.find(({ id }) => id === selected) ?? gears[0];
     if (center && !gesture) {

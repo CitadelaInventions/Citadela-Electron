@@ -24,3 +24,4 @@ body { margin: 0; overflow: hidden; background: transparent; color: #17473f; fon
 .wheel output { position: absolute; top: 118px; left: -138px; width: 276px; padding: 6px 9px; text-align: center;
   color: #7a3a2a; background: #fff3ec; border: 1px solid #d9b8ab; border-radius: 8px; }
 [data-motion="reduced"] * { transition: none !important; }
+.wheel button:disabled { filter: grayscale(.8); color: #647a71; cursor: default; }

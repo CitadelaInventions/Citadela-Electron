@@ -54,7 +54,7 @@ export async function mediaData(blob) {
 export function projectFileGroup(name) {
   return ({
     planning: 'planning', documentation: 'documentation', circuits: 'schematic', simulation: 'preview', pcb: 'pcb',
-    ide: 'ide', engineering: 'engineering', mechanical: 'mechanical', modeling: 'model', aerodynamics: 'aero',
+    ide: 'ide', engineering: 'engineering', mechanical: 'mechanical', modeling: 'model', aerodynamics: 'aero', liquidity: 'liquidity', thermal: 'heat',
     cnc: /\/(?:design|source)/i.test(name) ? 'designer' : 'cnc', optical: 'optical', plotter: 'plotter', browser: 'browser',
   })[name.split('/')[0]] ?? 'files';
 }

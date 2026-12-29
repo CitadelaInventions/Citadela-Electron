@@ -7,6 +7,7 @@ const limit = 64 * 1024 ** 2;
 const headers = { 'content-type': 'application/json' };
 const codePattern = /^[A-Za-z0-9_-]{12,24}$/;
 const { randomUUID } = require('node:crypto');
+const drafts = require('./projectDrafts.cjs');
 let recentTask = Promise.resolve();
 
 function recentPath() { return path.join(app.getPath('userData'), 'recent-projects.json'); }
@@ -117,6 +118,9 @@ function bindProjects(getWindow, trusted) {
   const guard = (event) => {
     if (!trusted(event)) throw new Error('Open the project workspace in Citadela.');
   };
+  drafts.bind(getWindow, trusted);
+  ipcMain.handle('project:draft-write', (event, id, name, bytes) => { guard(event); return drafts.record(id, name, bytesOf(bytes)); });
+  ipcMain.handle('project:draft-forget', (event, id) => { guard(event); return drafts.forget(id); });
   ipcMain.handle('project:request', (event, action, config) => { guard(event); return request(action, config); });
   ipcMain.handle('project:local', async (event) => {
     guard(event);
@@ -142,10 +146,12 @@ function bindProjects(getWindow, trusted) {
   ipcMain.handle('project:recent', async (event) => {
     guard(event);
     await recentTask;
-    return (await readRecent()).map(({ id, file, opened }) => ({ id, name: path.basename(file), folder: path.dirname(file), opened }));
+    const saved = (await readRecent()).map(({ id, file, opened }) => ({ id, name: path.basename(file), folder: path.dirname(file), opened }));
+    return [...await drafts.recent(), ...saved].sort((a, b) => b.opened - a.opened).slice(0, 24);
   });
   ipcMain.handle('project:open-recent', async (event, id) => {
     guard(event);
+    if (typeof id === 'string' && id.startsWith('draft:')) return drafts.open(id, limit);
     await recentTask;
     const record = (await readRecent()).find((entry) => entry.id === id);
     if (!record) throw new Error('The recent project is no longer listed.');

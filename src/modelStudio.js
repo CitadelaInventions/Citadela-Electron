@@ -1223,6 +1223,14 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
   });
   try { load(initial); } catch { load(); }
   return { snapshot, portable, load, addAssets(items) { placeAssets(prepareAssets(items)); },
+    simulationModels() { return { selected, revision: modelRevision, bodies: bodies.map(({ id, name, shape }) => ({ id, name: name ?? shape })) }; },
+    simulationMesh(id) {
+      const body = bodies.find((item) => item.id === id);
+      if (!body) return null;
+      const geometry = generate(body, evaluator, true, false, MAX_MESH_COORDINATES / 3);
+      geometry.scale(...body.size);
+      return geometry;
+    },
     importAsset(asset) { startPlacement(asset); },
     capture(viewName) {
       if (!models.children.length) return null;

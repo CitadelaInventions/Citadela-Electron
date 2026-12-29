@@ -82,7 +82,7 @@ export function installProjectHome({ create, open }) {
     event.preventDefault();
     const name = input.value.trim();
     if (!name) { status.textContent = 'Enter a project name.'; return; }
-    void enter(() => { create(name); return true; });
+    void enter(async () => { await create(name); return true; });
   });
   home.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && home.classList.contains('is-naming')) expand(false);
@@ -91,7 +91,7 @@ export function installProjectHome({ create, open }) {
     return enter(async () => {
       const result = await promise();
       if (result.canceled) return false;
-      open(result.bytes);
+      await open(result.bytes, result);
       return true;
     });
   }

@@ -82,7 +82,7 @@ try {
   assert.ok(sawEvidence);
   await ai.getByRole('button', { name: 'Add draft to document' }).click();
   await canvas.getByText('Validated draft').waitFor();
-  async function saveTo(leaf, changeName = true) {
+  async function saveTo(leaf, savedStatus, changeName = true) {
     const picker = page.locator('.citadela-file-manager');
     await picker.getByLabel('Folder path').fill(profile);
     await picker.getByRole('button', { name: 'Go', exact: true }).click();
@@ -90,13 +90,14 @@ try {
     if (changeName) await picker.getByLabel('File name').fill(leaf);
     await picker.getByRole('button', { name: 'Save', exact: true }).click();
     await picker.waitFor({ state: 'hidden' });
+    await savedStatus.waitFor();
     return readFile(path.join(profile, leaf));
   }
   for (const [format, leaf] of [['docx', 'Report.docx'], ['pptx', 'Report.pptx'], ['pdf', 'Report.pdf'], ['html', 'Report.html'],
     ['rtf', 'Report.rtf'], ['md', 'Report.md'], ['txt', 'Report.txt'], ['json', 'Report.json']]) {
     await doc.getByLabel('Export documentation format').selectOption(format);
     await doc.getByRole('button', { name: 'Export', exact: true }).click();
-    const saved = await saveTo(leaf);
+    const saved = await saveTo(leaf, doc.getByText('Export ready.', { exact: true }));
     if (format === 'docx') assert.match(strFromU8(unzipSync(saved)['word/document.xml']), /Validated draft/);
     if (format === 'pptx') assert.ok(Object.keys(unzipSync(saved)).some((entry) => entry.startsWith('ppt/media/')));
     if (format === 'pdf') assert.equal(saved.toString('ascii', 0, 4), '%PDF');
@@ -108,14 +109,15 @@ try {
   }
   await page.locator('#projectTab').click();
   const project = page.locator('#projectViewport'), preview = project.getByLabel('Project preview stack');
-  assert.equal(await preview.locator('[data-preview]').count(), 16);
+  assert.equal(await preview.locator('[data-preview]').count(), 18);
   await preview.locator('[data-preview=preview]').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.querySelector('[data-preview=preview] img')?.naturalWidth >= 500);
   await project.getByRole('button', { name: 'ide/Sketch.ino', exact: true }).click({ button: 'right' });
   await preview.locator('[data-preview=ide] .code-keyword').first().waitFor();
   await page.waitForFunction(() => document.querySelector('.project-preview-scroll').scrollTop > 80);
   await project.getByRole('button', { name: 'Save CI2E', exact: true }).click();
-  const saved = readProject(new Uint8Array(await saveTo('Starter circuit.CI2E', false)));
+  const saved = readProject(new Uint8Array(await saveTo(
+    'Starter circuit.CI2E', project.getByText('Saved Starter circuit.CI2E.', { exact: true }), false)));
   assert.match(strFromU8(saved.files['documentation/document.json']), /Validated draft/);
   await page.locator('#browserTab').click();
   const address = page.getByLabel('Website address or search');

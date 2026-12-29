@@ -14,7 +14,7 @@ export const docSources = {
 export const projectPreviews = [
   ['planning', 'Planning'], ['documentation', 'Documentation'], ['schematic', 'Schematic'], ['preview', '3D Physics'],
   ['pcb', 'PCB'], ['ide', 'Citadela IDE'], ['engineering', 'Engineering'], ['mechanical', 'Mechanical'],
-  ['model', '3D Modeling'], ['aero', 'Aerodynamics'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'],
+  ['model', '3D Modeling'], ['aero', 'Aerodynamics'], ['liquidity', 'Liquidity'], ['heat', 'Heat dissipation'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'],
   ['optical', 'Optical Inspection'], ['plotter', 'Plotter Scribble'], ['browser', 'Browser'], ['files', 'Project files'],
 ];
 
@@ -74,6 +74,10 @@ export async function collectWorkspace(source, { circuit, schematic, files, brow
     case 'preview': case 'model': case 'engineering': case 'aero':
       return picture(capture3d(source, preview), ({ preview: 'Physics preview', model: '3D model', engineering: 'Engineering view', aero: 'Airflow' })[source],
         ({ preview: '3D Physics', model: '3D Modeling', engineering: 'Engineering', aero: 'Aerodynamics' })[source]);
+    case 'liquidity': case 'heat': {
+      const title = source === 'heat' ? 'Heat dissipation' : 'Liquidity';
+      return picture(capture3d(source, preview), title, title);
+    }
     case 'pcb': case 'fr4': return picture(pcbDocumentImage(circuit, source === 'fr4'), source === 'fr4' ? 'PCB · bare FR-4' : 'PCB layout', 'PCB');
     case 'ide': return codeBlocks(files);
     case 'mechanical': return picture(mechanicalDocumentImage(json(files, 'mechanical/gear-train.json')?.gears), 'Gear train', 'Mechanical');

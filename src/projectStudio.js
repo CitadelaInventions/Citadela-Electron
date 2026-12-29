@@ -1,6 +1,7 @@
 import { reportFileError, saveCitadelaBlob } from './fileManager.js';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createProjectPreviews } from './projectPreviews.js';
+import { projectAutosave } from './projectAutosave.js';
 
 export const MAX_PROJECT = 64 * 1024 ** 2;
 const manifestName = 'citadela.json';
@@ -65,6 +66,9 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
   let files = Object.create(null), room, busy = false;
   const contents = () => ({ ...files, ...capture() });
   const build = () => writeProject(title(), contents());
+  const api = window.citadelaProjects;
+  const draft = projectAutosave({ api, getTitle: title, contents, build: writeProject,
+    report: (error) => { output.textContent = 'Autosave · ' + error; } });
   const previews = createProjectPreviews(panel.querySelector('.project-preview-scroll'), preview, openWorkspace, sendToDocument);
   function show() {
     const currentFiles = contents();
@@ -103,10 +107,11 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
     }
     previews.show(currentFiles);
   }
-  function load(bytes) {
+  function load(bytes, options) {
     const project = readProject(bytes);
     const managed = restore(project);
     files = Object.assign(Object.create(null), Object.fromEntries(Object.entries(project.files).filter(([name]) => !managed.includes(name))));
+    draft.begin(options);
     show();
   }
   async function addSourceFiles(folder, selected) {
@@ -126,7 +131,6 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
     try { await run(); } catch (error) { output.textContent = error.message.replace(/^Error invoking remote method .*?: Error: /, ''); }
     finally { busy = false; }
   }
-  const api = window.citadelaProjects;
   const request = (action, data = {}) => accounts.request(action, data);
   let current = accounts.getSession();
   function showAccount(session) {
@@ -143,8 +147,8 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
       if (action === 'attach') { panel.querySelector('#projectAttachments').click(); return; }
       if (action === 'save') {
         const name = `${title().replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').slice(0, 80) || 'Citadela Project'}.CI2E`;
-        const bytes = build();
-        if (api) { const result = await api.save(name, bytes); if (result.canceled) return; }
+        const snapshot = contents(), bytes = writeProject(title(), snapshot);
+        if (api) { const result = await api.save(name, bytes); if (result.canceled) return; await draft.saved(snapshot); }
         else downloadFile(name, bytes);
         output.textContent = `Saved ${name}.`; return;
       }
@@ -152,7 +156,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
         if (!api) { panel.querySelector('#projectArchive').click(); return; }
         const result = await api.open();
         if (result.canceled) return;
-        load(new Uint8Array(result.bytes)); room = null; field('code').value = '';
+        await draft.flush(); load(new Uint8Array(result.bytes), result); room = null; field('code').value = '';
         output.textContent = 'Opened local project.'; return;
       }
       if (!accounts.getSession()) throw new Error('Sign in from Accounts to use shared projects.');
@@ -165,7 +169,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
         const result = await request(action, { code });
         if (action === 'join' || result.revision !== room.revision) {
           if (!window.confirm('Replace the current workspace with this project revision? Save a CI2E copy first to keep local work.')) return;
-          load(new Uint8Array(result.bytes));
+          await draft.flush(); load(new Uint8Array(result.bytes));
         }
         room = { code: result.code, revision: result.revision };
       } else if (action === 'push') {
@@ -179,15 +183,16 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
     const file = event.target.files[0]; event.target.value = '';
     if (file) void task(async () => {
       if (file.size > MAX_PROJECT) throw new Error('Project exceeds 64 MB.');
-      load(new Uint8Array(await file.arrayBuffer())); room = null; field('code').value = '';
+      await draft.flush(); load(new Uint8Array(await file.arrayBuffer())); room = null; field('code').value = '';
     });
   });
   panel.querySelector('#projectAttachments').addEventListener('change', (event) => {
     const selected = [...event.target.files]; event.target.value = '';
     void task(() => addSourceFiles('attachments', selected));
   });
-  return { show, addSourceFiles, contents, openBytes(bytes) {
-    load(new Uint8Array(bytes));
+  return { show, addSourceFiles, contents, setAutosaveInterval: draft.interval, async openBytes(bytes, options) {
+    await draft.flush();
+    load(new Uint8Array(bytes), options);
     room = null;
     field('code').value = '';
   } };

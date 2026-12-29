@@ -1,6 +1,7 @@
 const id = (name) => document.getElementById(name);
 const workbench = id('workbench'), screen = id('screen'), photo = screen.querySelector('img'), workspace = id('workspaces');
 const controlPanel = id('controls'), planner = id('planner'), machine = id('machine'), touch = id('touch-mode');
+const portrait = matchMedia('(orientation: portrait)');
 let current, events, signature = {}, viewKey, frameLoop, pointer, move, sending = Promise.resolve(), touchButton = 'left';
 let lastFrame, imageObject, movePending = false;
 function status(value) { id('status').textContent = value; }
@@ -136,6 +137,7 @@ function apply(state) {
   screen.hidden = !state.preview; screen.toggleAttribute('data-touch', state.canDraw);
   touch.hidden = !state.canDraw;
   machine.hidden = state.view !== 'cnc'; planner.hidden = state.view !== 'planning';
+  id('photo-controls').hidden = state.view !== 'documentation' || state.blocked;
   renderControls(state.controls ?? []);
   if (!planner.hidden) renderPlanner(state.tasks ?? []);
   if (!machine.hidden) renderMachine(state.machine);
@@ -168,8 +170,10 @@ function connect() {
 workspace.addEventListener('change', () => tryAction('workspace', { view: workspace.value }));
 touch.addEventListener('click', () => { touchButton = touchButton === 'left' ? 'right' : 'left'; touch.textContent = touchButton === 'left' ? 'Touch' : 'Right-drag'; });
 function point(event, phase) {
-  const { left, top, width, height } = photo.getBoundingClientRect();
-  return { phase, x: Math.max(0, Math.min(.999, (event.clientX - left) / width)), y: Math.max(0, Math.min(.999, (event.clientY - top) / height)), button: touchButton };
+  const { left, top, right, width, height } = photo.getBoundingClientRect();
+  const x = portrait.matches ? (event.clientY - top) / height : (event.clientX - left) / width;
+  const y = portrait.matches ? (right - event.clientX) / width : (event.clientY - top) / height;
+  return { phase, x: Math.max(0, Math.min(.999, x)), y: Math.max(0, Math.min(.999, y)), button: touchButton };
 }
 function queue(data) {
   const view = viewKey;
@@ -193,6 +197,60 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) screen.
   queue(point(event, name === 'pointerup' ? 'end' : 'cancel'));
   pointer = undefined;
 });
+const fullscreen = id('phone-fullscreen');
+fullscreen.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      window.screen.orientation?.unlock?.();
+      await (document.exitFullscreen?.() ?? document.webkitExitFullscreen?.());
+    } else {
+      const shell = document.documentElement;
+      if (shell.requestFullscreen) await shell.requestFullscreen({ navigationUI: 'hide' });
+      else if (shell.webkitRequestFullscreen) await shell.webkitRequestFullscreen();
+      else { status('Landscape layout is active.'); return; }
+      try { await window.screen.orientation?.lock?.('landscape'); } catch { status('Fullscreen landscape layout is active.'); }
+    }
+  } catch { status('Landscape layout is active.'); }
+});
+for (const event of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(event, () => {
+  const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  const label = active ? 'Exit fullscreen' : 'Fullscreen';
+  fullscreen.setAttribute('aria-pressed', String(active));
+  fullscreen.setAttribute('aria-label', label);
+  fullscreen.title = label;
+});
+async function sendPhoto(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  status('Preparing photo…');
+  let objectUrl, decoded;
+  try {
+    if (file.size > 35_000_000) throw new Error('Choose a photo under 35 MB.');
+    try { decoded = await createImageBitmap(file); }
+    catch {
+      decoded = new Image();
+      objectUrl = URL.createObjectURL(file);
+      decoded.src = objectUrl;
+      await decoded.decode();
+    }
+    const width = decoded.width, height = decoded.height;
+    const scale = Math.min(1, 1500 / Math.max(width, height));
+    const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale)) });
+    const paint = canvas.getContext('2d', { alpha: false });
+    paint.fillStyle = '#ffffff'; paint.fillRect(0, 0, canvas.width, canvas.height);
+    paint.drawImage(decoded, 0, 0, canvas.width, canvas.height);
+    const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', .88));
+    if (!jpeg) throw new Error('Could not prepare the photo.');
+    const response = await fetch('/photo', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'The desktop rejected this photo.');
+    status('Photo added to Documentation.');
+  } catch (error) { status(error.message || 'Choose a readable photo.'); }
+  finally { decoded?.close?.(); if (objectUrl) URL.revokeObjectURL(objectUrl); }
+}
+for (const key of ['phone-camera', 'phone-gallery']) id(key).addEventListener('change', (event) => { void sendPhoto(event.target); });
 async function start() {
   try {
     const key = new URLSearchParams(location.hash.slice(1)).get('pair');

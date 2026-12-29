@@ -4,13 +4,14 @@ import { planningStatuses, reminderStamp } from './planningModel.js';
 
 const views = [['planning', 'Planning'], ['documentation', 'Documentation'], ['schematic', 'Schematic'], ['preview', '3D Physics'],
   ['pcb', 'PCB'], ['ide', 'Citadela IDE'], ['engineering', 'Engineering'], ['mechanical', 'Mechanical'], ['model', '3D Modeling'],
-  ['aero', 'Aerodynamics'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'], ['optical', 'Optical Inspection'],
+  ['aero', 'Aerodynamics'], ['liquidity', 'Liquidity'], ['heat', 'Heat dissipation'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'], ['optical', 'Optical Inspection'],
   ['plotter', 'Plotter Scribble'], ['project', 'Project'], ['browser', 'Browser']];
 const surfaces = {
   planning: ['#planningViewport .planning-canvas', true], schematic: ['#schematicViewport svg', true], preview: ['#viewport canvas', true],
   pcb: ['#pcb3dViewport:not([hidden]) canvas, #pcbViewport svg', true], engineering: ['#engineeringViewport .engineering-stage', true],
   mechanical: ['#mechanicalViewport .gear-3d-host:not([hidden]) canvas, #mechanicalViewport svg.studio-canvas', true],
   model: ['#modelViewport canvas.studio-canvas', true], aero: ['#aeroViewport canvas.studio-canvas', true],
+  liquidity: ['#liquidityViewport canvas.lab-canvas', true], heat: ['#heatViewport canvas.lab-canvas', true],
   designer: ['#cncDesignPerspective:not([hidden]) canvas, #cncDesignPlan:not([hidden])', true],
   cnc: ['#cncViewport', false], optical: ['#opticalPlan', false], plotter: ['#plotterViewport .plotter-paper', true],
   documentation: ['#documentationViewport', true], project: ['#projectViewport .project-preview-scroll', false],
@@ -41,6 +42,11 @@ const controls = {
     ['#modelViewport [data-model=sculpt-apply]', 'Apply sculpt'], ['#modelViewport [data-model=sculpt-cancel]', 'Clear sculpt preview']],
   aero: [['#aeroViewport [data-wind]', 'Pause or resume'], ['#aeroViewport [name=speed]', 'Air speed'],
     ['#aeroViewport [name=humidity]', 'Humidity'], ['#aeroViewport [name=tracers]', 'Particles'], ['#aeroViewport [data-wind-sample]', 'Record paths']],
+  liquidity: [['#liquidityViewport [name=mode]', 'Mode'], ['#liquidityViewport [name=model]', 'Model'], ['#liquidityViewport [name=level]', 'Water level'],
+    ['#liquidityViewport [name=inlet]', 'Inlet speed'], ['#liquidityViewport [name=yaw]', 'Yaw'], ['#liquidityViewport [name=pitch]', 'Pitch'],
+    ['#liquidityViewport [data-lab=pause]', 'Pause or resume'], ['#liquidityViewport [data-lab=disturb]', 'Make a ripple']],
+  heat: [['#heatViewport [name=model]', 'Model'], ['#heatViewport [name=material]', 'Material'], ['#heatViewport [name=ambient]', 'Ambient temperature'],
+    ['#heatViewport [name=pressure]', 'Pressure (kPa)'], ['#heatViewport [name=power]', 'Power (W)'], ['#heatViewport [data-lab=pause]', 'Pause or resume']],
   designer: [['#cncDesign2D', '2D design'], ['#cncDesign3D', '3D design'], ['#cncDesignShape', 'Place shape'], ['#cncDesignText', 'Place text'],
     ['#cncDesignPreview', 'Preview toolpath']],
   cnc: [['#cncSimulationTab', 'Simulation'], ['#cncMachineTab', 'Machine'], ['#cncSimulate', 'Preview simulation']],
@@ -56,7 +62,7 @@ const visible = (el) => el && el.getClientRects().length && !el.closest('[hidden
 const escapeWifi = (text) => text.replace(/[\\;,:"]/g, '\\$&');
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 
-export function installWorkbenchPhone({ activeView, switchView, getPlanning, getSketch, setSketch, placeShape }) {
+export function installWorkbenchPhone({ activeView, switchView, getPlanning, getSketch, setSketch, placeShape, addPhoto }) {
   const api = window.workbenchPhone;
   const toggle = document.getElementById('phoneAccessButton'), motion = document.getElementById('phoneMotionButton');
   if (!api || !toggle) return;
@@ -232,6 +238,9 @@ export function installWorkbenchPhone({ activeView, switchView, getPlanning, get
         if (!views.some(([key]) => key === data?.view)) throw new Error('Unknown workspace.');
         if (data.view === 'browser' && !document.querySelector('#browserWorkbenchTabs button')) document.getElementById('browserTab').click();
         else switchView(data.view);
+      } else if (action === 'photo' && view === 'documentation') {
+        if (!(data instanceof Uint8Array) || data.byteLength < 16 || data.byteLength > 4_000_000) throw new Error('Invalid phone photo.');
+        await addPhoto(new Blob([data], { type: 'image/jpeg' }));
       } else if (action === 'control') {
         if (view === 'ide' && data.id === 'sketch') {
           if (typeof data.value !== 'string' || data.value.length > 24000 || getSketch().length > 24000) throw new Error('Use the desktop editor for sketches over 24,000 characters.');

@@ -310,7 +310,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
           rotate(gear, angle) { rotate(gear, angle); draw(); },
           finish() { draw(); save(); },
           teeth(gear, delta) { selected = gear.id; resizeTeeth(gear, gear.teeth + delta); inspect(); draw(); save(); },
-        }, stressColor);
+        });
         board.toggleAttribute('hidden', next);
         model.toggleAttribute('hidden', !next);
         event.target.setAttribute('aria-pressed', String(next));

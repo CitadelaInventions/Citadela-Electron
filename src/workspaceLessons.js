@@ -88,6 +88,16 @@ const lessons = {
     ['Aim particles', 'Particle Ray', 'Turn on Particle Ray and hold left-click on a surface. The ray approaches from the side you point at.'],
     ['Read the estimate', 'Drag coefficient', 'Enter a drag coefficient for the conditions being evaluated. Compare projected area, dynamic pressure, and estimated drag across orientations.'],
   ]],
+  liquidity: ['Liquidity', [
+    ['Immerse a model', 'Water tank', 'Create or import a body in 3D Modeling. Select it in Liquidity, then adjust the fill level and model height. The dots trace the surface as the immersed body displaces water.'],
+    ['Watch the surface move', 'Make a ripple', 'Click the surface or choose Make a ripple. Look for ripples spreading across the tank and reflecting around the model.'],
+    ['Align a passage with the flow', 'Through-flow', 'Choose Through-flow. Turn the model around its center with Yaw, Pitch and Roll. Adjust inlet speed and watch the particles pass through openings or divert around solid faces.'],
+  ]],
+  heat: ['Heat dissipation', [
+    ['Set the environment', 'Material', 'Select a model and its material. Set the air temperature and atmospheric pressure to match the environment you want to explore.'],
+    ['Heat a face', 'Hold left', 'Move the source ring over a face and hold the left mouse button. Power controls how much heat the source adds and Spot size controls the heated area.'],
+    ['Follow the heat', 'Surface temperature', 'Release the mouse and watch the temperature spread across the model and cool toward room temperature. The readout shows the peak temperature in the model.'],
+  ]],
   project: ['Project', [
     ['Save the workspace', 'Save CI2E', 'A CI2E archive stores schematic, PCB, sketches, gears, modeling, airflow settings, CNC design and attachments as one project.'],
     ['Attach source files', 'Add files', 'Use the file tree to inspect or download project files. Attach source drawings and data that should travel with the project.'],
@@ -105,6 +115,7 @@ const lessons = {
     ['Switch or close tabs', 'Site icons', 'Click a site icon in the workbench tab bar to return to its page. Hover for the page title and close button. Open tabs return when you restart Citadela.'],
     ['Use a web image', 'Right-click', 'Right-click an image to open its wheel. Copy it or send it to Planning, CNC Designer, Plotter Scribble, or the project files.'],
     ['Use selected text', 'Right-click', 'Highlight the text, then right-click the selection. Send code to the IDE to edit it, or send text to a workspace that can place lettering.'],
+    ['Use page and link actions', 'Right-click', 'Right-click an ordinary page for navigation and its address, a link to open it in a new tab, or a text field for clipboard and editing commands.'],
   ]],
 };
 

@@ -178,6 +178,23 @@ function createWorkbenchPhone({ getWindow, controller, trusted }) {
       if (!picture) { response.writeHead(204).end(); return; }
       response.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(picture); return;
     }
+    if (request.method === 'POST' && route === '/photo') {
+      if (state.view !== 'documentation' || state.blocked) throw new Error('Open Documentation on the desktop before sending a photo.');
+      if (request.headers['content-type'] !== 'image/jpeg') throw new Error('Send a JPEG photo.');
+      const chunks = [];
+      let total = 0;
+      for await (const chunk of request) {
+        total += chunk.length;
+        if (total > 4_000_000) throw new Error('The photo exceeds 4 MB.');
+        chunks.push(chunk);
+      }
+      const picture = Buffer.concat(chunks, total);
+      if (total < 16 || picture[0] !== 255 || picture[1] !== 216 || picture[total - 2] !== 255 || picture[total - 1] !== 217) {
+        throw new Error('The phone sent an unreadable photo.');
+      }
+      await sendToWorkspace({ view: 'documentation', action: 'photo', data: new Uint8Array(picture) });
+      encode(response, 200, { ok: true }); return;
+    }
     if (request.method === 'POST' && route === '/action') {
       const input = await body(request);
       if (input.action === 'cnc-motion') await motion(input.data || {});

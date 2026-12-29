@@ -26,11 +26,13 @@ const controls = {
     inPane('model', '[data-model="translate"]'), inPane('model', '[data-model="scale"]'),
     inPane('model', '[data-model="rotate"]'), inPane('model', '[data-model="export"]')],
   aero: [inPane('aero', '[data-wind]'), inPane('aero', '[name="tracers"]', 'Particles')],
+  liquidity: [inPane('liquidity', '[data-lab=pause]'), inPane('liquidity', '[data-lab=reset]'), inPane('liquidity', '[data-lab=fit]')],
+  heat: [inPane('heat', '[data-lab=pause]'), inPane('heat', '[data-lab=reset]'), inPane('heat', '[data-lab=fit]')],
   project: [inPane('project', '[data-project="open"]'), inPane('project', '[data-project="save"]'),
     inPane('project', '[data-project="attach"]')],
 };
 const labels = { planning: 'Planning', documentation: 'Documentation', preview: 'Physics', ide: 'IDE', designer: 'CNC Designer', cnc: 'CNC', plotter: 'Plotter', optical: 'Optical',
-  mechanical: 'Mechanical', engineering: 'Engineering', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project' };
+  mechanical: 'Mechanical', engineering: 'Engineering', model: '3D Modeling', aero: 'Aerodynamics', liquidity: 'Liquidity', heat: 'Heat dissipation', project: 'Project' };
 
 export function createContextToolbar(bar, circuit) {
   const observers = [];

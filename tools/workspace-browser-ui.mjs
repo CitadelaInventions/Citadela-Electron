@@ -20,7 +20,9 @@ const server = createServer((request, response) => {
   response.setHeader('Set-Cookie', 'browser_test=stored; Path=/; Max-Age=3600; SameSite=Lax');
   response.end(`<!doctype html><title>Browser QA ${returning ? 'returning' : 'first'}</title>
     <link rel="icon" href="/sample.svg" type="image/svg+xml">
-    <main><img id="sample" src="/sample.svg" width="96" height="96" alt="Sample"><pre id="snippet">int browserFixture = 42;</pre></main>`);
+    <main><img id="sample" src="/sample.svg" width="96" height="96" alt="Sample"><pre id="snippet">int browserFixture = 42;</pre>
+    <p id="blank">Ordinary page area</p><p><a id="link" href="/linked">Link fixture</a></p>
+    <input id="field" aria-label="Browser text field"></main>`);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${server.address().port}/fixture`;
@@ -113,6 +115,19 @@ try {
   await page.locator('#browserWorkbenchTabs').getByRole('tab', { name: 'New tab', exact: true }).hover();
   await page.getByRole('button', { name: 'Close New tab', exact: true }).click();
   await fixture.waitFor();
+  const pageMenu = await openWheel('blank');
+  assert.ok(pageMenu.actions.includes('Duplicate tab') && pageMenu.actions.includes('Copy page link'));
+  await choose('copy-page');
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), url);
+  const inputMenu = await openWheel('field');
+  assert.ok(inputMenu.actions.includes('Paste') && inputMenu.actions.includes('Undo'));
+  await choose('paste');
+  assert.equal(await app.evaluate(({ webContents }, address) => webContents.getAllWebContents()
+    .find((contents) => contents.getURL() === address).executeJavaScript('document.querySelector("#field").value'), url), url);
+  const linkMenu = await openWheel('link');
+  assert.ok(linkMenu.actions.includes('Open in new tab') && linkMenu.actions.includes('Copy link'));
+  await choose('copy-link');
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), new URL('/linked', url).href);
   const imageMenu = await openWheel('sample');
   assert.deepEqual(imageMenu.actions, ['Copy image', 'Planning', 'CNC Designer', 'Plotter', 'Project files', 'Documentation']);
   assert.ok(parseFloat(imageMenu.duration) > 0);

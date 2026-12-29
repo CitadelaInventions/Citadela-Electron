@@ -16,6 +16,7 @@ try {
   const page = await firstWorkspaceWindow(app);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (/THREE.WebGLProgram: Shader Error/.test(message.text())) errors.push(message.text()); });
   await page.waitForFunction(() => document.body?.dataset.startup === 'ready');
   await app.evaluate(({ Notification }) => {
     globalThis.testToasts = [];
@@ -58,6 +59,11 @@ try {
   }, url);
   const phone = await opened;
   await phone.getByRole('heading', { name: 'Planning', exact: true }).waitFor();
+  const landscapeLayout = await phone.locator('#phone-shell').evaluate((shell) => ({
+    rotated: getComputedStyle(shell).transform !== 'none', width: shell.clientWidth, height: shell.clientHeight,
+  }));
+  assert.ok(landscapeLayout.rotated && landscapeLayout.width > landscapeLayout.height);
+  await phone.getByRole('button', { name: 'Fullscreen', exact: true }).waitFor();
   await phone.getByLabel('New task').fill('Pairing checklist');
   await phone.getByRole('button', { name: 'Add task', exact: true }).click();
   await planning.getByRole('button', { name: 'Pairing checklist', exact: true }).waitFor();
@@ -71,6 +77,12 @@ try {
   await phone.mouse.move(img.x + img.width * .57, img.y + img.height * .53, { steps: 8 });
   await phone.mouse.up();
   await page.locator('#plotterViewport [data-stroke]').first().waitFor();
+  await phone.getByLabel('Workspace', { exact: true }).selectOption('documentation');
+  await phone.getByText('Take photo for Documentation', { exact: true }).waitFor();
+  assert.equal(await phone.locator('#phone-camera').getAttribute('capture'), 'environment');
+  const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=', 'base64');
+  await phone.locator('#phone-gallery').setInputFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: photo });
+  await page.locator('#documentationViewport').getByRole('img', { name: 'Phone photo', exact: true }).waitFor();
   await page.locator('#cncTab').click();
   await phone.getByRole('heading', { name: 'CNC Machine', exact: true }).waitFor();
   assert.equal(await phone.getByRole('button', { name: 'Home machine', exact: true }).isEnabled(), false);
@@ -88,6 +100,12 @@ try {
   await page.locator('#mechanicalViewport .gear-stress-spread').first().waitFor();
   await page.locator('#mechanicalViewport').getByLabel('Transparent selected gear').check();
   assert.equal(await page.locator('#mechanicalViewport g[data-gear]').first().getAttribute('opacity'), '.13');
+  const gears = page.locator('#mechanicalViewport');
+  await gears.getByRole('button', { name: '3D preview', exact: true }).click();
+  const gearCanvas = gears.locator('.gear-3d-host canvas');
+  const stressed = await gearCanvas.screenshot();
+  await gears.getByLabel('Stress overlay', { exact: true }).uncheck();
+  assert.notDeepEqual(await gearCanvas.screenshot(), stressed, 'Turning off stress changes the rendered 3D surfaces');
   await page.locator('#modelTab').click();
   const model = page.locator('#modelViewport');
   await model.getByRole('button', { name: /Shape catalog/ }).click();
