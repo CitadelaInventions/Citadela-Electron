@@ -112,6 +112,11 @@ const lessons = {
     ['Draft from your project', 'Draft with AI', 'Describe your project and its readers. The local model reads project file excerpts. Review its draft before you add it to the document.'],
     ['Share the result', 'Export', 'Select a format and export the document. Save a CI2E project to keep the document and its source workspaces together.'],
   ]],
+  chat: ['Project Chat', [
+    ['Open a room', 'Room chat', 'Start Citadela Workflow in Project. Use Room chat from a workbench tab to open its conversation, or choose another room in Project Chat.'],
+    ['Share a file', 'Attach file', 'Attach a file up to 8 MB and send it with your message. Participants with access to that room can download it.'],
+    ['Review conversations', 'All rooms', 'The host can open All rooms to view messages from every room together. Send from All rooms to post in the shared Project room.'],
+  ]],
   browser: ['Browser', [
     ['Open a browser tab', '+', 'Use the plus button in the workbench tab bar. Click a shortcut or enter an address or search. Choose Edit shortcuts to add or change sites.'],
     ['Switch or close tabs', 'Site icons', 'Click a site icon in the workbench tab bar to return to its page. Hover for the page title and close button. Open tabs return when you restart Citadela.'],

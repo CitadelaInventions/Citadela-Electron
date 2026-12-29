@@ -1929,6 +1929,15 @@ html, body, .app-shell, .workspace, .optical-viewport, .project-area { overflow:
 .studio-panel .studio-tools { border-color: #bedbd4; background: #f7fcfa; }
 .studio-panel .studio-tools h2 { color: #1e544a; letter-spacing: -.015em; }
 .studio-panel .studio-actions .pcb-tool { transition: background-color 155ms ease, border-color 155ms ease, box-shadow 155ms ease; }
+.app-shell :where(.pcb-tool, .top-action, .icon-button, .view-inspect, .view-popout) {
+  transition: background-color 145ms ease, border-color 145ms ease, color 145ms ease, box-shadow 145ms ease, translate 120ms ease, opacity 145ms ease;
+}
+.app-shell :where(.pcb-tool, .top-action, .icon-button, .view-inspect, .view-popout):active:not(:disabled) { translate: 0 1px; }
+.app-shell :where(button, select, input, textarea):focus-visible { outline: 2px solid #459888; outline-offset: 2px; }
+.workspace-modal[open] { animation: workbench-dialog-appear 175ms cubic-bezier(.22,.74,.3,1) both; }
+@keyframes workbench-dialog-appear { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+[data-interface-motion=reduced] .workspace-modal[open] { animation: none; }
+@media (prefers-reduced-motion: reduce) { .workspace-modal[open] { animation: none; } }
 .studio-panel .studio-fields :is(select, input:not([type=checkbox],[type=range],[type=color])) { width: 100%; min-width: 0;
   padding: 5px 7px; border: 1px solid #bdd8cf; border-radius: 6px; background: #fcfffd; color: #234e44; font: inherit; }
 [data-interface-motion=reduced] :is(.studio-panel *, #accountsDialog, .scheme-ai-aura, .scheme-ai-rim),

@@ -5,7 +5,7 @@ import { access, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { _electron as electron, chromium } from 'playwright-core';
 import { firstWorkspaceWindow } from './workspace-window.mjs';
-import { mergeWorkflowFile } from '../src/workflowMerge.js';
+import { mergeWorkflowFile, reviewWorkflowFile } from '../src/workflowMerge.js';
 import { engineeringExample } from '../src/engineeringModel.js';
 
 const root = path.resolve(import.meta.dirname, '..'), executable = process.argv[2];
@@ -28,6 +28,9 @@ const sample = (a, b) => JSON.stringify({ tasks: [{ id: 'a', title: a }, { id: '
 assert.deepEqual(JSON.parse(mergeWorkflowFile(sample('one', 'two'), sample('local', 'two'), sample('one', 'remote')).value),
   { tasks: [{ id: 'a', title: 'local' }, { id: 'b', title: 'remote' }] });
 assert.ok(mergeWorkflowFile(sample('one', 'two'), sample('local', 'two'), sample('remote', 'two')).conflict);
+const compared = reviewWorkflowFile(sample('one', 'two'), sample('local', 'two'), sample('remote', 'changed elsewhere'), ['mine']);
+assert.deepEqual(compared.disagreements.map(({ trail }) => trail), [['tasks', 'a']]);
+assert.deepEqual(JSON.parse(compared.value), JSON.parse(sample('local', 'changed elsewhere')));
 
 try {
   app = await electron.launch({
@@ -50,6 +53,9 @@ try {
   const invite = controls.getByLabel('Workflow invitation');
   await invite.waitFor();
   const url = await invite.inputValue(), origin = new URL(url).origin;
+  const code = await controls.getByLabel('Workflow PIN').inputValue();
+  assert.match(code, /^\d{6}$/);
+  assert.equal(new URL(url).hash, '');
   assert.equal((await fetch(origin + '/workbench/')).status, 401);
   assert.equal((await fetch(origin + '/api/join', { method: 'POST', headers: { Origin: 'https://other.invalid',
     'Content-Type': 'application/json' }, body: '{}' })).status, 403);
@@ -58,10 +64,13 @@ try {
     const client = await browser.newPage({ viewport: { width: 1300, height: 825 }, reducedMotion: 'reduce' });
     await client.goto(url);
     await client.getByLabel('Display name').fill(name);
+    await client.getByLabel('6-digit PIN').fill(code);
     await client.getByRole('button', { name: 'Ask to join' }).click();
     await client.getByText('Waiting for the host to admit you…').waitFor();
     await controls.getByRole('button', { name: 'Admit ' + name }).click();
     await client.waitForURL('**/workbench/');
+    await client.getByRole('button', { name: 'Enter fullscreen', exact: true }).click();
+    await client.waitForFunction(() => Boolean(document.fullscreenElement));
     await client.locator('#planningViewport').getByRole('button', { name: 'Input hardware', exact: true }).waitFor();
     assert.equal(await client.evaluate(() => typeof window.citadelaWindow), 'undefined');
     if (address !== '127.0.0.1') assert.equal(await client.evaluate(() => isSecureContext), false);
@@ -72,6 +81,38 @@ try {
   const errors = [];
   for (const guest of [maya, alex]) guest.on('pageerror', (error) => errors.push(error.message));
   const frontTab = (name) => `#${name}Tab`;
+  const area = await maya.locator('#planningViewport .planning-canvas').boundingBox();
+  await maya.mouse.move(area.x + area.width * .42, area.y + area.height * .42);
+  await alex.locator('.workflow-peer-cursor').filter({ hasText: 'Maya' }).waitFor();
+  await Promise.all([maya.locator('#ideTab').click(), alex.locator('#ideTab').click()]);
+  await maya.getByLabel('Citadela sketch', { exact: true }).click();
+  await maya.keyboard.press('Control+Home');
+  await alex.locator('.workflow-peer-cursor[data-code]').filter({ hasText: 'Maya' }).waitFor();
+  await maya.getByRole('button', { name: 'Request Solo Work Mode', exact: true }).click();
+  await alex.getByRole('button', { name: 'Allow solo', exact: true }).click();
+  await alex.getByText('Maya is working solo · read-only', { exact: true }).waitFor();
+  await maya.getByRole('button', { name: 'End solo', exact: true }).click();
+  await alex.getByText('Maya is working solo · read-only', { exact: true }).waitFor({ state: 'hidden' });
+  await maya.getByRole('button', { name: 'Room chat', exact: true }).click();
+  await maya.getByRole('textbox', { name: 'Message', exact: true }).fill('Arduino wiring update from Maya');
+  await maya.locator('#chatViewport input[type=file]').setInputFiles({ name: 'wiring.txt', mimeType: 'text/plain', buffer: Buffer.from('TX and RX notes') });
+  await maya.locator('#chatViewport').getByRole('button', { name: 'Send', exact: true }).click();
+  await controls.getByRole('button', { name: 'Close', exact: true }).click();
+  await host.locator('#chatTab').click();
+  await host.getByText('Arduino wiring update from Maya', { exact: true }).waitFor();
+  await host.getByRole('button', { name: 'wiring.txt', exact: true }).waitFor();
+  await host.locator('#projectTab').click();
+  await host.getByRole('button', { name: 'Citadela Workflow', exact: true }).click();
+  await controls.getByRole('button', { name: 'Permissions Maya', exact: true }).click();
+  const permissions = host.getByRole('dialog', { name: 'Collaborator permissions' });
+  await permissions.getByLabel('Require fullscreen', { exact: true }).uncheck();
+  await permissions.getByLabel('CNC Designer', { exact: true }).uncheck();
+  await permissions.getByLabel('Trusted user', { exact: true }).check();
+  await permissions.getByRole('button', { name: 'Save permissions', exact: true }).click();
+  await maya.locator('#cncDesignerTab[aria-disabled=true]').waitFor();
+  await maya.evaluate(() => document.exitFullscreen());
+  await maya.getByRole('button', { name: 'Enter fullscreen', exact: true }).waitFor({ state: 'hidden' });
+  await alex.locator('#planningTab').click();
   await maya.locator(frontTab('documentation')).click();
   const roam = controls.locator('.workflow-person').filter({ hasText: 'Maya' });
   await roam.getByText(/Documentation/).waitFor();
@@ -87,6 +128,40 @@ try {
   await host.locator('#planningViewport').getByRole('button', { name: 'Connector audit', exact: true }).waitFor();
   await host.locator('#documentationTab').click();
   await host.waitForFunction(() => document.querySelector('#documentationViewport [aria-label="Document name"]').value === 'Shared lab report');
+  await alex.locator('#documentationTab').click();
+  const alexNote = alex.locator('#documentationViewport').getByLabel('Document name');
+  await alex.waitForFunction(() => document.querySelector('#documentationViewport [aria-label="Document name"]')?.value === 'Shared lab report')
+    .catch(async (error) => {
+      const state = await alex.evaluate(() => ({
+        view: document.querySelector('.stage').dataset.view,
+        title: document.querySelector('#documentationViewport [aria-label="Document name"]')?.value,
+        workflow: document.querySelector('.workflow-indicator')?.textContent,
+      }));
+      throw new Error(`The guest did not receive the document title: ${JSON.stringify(state)}`, { cause: error });
+    });
+  let releaseEdit;
+  const holdEdit = new Promise((resolve) => { releaseEdit = resolve; });
+  await alex.route('**/api/sync', async (route) => {
+    const data = route.request().postDataJSON();
+    if (data.changes.some((edit) => edit.name === 'documentation/document.json' && edit.value.includes('Alex review'))) await holdEdit;
+    await route.continue();
+  });
+  await alexNote.fill('Alex review'); await alexNote.blur();
+  await note.fill('Maya review'); await note.blur();
+  await host.waitForFunction(() => document.querySelector('#documentationViewport [aria-label="Document name"]').value === 'Maya review');
+  releaseEdit();
+  await host.getByRole('button', { name: '1 workflow conflict' }).click();
+  await controls.getByRole('button', { name: 'Compare changes' }).click();
+  const comparison = host.getByRole('dialog', { name: 'Compare project changes' });
+  await comparison.getByText('Alex review', { exact: true }).waitFor();
+  await comparison.getByText('Maya review', { exact: true }).waitFor();
+  await comparison.getByRole('radio', { name: 'Keep Alex', exact: true }).check();
+  await comparison.getByRole('button', { name: 'Apply selected changes' }).click();
+  await comparison.waitFor({ state: 'hidden' });
+  await controls.getByRole('button', { name: 'Close', exact: true }).click();
+  await host.waitForFunction(() => document.querySelector('#documentationViewport [aria-label="Document name"]').value === 'Alex review');
+  await maya.waitForFunction(() => document.querySelector('#documentationViewport [aria-label="Document name"]').value === 'Alex review');
+  await alex.unroute('**/api/sync');
   await host.locator('#projectTab').click();
   await host.getByRole('button', { name: 'Citadela Workflow', exact: true }).click();
   await controls.getByRole('button', { name: 'Pause Maya', exact: true }).click();
@@ -132,14 +207,29 @@ try {
   assert.ok(await alex.evaluate(async (model) => (await window.engineeringCAD.run(model, 'build')).parts[0].volume, engineering));
   await controls.getByRole('button', { name: 'Disconnect Alex', exact: true }).click();
   await alex.getByRole('button', { name: 'Workflow disconnected' }).waitFor();
-  const code = new URLSearchParams(new URL(url).hash.slice(1)).get('join');
   const join = (name) => fetch(origin + '/api/join', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, code }) });
   for (let index = 0; index < 49; index++) assert.equal((await join('Waiting collaborator ' + index)).status, 200);
   assert.equal((await join('Over the limit')).status, 429);
   assert.deepEqual(errors, []);
   await controls.getByRole('button', { name: 'Stop Workflow' }).click();
-  console.log('Edge clients joined independently, merged edits on separate tabs, ran a local simulation, and respected pause, disconnect and AI approvals.');
+  await controls.getByRole('button', { name: 'Start Workflow', exact: true }).click();
+  await invite.waitFor();
+  await maya.goto(await invite.inputValue());
+  await maya.getByLabel('Display name').fill('Maya');
+  await maya.getByLabel('6-digit PIN').fill(await controls.getByLabel('Workflow PIN').inputValue());
+  await maya.getByRole('button', { name: 'Ask to join' }).click();
+  await maya.waitForURL('**/workbench/');
+  await maya.getByRole('button', { name: 'Workflow connected' }).waitFor();
+  await maya.locator('#cncDesignerTab[aria-disabled=true]').waitFor();
+  await maya.locator('#chatTab').click();
+  await maya.getByRole('navigation', { name: 'Project Chat rooms' }).getByRole('button', { name: 'Citadela IDE', exact: true }).click();
+  await maya.getByText('Arduino wiring update from Maya', { exact: true }).waitFor();
+  const downloaded = maya.waitForEvent('download');
+  await maya.getByRole('button', { name: 'wiring.txt', exact: true }).click();
+  assert.equal((await downloaded).suggestedFilename(), 'wiring.txt');
+  await controls.getByRole('button', { name: 'Stop Workflow' }).click();
+  console.log('Edge clients verified PIN and trusted rejoin, fullscreen, named cursors, IDE carets, solo votes, chat, shared conflict review, local simulations and AI approvals.');
 } finally {
   await browser?.close();
   await app?.close();

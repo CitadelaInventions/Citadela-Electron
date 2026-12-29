@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.70.0",
+  "version": "0.71.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Citadela Workflow shares one project with up to 50 admitted LAN collaborators, with independent browser viewports and host approval for AI.",
-    "The Liquidity tank conserves water volume during ripples and gives through-flow up to 300,000 tracers.",
-    "Phone Access and its motion controls are grouped under Project."
+    "Citadela Workflow adds PIN pairing, fullscreen permissions, trusted devices, named live cursors and shared IDE carets.",
+    "Compare competing edits, request Solo Work Mode by a room vote, and use Project Chat for workbench rooms and attachments.",
+    "Collaborators can request a host-reviewed CNC run and follow live manufacturing progress. The host controls the machine."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

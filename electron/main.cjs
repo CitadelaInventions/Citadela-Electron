@@ -770,6 +770,7 @@ let window;
 let previewWindow;
 let reopenMain;
 let latestCircuit = null;
+let workflowMachine;
 const assetPath = (...parts) => path.join(__dirname, '..', 'assets', ...parts);
 const cncController = createCncController({
   recoveryStore: recoveryJournal(() => path.join(app.getPath('userData'), 'cnc-recovery.json')),
@@ -777,6 +778,12 @@ const cncController = createCncController({
   makePort: (options) => new (require('serialport').SerialPort)(options),
   makeNetwork: (options) => new CncTcpPort(options),
   emit: (event) => {
+    if (event.type === 'state') {
+      const { state, connected, work, feed, spindle, job } = event;
+      workflowMachine = { state, connected, work, feed, spindle,
+        job: job && { active: job.active, phase: job.phase, total: job.total, accepted: job.accepted,
+          executedLine: job.executedLine, currentLine: job.currentLine } };
+    }
     if (window && !window.isDestroyed()) window.webContents.send('cnc:event', event);
   },
 });
@@ -1042,7 +1049,8 @@ const inWorkspace = (event) => window && event.sender === window.webContents && 
 require('./workspaceBrowser.cjs').bindWorkspaceBrowser(() => window, inWorkspace);
 require('./planningReminders.cjs').bindPlanningReminders(() => window, inWorkspace);
 require('./workbenchPhone.cjs').createWorkbenchPhone({ getWindow: () => window, controller: cncController, trusted: inWorkspace });
-require('./citadelaWorkflow.cjs').bindCitadelaWorkflow(() => window, inWorkspace);
+require('./citadelaWorkflow.cjs').bindCitadelaWorkflow(() => window, inWorkspace,
+  () => workflowMachine ?? { state: 'Disconnected', connected: false });
 ipcMain.handle('documentation:pdf', async (event, html) => {
   if (!inWorkspace(event) || typeof html !== 'string' || html.length > 18_000_000) throw new Error('This PDF export is too large.');
   const folder = await fs.mkdtemp(path.join(app.getPath('temp'), 'citadela-print-'));

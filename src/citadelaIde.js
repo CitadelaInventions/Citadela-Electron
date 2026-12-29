@@ -411,6 +411,21 @@ export function createCitadelaIde({ activateSimulation, getDocument, placeBoard,
     },
     refreshBench, sync, snapshot: sketchSnapshot,
     sourceText: source,
+    workflowCaret() {
+      if (pane !== 'sketch' || target.offsetWidth === 0) return null;
+      const { head, anchor } = editor.state.selection.main, doc = editor.state.doc;
+      const current = doc.lineAt(head), from = doc.lineAt(anchor);
+      return { language: editing, line: current.number, column: head - current.from,
+        anchorLine: from.number, anchorColumn: anchor - from.from };
+    },
+    workflowPoint(caret) {
+      if (pane !== 'sketch' || caret.language !== editing || caret.line < 1 || caret.line > editor.state.doc.lines) return null;
+      const line = editor.state.doc.line(caret.line);
+      const rect = editor.coordsAtPos(Math.min(line.to, line.from + caret.column));
+      const clip = editor.scrollDOM.getBoundingClientRect();
+      return rect && rect.top >= clip.top - 2 && rect.top < clip.bottom && rect.left >= clip.left && rect.left < clip.right
+        ? { x: rect.left, y: rect.top } : null;
+    },
     replaceSource(text) { if (typeof text === 'string' && text.length <= 100_000) replace(text); },
     insertText(text) {
       const selection = editor.state.selection.main;

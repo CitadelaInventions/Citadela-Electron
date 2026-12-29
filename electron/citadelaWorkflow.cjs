@@ -2,11 +2,17 @@ const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { networkInterfaces } = require('node:os');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomInt, createHash } = require('node:crypto');
 const { ipcMain, dialog, app } = require('electron');
+const { makeRooms, rooms: roomNames, canEnter, policy } = require('./workflowRooms.cjs');
 
 const rosterLimit = 50, maximum = 88 * 1024 ** 2, dormant = 90_000;
 const token = () => randomBytes(24).toString('base64url');
+const pinCode = () => String(randomInt(0, 1000000)).padStart(6, '0');
+const deviceHash = (key) => typeof key === 'string' && /^[A-Za-z0-9_-]{32}$/.test(key) ?
+  createHash('sha256').update(key).digest('hex') : undefined;
+const cookie = (req, name) => (req.headers.cookie ?? '').split(';').map((part) => part.trim())
+  .find((part) => part.startsWith(name + '='))?.slice(name.length + 1);
 const fileName = (name) => typeof name === 'string' && name.length <= 180 &&
   /^[\p{L}\p{N} ._()@+/-]+$/u.test(name) &&
   name.split('/').every((part) => part && !['.', '..', '__proto__', 'constructor', 'prototype'].includes(part));
@@ -74,7 +80,7 @@ function createSharedProject(entries = []) {
       }
       if (name === 'circuits/schematic.json' && value === null) fail(400, 'The shared schematic cannot be removed.');
       const prior = files.get(name);
-      if (change.rev !== (prior?.rev ?? 0)) { conflicts.push({ name, rev: prior?.rev ?? 0, value: prior?.value ?? null }); continue; }
+      if (change.rev !== (prior?.rev ?? 0)) { conflicts.push({ name, rev: prior?.rev ?? 0, value: prior?.value ?? null, author: prior?.author }); continue; }
       if (!prior && value === null) continue;
       planned.push({ name, value, size });
       projectedBytes += size - (prior?.size ?? 0);
@@ -86,19 +92,65 @@ function createSharedProject(entries = []) {
     bytes = projectedBytes;
     return { cursor: revision, accepted, conflicts,
       updates: [...files.values()].filter((item) => item.rev > since && item.author !== author)
-        .map(({ name, value, rev }) => ({ name, value, rev })) };
+        .map(({ name, value, rev, author }) => ({ name, value, rev, author })) };
   }
   exchange({ since: 0, changes: entries.map(([name, value]) => ({ name, value, rev: 0 })) }, 'initial');
-  return { exchange };
+  return { exchange, file: (name) => files.get(name) };
 }
 
-function bindCitadelaWorkflow(getWindow, trusted) {
+function bindCitadelaWorkflow(getWindow, trusted, machine) {
   const staticRoot = path.join(__dirname, '..', 'dist');
-  let server, endpoint, secret, project, starting = false, transfers = 0, activeAi = 0;
+  let server, endpoint, secret, project, rooms, projectId, starting = false, transfers = 0, activeAi = 0;
   const users = new Map(), pending = new Map(), sockets = new Set();
+  const attempts = new Map();
+  let failures = [], devicePermissions = {}, trustWrites = Promise.resolve(), chatWrites = Promise.resolve();
+  const trustPath = () => path.join(app.getPath('userData'), 'workflow-devices.json');
+  function remember(user) {
+    if (!user.device || !projectId) return Promise.resolve();
+    const key = projectId + '/' + user.device;
+    if (user.permissions.trusted) devicePermissions[key] = user.permissions;
+    else delete devicePermissions[key];
+    const snapshot = JSON.stringify(devicePermissions);
+    trustWrites = trustWrites.catch(() => {}).then(async () => {
+      const tmp = trustPath() + '.tmp';
+      await fs.writeFile(tmp, snapshot);
+      await fs.rename(tmp, trustPath());
+    });
+    return trustWrites;
+  }
+  function checkPin(req, input) {
+    const currentTime = Date.now(), limit = currentTime - 300000;
+    const address = req.socket.remoteAddress, fromAddress = (attempts.get(address) ?? []).filter((time) => time > limit);
+    failures = failures.filter((time) => time > limit);
+    if (fromAddress.length >= 8 || failures.length >= 80) fail(429, 'Too many incorrect PIN attempts. Try again in a few minutes.');
+    if (input !== secret) {
+      attempts.set(address, [...fromAddress, currentTime]); failures.push(currentTime);
+      fail(403, 'Enter the current 6-digit PIN.');
+    }
+  }
+  async function askTie({ name, room }) {
+    const win = getWindow();
+    if (!win || win.isDestroyed()) return false;
+    const { response } = await dialog.showMessageBox(win, { type: 'question', title: 'Tied Solo Work Mode vote',
+      message: `Allow ${name} to work solo in ${roomNames[room]}?`,
+      buttons: ['Decline', 'Allow Solo Work Mode'], defaultId: 0, cancelId: 0, noLink: true });
+    return response === 1;
+  }
+  async function requestCnc(person, program) {
+    const win = getWindow();
+    if (!win || win.isDestroyed()) return false;
+    const { response } = await dialog.showMessageBox(win, { type: 'question', title: 'Workflow CNC request',
+      message: `${person.name} requests a CNC run`, detail: 'Open CNC to review the shared G-code. Start only after checking the machine setup and toolpath.',
+      buttons: ['Decline', 'Review on host'], defaultId: 0, cancelId: 0, noLink: true });
+    if (response !== 1 || !alive(person) || machine()?.job?.active || project?.file('cnc/program.nc')?.rev !== program.rev) return false;
+    win.webContents.send('workflow:cnc-review', person.name);
+    return true;
+  }
   function stop() {
     const prior = server;
-    server = endpoint = secret = project = undefined;
+    if (rooms) chatWrites = rooms.flush().catch(() => {});
+    server = endpoint = secret = project = rooms = projectId = undefined;
+    attempts.clear(); failures = [];
     users.clear();
     for (const work of pending.values()) work.finish(undefined, 'The workflow was stopped.');
     if (prior) {
@@ -113,16 +165,14 @@ function bindCitadelaWorkflow(getWindow, trusted) {
       users.delete(session);
       for (const work of pending.values()) if (work.user === user) work.finish(undefined, 'The collaborator disconnected.');
     }
-    return { adapters: adapters(), url: endpoint && `${endpoint}/#join=${secret}`,
-      users: [...users.values()].map(({ id, name, state, view, activity, seen }) => ({ id, name, state, view, activity, seen })) };
+    return { adapters: adapters(), url: endpoint && `${endpoint}/`, pin: secret, rooms: roomNames,
+      users: [...users.values()].map(({ id, name, state, view, activity, seen, permissions }) => ({ id, name, state, view, activity, seen, permissions })) };
   }
   function current(req) {
-    const session = (req.headers.cookie ?? '').split(';').map((part) => part.trim())
-      .find((part) => part.startsWith('ctWorkflow='))?.slice(11);
-    return users.get(session);
+    return users.get(cookie(req, 'ctWorkflow'));
   }
   function presence(user, input, result) {
-    user.view = String(input.view ?? '').replace(/[^a-z]/gi, '').slice(0, 25);
+    user.view = canEnter(user, input.view) ? input.view : '';
     if (result.accepted.length) {
       user.activity = 'Edited ' + [...new Set(result.accepted.slice(0, 6).map((name) => name.split('/')[0]))].join(', ');
       user.edited = Date.now();
@@ -150,6 +200,7 @@ function bindCitadelaWorkflow(getWindow, trusted) {
   async function approve(user, input) {
     const kind = input?.kind;
     if (!Object.hasOwn(labels, kind) || typeof input.prompt !== 'string' || input.prompt.length > 3500) fail(400, 'Invalid AI request.');
+    if (!canEnter(user, { circuit: 'schematic', shape: 'model', documentation: 'documentation', sketch: 'ide' }[kind])) fail(403, 'The host has blocked access to this tab.');
     if (user.asking || Date.now() - (user.lastAsk ?? 0) < 4000) fail(429, 'An approval is already pending or was just requested.');
     const win = getWindow();
     if (!win || win.isDestroyed()) fail(503, 'The host window is unavailable.');
@@ -168,6 +219,7 @@ function bindCitadelaWorkflow(getWindow, trusted) {
     const kind = Object.hasOwn(services, input?.method) && services[input.method];
     if (!kind || !Array.isArray(input.args) || input.args.length > 7) fail(400, 'Unknown workflow service.');
     if (kind !== 'metadata') {
+      if (!canEnter(user, { circuit: 'schematic', shape: 'model', documentation: 'documentation', sketch: 'ide' }[kind])) fail(403, 'The host has blocked access to this tab.');
       const grant = user.grants.get(kind);
       if (!grant || grant.grant !== input.grant || grant.expires < Date.now() || grant.remaining <= 0) fail(403, 'Ask the host to approve this AI task.');
       if (input.method !== 'cancelShape' && (user.busy || activeAi >= 2)) fail(429, 'Wait for the current host AI tasks.');
@@ -200,26 +252,44 @@ function bindCitadelaWorkflow(getWindow, trusted) {
     const route = req.url.split('?')[0], user = current(req);
     if (req.method === 'POST' && req.headers.origin !== endpoint) fail(403, 'Open the workflow from its invitation link.');
     if (req.method === 'POST' && route === '/api/join') {
-      const input = await readJson(req, 2048);
-      const name = typeof input.name === 'string' ? input.name.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 45) : '';
-      if (input.code !== secret || !name) fail(403, 'Enter a name and use the current invitation.');
       if (user) { user.seen = Date.now(); reply(res, 200, { state: user.state }); return; }
+      const input = await readJson(req, 2048);
+      const name = typeof input?.name === 'string' ? input.name.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 45) : '';
+      checkPin(req, input?.code);
+      if (!name) fail(400, 'Enter a display name.');
       detail();
       if (users.size >= rosterLimit) fail(429, 'This workspace has 50 participants.');
       const session = token();
-      users.set(session, { id: token(), session, name, state: 'waiting', seen: Date.now(), grants: new Map() });
-      res.setHeader('Set-Cookie', `ctWorkflow=${session}; Path=/; HttpOnly; SameSite=Strict`);
-      reply(res, 200, { state: 'waiting' }); return;
+      const deviceKey = deviceHash(cookie(req, 'ctWorkflowDevice')) ? cookie(req, 'ctWorkflowDevice') : token();
+      const device = deviceHash(deviceKey);
+      const permissions = policy(devicePermissions[projectId + '/' + device]);
+      const state = permissions.trusted ? 'active' : 'waiting';
+      users.set(session, { id: token(), session, name, state, seen: Date.now(), grants: new Map(), device, permissions, color: rooms.colour(users.size) });
+      res.setHeader('Set-Cookie', [`ctWorkflow=${session}; Path=/; HttpOnly; SameSite=Strict`,
+        `ctWorkflowDevice=${deviceKey}; Path=/; HttpOnly; SameSite=Strict; Max-Age=15552000`]);
+      reply(res, 200, { state }); return;
     }
     if (req.method === 'GET' && route === '/api/access') {
       if (!user) fail(401, 'Use the current invitation.');
       user.seen = Date.now(); reply(res, 200, { state: user.state }); return;
     }
+    if (req.method === 'GET' && route.startsWith('/api/attachment/')) {
+      if (!user || !alive(user) || user.permissions.fullscreen && !user.fullscreen) fail(403, 'This attachment is unavailable.');
+      const item = await rooms.attachment(user, route.split('/').at(-1));
+      if (!alive(user)) fail(403, 'This attachment is unavailable.');
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(item.name).replace(/['()]/g, (c) => '%' + c.charCodeAt(0).toString(16))}` }).end(item.data);
+      return;
+    }
     if (req.method === 'GET' && !route.startsWith('/api/')) { await asset(res, route, user); return; }
     if (req.method !== 'POST' || !user) fail(401, 'Join the workflow first.');
     user.seen = Date.now();
     if (!alive(user)) fail(423, user.state === 'waiting' ? 'Waiting for the host to admit you.' : 'The host paused your connection.');
-    if (route === '/api/sync') {
+    if (route === '/api/room') {
+      const input = await readJson(req, 5000);
+      if (!alive(user)) fail(423, 'This connection is paused.');
+      reply(res, 200, rooms.state(user, input ?? {}));
+    } else if (route === '/api/sync') {
       if (user.syncing || Number(req.headers['content-length']) > 1_000_000 && transfers >= 3) fail(429, 'The workflow is busy. Retrying shortly.');
       user.syncing = true;
       const large = Number(req.headers['content-length']) > 1_000_000;
@@ -227,18 +297,29 @@ function bindCitadelaWorkflow(getWindow, trusted) {
       try {
         const input = await readJson(req, maximum);
         if (!alive(user)) fail(423, 'This connection is paused.');
-        const result = project.exchange(input, user.id);
+        if (user.permissions.fullscreen && !user.fullscreen) fail(423, 'Enter fullscreen to use this workspace.');
+        rooms.sweep();
+        const changes = Array.isArray(input?.changes) ? input.changes : [];
+        const rejected = changes.filter((change) => typeof change?.name === 'string' && !rooms.writeAllowed(user, change.name));
+        const result = project.exchange({ ...input, changes: changes.filter((change) => !rejected.includes(change)) }, user.id);
+        result.held = rejected.map(({ name }) => name);
         presence(user, input, result);
         result.activity = user.events?.splice(0) ?? [];
         reply(res, 200, result);
       } finally { if (large) transfers--; user.syncing = false; }
+    } else if (route === '/api/room-action' || route === '/api/review') {
+      const input = await readJson(req, 11_000_000);
+      if (!alive(user) || user.permissions.fullscreen && !user.fullscreen) fail(423, 'Enter fullscreen to use this workspace.');
+      reply(res, 200, route === '/api/review' ? rooms.review(user, input?.key) : await rooms.act(user, input ?? {}, project));
     } else if (route === '/api/approve') {
       const input = await readJson(req, 5000);
+      if (user.permissions.fullscreen && !user.fullscreen) fail(423, 'Enter fullscreen to use this workspace.');
       if ([...users.values()].filter((entry) => entry.asking).length >= 5) fail(429, 'Wait for the host to review existing requests.');
       reply(res, 200, await approve(user, input));
     } else if (route === '/api/service') {
       const input = await readJson(req, 1_000_000);
       if (!alive(user)) fail(423, 'This connection is paused.');
+      if (user.permissions.fullscreen && !user.fullscreen) fail(423, 'Enter fullscreen to use this workspace.');
       reply(res, 200, await service(user, input));
     } else fail(404, 'Not found.');
   }
@@ -257,11 +338,24 @@ function bindCitadelaWorkflow(getWindow, trusted) {
       next.on('connection', (socket) => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
       try {
         project = createSharedProject(input.files);
-        await new Promise((resolve, reject) => {
+        const plan = project.file('planning/board.json')?.value;
+        const planId = typeof plan === 'string' ? JSON.parse(plan)?.id : null;
+        projectId = createHash('sha256').update(typeof planId === 'string' && planId ? planId : token()).digest('hex');
+        await trustWrites.catch(() => {});
+        try { devicePermissions = JSON.parse(await fs.readFile(trustPath(), 'utf8')) ?? {}; } catch { devicePermissions = {}; }
+        await chatWrites;
+        rooms = makeRooms({ users: () => users.values(), machine, askTie, requestCnc, fail,
+          storage: typeof planId === 'string' && planId ? path.join(app.getPath('userData'), 'Workflow Chat', projectId) : undefined });
+        await rooms.restore();
+        const listen = (port) => new Promise((resolve, reject) => {
           next.once('error', reject);
-          next.listen(0, input.address, resolve);
+          next.listen(port, input.address, () => { next.removeListener('error', reject); resolve(); });
         });
-        secret = token();
+        try { await listen(8766); } catch (error) {
+          if (error.code !== 'EADDRINUSE') throw error;
+          await listen(0);
+        }
+        secret = pinCode();
         server = next; endpoint = `http://${input.address}:${next.address().port}`;
         next.on('error', stop);
       } finally { starting = false; }
@@ -269,14 +363,26 @@ function bindCitadelaWorkflow(getWindow, trusted) {
     }
     if (name === 'stop') { stop(); return detail(); }
     if (!server) fail(409, 'Start Citadela Workflow first.');
-    if (name === 'sync') return project.exchange(input, 'host');
-    if (name === 'invite') { secret = token(); return detail(); }
-    const user = [...users.values()].find((entry) => entry.id === input);
+    if (name === 'room') return rooms.state(rooms.owner, input ?? {});
+    if (name === 'room-action') return rooms.act(rooms.owner, input ?? {}, project);
+    if (name === 'review') return rooms.review(rooms.owner, input?.key);
+    if (name === 'attachment') { const item = await rooms.attachment(rooms.owner, input?.id); return { name: item.name, bytes: new Uint8Array(item.data) }; }
+    if (name === 'sync') {
+      rooms.sweep();
+      const changes = input.changes ?? [], permitted = changes.filter(({ name }) => rooms.writeAllowed(rooms.owner, name));
+      return { ...project.exchange({ ...input, changes: permitted }, 'host'), held: changes.filter((change) => !permitted.includes(change)).map(({ name }) => name) };
+    }
+    if (name === 'invite') { secret = pinCode(); attempts.clear(); failures = []; return detail(); }
+    const user = [...users.values()].find((entry) => entry.id === (typeof input === 'string' ? input : input?.id));
     if (!user) fail(404, 'That collaborator left.');
-    if (['admit', 'resume'].includes(name)) user.state = 'active';
+    if (name === 'permissions') {
+      user.permissions = policy(input.permissions);
+      if (user.permissions.trusted && user.state === 'waiting') user.state = 'active';
+      await remember(user);
+    } else if (['admit', 'resume'].includes(name)) user.state = 'active';
     else if (name === 'pause' || name === 'disconnect') {
       user.state = 'paused'; user.grants.clear();
-      if (name === 'disconnect') users.delete(user.session);
+      if (name === 'disconnect') { users.delete(user.session); user.permissions.trusted = false; await remember(user); }
       for (const work of pending.values()) if (work.user === user) work.finish(undefined, 'Your connection was paused or disconnected.');
     } else fail(400, 'Unknown workflow control.');
     return detail();

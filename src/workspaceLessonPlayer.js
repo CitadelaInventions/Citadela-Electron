@@ -202,6 +202,14 @@ const animations = {
     () => frame('Documentation · export', enter(batch(99, 82, 'Choose Word'), '-12px 0px', 130) +
       trace('M216 94h80', 'wire', 500) + enter(batch(309, 83, 'Export document'), '8px 0px', 770)),
   ],
+  chat: [
+    () => frame('Project Chat · find a room', enter(batch(85, 66, 'Planning') + batch(85, 99, 'Citadela IDE'), '-12px 0px') +
+      trace('M202 110h86', 'wire', 325) + enter(batch(295, 97, 'IDE room'), '10px 0px', 610)),
+    () => frame('Project Chat · share a file', enter(batch(91, 83, 'wiring.txt'), '-12px 0px') +
+      motion(dot(0, 0, 5, 'hot'), 'M210 94h70', 330) + enter(batch(287, 82, 'Attachment sent'), '12px 0px', 650)),
+    () => frame('Project Chat · all conversations', enter(batch(93, 82, 'All rooms'), '0px 8px') +
+      enter(batch(283, 66, 'Project · update'), '12px 0px', 260) + enter(batch(283, 99, 'PCB · review'), '12px 0px', 520)),
+  ],
   browser: [
     () => frame('Browser · open a shortcut', enter(batch(88, 82, '+ New browser tab'), '-16px 0px') + trace('M205 94h65', 'wire', 360) +
       enter(batch(274, 65, 'GitHub') + batch(274, 95, 'Tinkercad'), '0px 13px', 550)),

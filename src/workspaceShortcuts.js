@@ -76,6 +76,10 @@ export const shortcuts = {
     ['Navigate to a website', 'Enter', 'Press Enter after typing in the address bar to open the website or search.', 'Page opened'],
     ['Reach the browser controls', 'Tab', 'Use Tab in the browser toolbar to reach Back, Forward, Reload and the address field.', 'Next control focused'],
   ],
+  chat: [
+    ['Write a multiline message', 'Enter', 'Press Enter inside the message field to add a line.', 'New line'],
+    ['Reach the room list', 'Tab', 'Use Tab to reach room buttons and Enter to open the focused conversation.', 'Room opened'],
+  ],
 };
 
 export function navigationSteps(workspace) { return [...(shortcuts[workspace] ?? []), tabs]; }

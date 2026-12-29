@@ -7,6 +7,7 @@
   <svg width="48" height="48" viewBox="0 0 30 30" aria-hidden="true"><path fill="currentColor" d="M15 13C4 13 3 2 10 2c3 0 5 2 5 6 0-4 2-6 5-6 7 0 6 11-5 11zm-2 2c0 11-11 12-11 5 0-3 2-5 6-5-4 0-6-2-6-5 0-7 11-6 11 5zm2 2c11 0 12 11 5 11-3 0-5-2-5-6 0 4-2 6-5 6-7 0-6-11 5-11zm2-2c0-11 11-12 11-5 0 3-2 5-6 5 4 0 6 2 6 5 0 7-11 6-11-5z"/></svg>
   <h1>Citadela Workflow</h1>
   <form><label>Display name<input name="name" maxlength="45" autocomplete="nickname" required></label>
+    <label>6-digit PIN<input name="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
     <button>Ask to join</button></form>
-  <p role="status">Use the current invitation from the project host.</p>
+  <p role="status">Enter the PIN shown in the host’s Citadela Workflow window.</p>
 </main></body></html>

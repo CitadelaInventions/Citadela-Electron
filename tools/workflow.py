@@ -82,6 +82,7 @@ def run_tests(npm, node, suite):
                               ("Page, link and editing browser wheel", "workspace-browser-ui")):
             run_step(label, [node, f"tools/{script}.mjs"])
     elif suite == "workflow-lan":
+        run_step("Room votes, permissions, manufacturing lock and attachments", [node, "tools/workflow-rooms.test.cjs"])
         run_step("Water volume conservation and thermal solver checks", [node, "tools/physical-lab.test.mjs"])
         run_step("Citadela workbench and browser frontend build", [npm, "run", "build"])
         for label, script in (("LAN access and independent browser workspaces", "workflow-lan-ui"),
@@ -132,6 +133,7 @@ def build_release(npm, node):
     run_tests(npm, node, "esp")
     run_step("Large mesh archives and sculpt math", [node, "tools/mesh-cap.test.mjs"])
     run_step("Water flow and thermal solver checks", [node, "tools/physical-lab.test.mjs"])
+    run_step("Room votes, permissions, manufacturing lock and attachments", [node, "tools/workflow-rooms.test.cjs"])
     run_step("Project archive, mechanical, aerodynamic and Python logic", [node, "tools/studio.test.mjs"])
     run_step("Engineering constraints and exact STEP round-trip", [node, "tools/exact-cad.test.mjs"])
     run_step("Contra collaboration, access and account quota", [sys.executable, "tools/contra_test.py"])

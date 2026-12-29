@@ -1,4 +1,5 @@
-import { mergeWorkflowFile } from './workflowMerge.js';
+import { mergeWorkflowFile, reviewWorkflowFile } from './workflowMerge.js';
+import { installWorkflowPresence } from './workflowPresence.js';
 import { workflowGuest, workflowRequest, workflowActivity } from './workflowWeb.js';
 import './workflowStudio.css';
 
@@ -49,7 +50,7 @@ function installHostServices(api) {
   });
 }
 
-export function installWorkflow({ getProject, view, switchView }) {
+export function installWorkflow({ getProject, view, switchView, getIde }) {
   const api = window.citadelaWorkflow, button = document.querySelector('#citadelaWorkflowButton');
   if (!api && !workflowGuest) return;
   const modal = document.createElement('dialog');
@@ -60,7 +61,8 @@ export function installWorkflow({ getProject, view, switchView }) {
       <button class="pcb-tool pcb-route-tool" data-workflow="start">Start Workflow</button>
       <button class="pcb-tool" data-workflow="stop" hidden>Stop Workflow</button></section>
       <div class="workflow-share" data-invite hidden><label>Invitation link<input readonly aria-label="Workflow invitation"></label>
-      <button class="pcb-tool" data-workflow="copy">Copy link</button><button class="pcb-tool" data-workflow="invite">New invitation</button></div>
+      <label>6-digit PIN<input readonly aria-label="Workflow PIN" class="workflow-pin"></label>
+      <button class="pcb-tool" data-workflow="copy">Copy address</button><button class="pcb-tool" data-workflow="invite">New PIN</button></div>
       <section class="workflow-roster" aria-label="Collaborators"></section>` : ''}
     <section class="workflow-conflicts" aria-label="Conflicting project edits" hidden></section>
     <output class="workflow-status" role="status"></output>`;
@@ -73,7 +75,14 @@ export function installWorkflow({ getProject, view, switchView }) {
   status.setAttribute('aria-haspopup', 'dialog');
   document.querySelector('.statusbar')?.prepend(status);
   const roster = find('.workflow-roster'), conflicts = find('.workflow-conflicts');
+  const permissions = document.createElement('dialog'), review = document.createElement('dialog');
+  permissions.className = 'workspace-modal workflow-permissions';
+  permissions.setAttribute('aria-label', 'Collaborator permissions');
+  review.className = 'workspace-modal workflow-dialog workflow-review';
+  review.setAttribute('aria-label', 'Compare project changes');
+  document.body.append(permissions, review);
   const known = new Map(), unresolved = new Map(), byteCache = new WeakMap();
+  let roomInfo = {}, collaborators = [], sharedReviews = [], latestReview, reviewingLocal;
   let baseline = new Map(), cursor = 0, live = false, first = true, busy = false, generation = 0, pointer = false;
   let interval, lastStatus, lastHost = 0, reloadNeeded = false;
   const snapshot = () => new Map(Object.entries(getProject().contents()).map(([name, value]) => {
@@ -83,8 +92,15 @@ export function installWorkflow({ getProject, view, switchView }) {
     return [name, wire];
   }));
   const exchange = (input) => api ? api.host('sync', input) : workflowRequest('sync', input);
+  const rpc = (name, input) => api ? api.host(name, input) : workflowRequest(name, input);
+  const presence = installWorkflowPresence({ rpc, view, switchView, getIde, onReviews(next) {
+    if (JSON.stringify(next) === JSON.stringify(sharedReviews)) return;
+    sharedReviews = next; conflictPane();
+    badge(api ? 'Workflow live' : 'Workflow connected');
+  } });
   function badge(text) {
-    const value = unresolved.size ? `${unresolved.size} workflow conflict${unresolved.size === 1 ? '' : 's'}` : text;
+    const count = new Set([...unresolved.keys(), ...sharedReviews.map(({ name }) => name)]).size;
+    const value = count ? `${count} workflow conflict${count === 1 ? '' : 's'}` : text;
     if (value !== lastStatus) { status.textContent = value; lastStatus = value; }
     status.hidden = !value;
   }
@@ -94,7 +110,7 @@ export function installWorkflow({ getProject, view, switchView }) {
     if (id) element.dataset.id = id;
     return element;
   }
-  function renderHost({ adapters, url, users }) {
+  function renderHost({ adapters, url, pin, users, rooms }) {
     if (!api) return;
     const select = find('select'), address = select.value;
     if (select.options.length !== adapters.length || adapters.some(({ address }, index) => select.options[index]?.value !== address)) {
@@ -106,11 +122,13 @@ export function installWorkflow({ getProject, view, switchView }) {
     find('[data-workflow=stop]').hidden = !url;
     find('[data-invite]').hidden = !url;
     find('[data-invite] input').value = url ?? '';
+    find('.workflow-pin').value = pin ?? '';
+    roomInfo = rooms; collaborators = users;
     find('[data-session-info]').textContent = url ? `${users.length} of 50 participant places in use` : 'Share your current project over the local network.';
     const rosterKey = JSON.stringify(users.map(({ seen, ...person }) => person));
     if (roster.dataset.key === rosterKey) return;
     roster.dataset.key = rosterKey;
-    roster.replaceChildren(...users.map(({ id, name, state, view: workspace, activity }) => {
+    roster.replaceChildren(...users.map(({ id, name, state, view: workspace, activity, permissions }) => {
       const row = document.createElement('article'), label = document.createElement('div'), title = document.createElement('strong');
       const note = document.createElement('small'), actions = document.createElement('div');
       row.className = 'workflow-person'; title.textContent = name;
@@ -118,35 +136,116 @@ export function installWorkflow({ getProject, view, switchView }) {
         aero: 'Aerodynamics', optical: 'Optical Inspection', plotter: 'Plotter Scribble', heat: 'Heat dissipation', preview: '3D Preview' };
       note.textContent = state === 'waiting' ? 'Waiting for admission' : state === 'paused' ? 'Paused' :
         [work[workspace] || (workspace && workspace[0].toUpperCase() + workspace.slice(1)), activity].filter(Boolean).join(' · ');
+      if (permissions.trusted) title.title = 'Trusted user';
       label.append(title, note); row.append(label, actions);
       actions.className = 'studio-actions';
       actions.append(makeButton(state === 'waiting' ? 'Admit' : state === 'paused' ? 'Resume' : 'Pause',
-        state === 'waiting' ? 'admit' : state === 'paused' ? 'resume' : 'pause', id), makeButton('Disconnect', 'disconnect', id));
+        state === 'waiting' ? 'admit' : state === 'paused' ? 'resume' : 'pause', id), makeButton('Permissions', 'permissions', id),
+      makeButton('Disconnect', 'disconnect', id));
       for (const control of actions.children) control.setAttribute('aria-label', `${control.textContent} ${name}`);
       return row;
     }));
   }
   function conflictPane() {
-    conflicts.hidden = !unresolved.size;
-    conflicts.replaceChildren(...[...unresolved.keys()].map((name) => {
+    const entries = [...sharedReviews, ...[...unresolved.keys()].filter((name) => !sharedReviews.some((item) => item.name === name))
+      .map((name) => ({ name }))];
+    conflicts.hidden = !entries.length;
+    conflicts.replaceChildren(...entries.map(({ name, key, localName, sharedName }) => {
       const row = document.createElement('article'), label = document.createElement('span'), actions = document.createElement('div');
-      row.className = 'workflow-person'; label.textContent = name;
+      row.className = 'workflow-person';
+      label.textContent = key ? `${name} · ${localName} and ${sharedName}` : name;
       actions.className = 'studio-actions';
-      actions.append(makeButton('Keep my edit', 'mine', name), makeButton('Use shared edit', 'shared', name));
+      actions.append(makeButton('Compare changes', key ? 'compare-shared' : 'compare-local', key ?? name));
       row.append(label, actions); return row;
     }));
+  }
+  function permissionsFor(id) {
+    const person = collaborators.find((item) => item.id === id);
+    if (!person) return;
+    permissions.innerHTML = '<header><h2></h2></header><form><fieldset><legend>Access</legend><label><input type="checkbox" name="trusted"> Trusted user</label><label><input type="checkbox" name="fullscreen"> Require fullscreen</label></fieldset><fieldset class="workflow-permission-tabs"><legend>Allowed workbench tabs</legend></fieldset><div class="studio-actions"><button class="pcb-tool" data-close type="button">Cancel</button><button class="pcb-tool pcb-route-tool">Save permissions</button></div><output role="status"></output></form>';
+    permissions.querySelector('h2').textContent = person.name;
+    const form = permissions.querySelector('form');
+    form.elements.trusted.checked = person.permissions.trusted;
+    form.elements.fullscreen.checked = person.permissions.fullscreen;
+    for (const [view, name] of Object.entries(roomInfo)) {
+      if (view === 'general') continue;
+      const label = document.createElement('label'), box = document.createElement('input');
+      box.type = 'checkbox'; box.name = 'allowed'; box.value = view; box.checked = !person.permissions.blocked.includes(view);
+      label.append(box, ' ', name);
+      permissions.querySelector('.workflow-permission-tabs').append(label);
+    }
+    permissions.querySelector('[data-close]').onclick = () => permissions.close();
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const blocked = [...form.querySelectorAll('input[name=allowed]:not(:checked)')].map(({ value }) => value);
+      try {
+        renderHost(await api.host('permissions', { id, permissions: { blocked, fullscreen: form.elements.fullscreen.checked,
+          trusted: form.elements.trusted.checked } }));
+        permissions.close();
+      } catch (error) { form.querySelector('output').textContent = describe(error); }
+    };
+    permissions.showModal();
+  }
+  function compare(record, local) {
+    latestReview = record; reviewingLocal = local;
+    const { disagreements } = reviewWorkflowFile(record.base, record.local, record.shared);
+    const parts = disagreements.length ? disagreements : [{ trail: [], mine: record.local, shared: record.shared }];
+    review.innerHTML = '<header><div><h2>Compare changes</h2><small></small></div><button class="pcb-tool" type="button">Close</button></header><form><div class="workflow-comparisons"></div><div class="studio-actions"><button class="pcb-tool pcb-route-tool">Apply selected changes</button></div><output role="status"></output></form>';
+    review.querySelector('header small').textContent = record.name;
+    review.querySelector('header button').onclick = () => review.close();
+    const format = (value) => value === undefined || value === null ? '(removed)' : value?.b64 ?
+      `Attachment · ${Math.round(value.b64.length * .75).toLocaleString()} bytes` :
+      (typeof value === 'string' ? value : JSON.stringify(value, null, 2)).slice(0, 90000);
+    for (const [index, item] of parts.entries()) {
+      const group = document.createElement('fieldset'), label = document.createElement('legend'), pair = document.createElement('div');
+      label.textContent = item.trail.length ? item.trail.join(' › ') : 'File changes';
+      pair.className = 'workflow-editor-pair'; group.append(label, pair);
+      for (const [side, name, data] of [['mine', record.localName, item.mine], ['shared', record.sharedName, item.shared]]) {
+        const section = document.createElement('section'), option = document.createElement('label'), radio = document.createElement('input');
+        radio.name = 'edit-' + index; radio.type = 'radio'; radio.value = side; radio.required = true;
+        const pre = document.createElement('pre'); pre.textContent = format(data);
+        option.append(radio, ' Keep ' + name); section.append(option, pre); pair.append(section);
+      }
+      review.querySelector('.workflow-comparisons').append(group);
+    }
+    review.querySelector('form').onsubmit = async (event) => {
+      event.preventDefault();
+      const selection = [...new FormData(event.currentTarget).values()];
+      const item = latestReview;
+      try {
+        const value = disagreements.length ? reviewWorkflowFile(item.base, item.local, item.shared, selection).value :
+          selection[0] === 'mine' ? item.local : item.shared;
+        if (reviewingLocal) {
+          if (selection[0] !== 'mine' || disagreements.length) applyRemote(new Map([[item.name, value]]));
+          if (!same(value, item.shared)) baseline.set(item.name, item.shared);
+          unresolved.delete(item.name);
+        } else {
+          await rpc('room-action', { action: 'resolve-conflict', key: item.key, value });
+          sharedReviews = sharedReviews.filter(({ key }) => key !== item.key);
+        }
+        review.close(); conflictPane();
+      } catch (error) {
+        review.querySelector('output').textContent = describe(error);
+        if (error.status === 409 && item.key) {
+          const current = await rpc('review', { key: item.key }).catch(() => null);
+          if (current) { compare(current, false); review.querySelector('output').textContent = 'A newer revision arrived. Compare it before choosing.'; }
+        }
+      }
+    };
+    if (!review.open) review.showModal();
   }
   function start(baselineAtStart, host) {
     generation++;
     baseline = baselineAtStart; cursor = 0; first = true; live = true;
-    known.clear(); unresolved.clear(); conflictPane();
+    known.clear(); unresolved.clear(); sharedReviews = []; conflictPane();
     clearInterval(interval);
     interval = setInterval(tick, 1150);
     badge(host ? 'Workflow live' : 'Joining Workflow…');
+    presence.start();
     void tick();
   }
   function stop() {
-    generation++; live = false; clearInterval(interval); unresolved.clear(); conflictPane(); badge('');
+    generation++; live = false; clearInterval(interval); unresolved.clear(); sharedReviews = []; conflictPane(); badge(''); presence.stop();
   }
   function applyRemote(remote) {
     if (!remote.size) return;
@@ -160,7 +259,7 @@ export function installWorkflow({ getProject, view, switchView }) {
     const epoch = generation;
     try {
       if (api && modal.open && Date.now() - lastHost > 1200) { lastHost = Date.now(); renderHost(await api.host('status')); }
-      if (pointer) return;
+      if (pointer || presence.blocked()) return;
       const before = first ? baseline : snapshot(), changes = [];
       if (!first) for (const name of new Set([...baseline.keys(), ...before.keys()])) {
         const value = before.get(name) ?? null;
@@ -176,23 +275,30 @@ export function installWorkflow({ getProject, view, switchView }) {
         baseline.set(name, value);
       }
       for (const item of [...response.updates, ...response.conflicts]) {
-        const { name, rev, value } = item;
+        const { name, rev, value, author } = item;
         if (!workflowGuest && first) { known.set(name, item); continue; }
         const local = after.get(name) ?? null, prior = baseline.get(name) ?? null;
         const base = unresolved.get(name)?.base ?? prior;
         const result = mergeWorkflowFile(base, local, value);
         const needsMachineReview = api && ['cnc/program.nc', 'cnc/program.json'].includes(name);
-        if (first || !needsMachineReview && !unresolved.has(name) && !result.conflict) {
+        if (author === 'review') {
+          unresolved.delete(name); updates.set(name, value);
+        } else if (first || !needsMachineReview && !unresolved.has(name) && !result.conflict) {
           updates.set(name, first ? value : result.value);
           if (!first && !same(result.value, value)) resubmit.set(name, value);
-        } else unresolved.set(name, { value, rev, base });
+        } else {
+          const ticket = unresolved.get(name);
+          unresolved.set(name, { value, rev, base, local });
+          if (!needsMachineReview && ticket?.rev !== rev) void rpc('room-action',
+            { action: 'report-conflict', name, base, local, rev }).catch(() => {});
+        }
         known.set(name, item);
       }
       if (updates.size) {
         if (first && workflowGuest) {
           getProject().loadWorkflow(Object.fromEntries([...updates].map(([name, value]) => [name, decode(value)])));
           baseline = snapshot(); switchView('planning');
-          document.querySelector('.app-shell').inert = false;
+          presence.ready();
           document.querySelector('.workflow-loading')?.remove();
         } else {
           applyRemote(updates);
@@ -234,13 +340,11 @@ export function installWorkflow({ getProject, view, switchView }) {
     const { workflow: action, id } = target.dataset;
     try {
       if (action === 'close') modal.close();
-      else if (['mine', 'shared'].includes(action)) {
-        const selected = unresolved.get(id);
-        if (!selected) return;
-        if (action === 'shared') applyRemote(new Map([[id, selected.value]]));
-        else baseline.set(id, selected.value);
-        unresolved.delete(id); conflictPane();
-        badge(api ? 'Workflow live' : 'Workflow connected');
+      else if (action === 'permissions') permissionsFor(id);
+      else if (action === 'compare-shared') compare(await rpc('review', { key: id }), false);
+      else if (action === 'compare-local') {
+        const item = unresolved.get(id);
+        if (item) compare({ name: id, base: item.base, local: item.local, shared: item.value, localName: 'my edit', sharedName: 'shared edit' }, true);
       } else if (action === 'start') {
         const files = snapshot();
         renderHost(await api.host('start', { address: find('select').value, files: [...files] }));
@@ -256,6 +360,8 @@ export function installWorkflow({ getProject, view, switchView }) {
   for (const event of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(event, () => { pointer = false; });
   return {
     async stop() { if (api && live) { renderHost(await api.host('stop')); stop(); } },
+    allows: presence.allows,
+    viewChanged: () => queueMicrotask(presence.viewChanged),
     connect() {
       if (!workflowGuest || reloadNeeded || live) return;
       document.querySelector('.app-shell').inert = true;

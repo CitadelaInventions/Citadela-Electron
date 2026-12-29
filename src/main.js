@@ -34,7 +34,7 @@ import { createDocumentationStudio } from './documentationStudio.js';
 import { collectWorkspace, docSources } from './documentationSources.js';
 import { draftProjectDocumentation } from './documentationAi.js';
 import { grabCanvas } from './workspaceMedia.js';
-import { mediaData } from './documentationModel.js';
+import { mediaData, normalizeDocumentation } from './documentationModel.js';
 import { installWorkbenchPhone } from './workbenchPhone.js';
 import { readSolidWorkspace, solidWorkspaceStorage, writeSolidWorkspace } from './solidArchive.js';
 import { autosaveMinutes, autosaveSetting } from './projectAutosave.js';
@@ -290,7 +290,7 @@ let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, e
 let activeTab = 'preview';
 const contextToolbar = createContextToolbar($('contextToolbar'), $('circuitToolbar'));
 const additionalViews = { planning: 'Project planning', documentation: 'Documentation', plotter: 'Plotter Scribble', mechanical: 'Mechanical simulation', engineering: 'Engineering CAD',
-  model: '3D Modeling', aero: 'Aerodynamics', liquidity: 'Liquidity', heat: 'Heat dissipation', project: 'Project files', browser: 'Browser' };
+  model: '3D Modeling', aero: 'Aerodynamics', liquidity: 'Liquidity', heat: 'Heat dissipation', project: 'Project files', chat: 'Project Chat', browser: 'Browser' };
 let plotterStudio;
 let mechanicalStudio, modelStudio, loadingModel, projectStudio, planningStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft, browserStudio;
 let documentationStudio, documentationDraft, captureRequest;
@@ -550,10 +550,12 @@ function updateSelectedTraceIsolation() {
 
 const ideSimulationVisible = () => activeTab === 'ide' && document.querySelector('.stage').dataset.ideView === 'simulation';
 function switchView(next) {
+  if (workflow && !workflow.allows(next)) { status('The host has blocked access to this tab.', true); return; }
   if (previewOnly || !['preview', 'schematic', 'pcb', 'ide', 'designer', 'cnc', 'optical', ...Object.keys(additionalViews)].includes(next)) return;
   if (captureRequest && next !== captureRequest.view) finishDocumentCapture(false, false);
   if (!['preview', 'schematic'].includes(next)) cancelPendingAction();
   activeTab = next;
+  workflow?.viewChanged();
   forEachView((view) => view.setPlacementPreview?.(null));
   $('inspectElectrons').setAttribute('aria-expanded', String(next === 'preview' &&
     !$('electronMicroscopePanel').hidden));
@@ -638,13 +640,13 @@ function getProjectStudio() {
       const { bodies, air } = modelStudio?.portable() ?? modelDraft ?? storedStudio(modelStorageKey) ?? {};
       const job = cnc?.snapshot();
       return { [keys.plan]: json(planningStudio?.snapshot() ?? storedStudio(planningStorage)),
-        [keys.documentation]: json(documentationStudio?.snapshot() ?? documentationDraft),
+        [keys.documentation]: json(documentationStudio?.snapshot() ?? normalizeDocumentation(documentationDraft)),
         [keys.circuit]: json(circuit), [keys.board]: json(pcb), [keys.simulation]: json(visualSettings),
         [keys.ide]: json(ideData), [keys.cpp]: source ?? '', [keys.py]: pythonSource ?? '',
         [keys.gears]: json(mechanicalStudio?.snapshot() ?? storedStudio('citadela-mechanical-v1')),
         [keys.plotter]: json(plotterStudio?.snapshot() ?? storedStudio(plotterStorage)),
         [keys.engineering]: json(engineeringStudio?.snapshot() ?? engineeringDraft ?? storedStudio(engineeringStorage)),
-        [keys.model]: json(bodies), [keys.aero]: json(air), [keys.design]: json(cncDesigner?.snapshot()),
+        [keys.model]: json(bodies ?? []), [keys.aero]: json(air), [keys.design]: json(cncDesigner?.snapshot()),
         [keys.liquidity]: json(physicsLabs.get('liquidity')?.snapshot() ?? labDrafts.liquidity),
         [keys.heat]: json(physicsLabs.get('heat')?.snapshot() ?? labDrafts.heat),
         ...(job && { [keys.job]: json({ file: job.file, start: job.start }), [keys.gcode]: job.text }) };
@@ -3801,7 +3803,11 @@ if (!previewOnly && !workflowGuest) installProjectHome({
   },
 });
 if (!previewOnly) {
-  workflow = installWorkflow({ getProject: getProjectStudio, view: () => activeTab, switchView });
+  workflow = installWorkflow({ getProject: getProjectStudio, view: () => activeTab, switchView, getIde: () => ide });
+  window.citadelaWorkflow?.onCncReview((name) => {
+    switchView('cnc');
+    status(`${name} requested manufacturing. Verify the loaded G-code and machine setup before starting.`);
+  });
   phoneAccess = installWorkbenchPhone({ activeView: () => activeTab, switchView,
     getPlanning: () => planningStudio, getSketch: () => ide?.sourceText() ?? '', setSketch: (value) => ide?.replaceSource(value),
     addPhoto: async (photo) => {
