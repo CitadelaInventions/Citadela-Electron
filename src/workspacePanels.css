@@ -47,7 +47,7 @@
 }
 :is(#planningViewport > .planning-sidebar, .engineering-history, .project-area, .workflow-chat > nav, .browser-side)[data-collapsed] { translate: -10px 0; }
 .workspace[data-outer-tools]:has(.stage:is([data-view="pcb"], [data-view="cnc"], [data-view="designer"])) {
-  --outer-tools-width: clamp(264px, 30vw, 410px);
+  --outer-tools-width: var(--user-right-width, clamp(264px, 30vw, 410px));
   grid-template-columns: minmax(0, 1fr) minmax(0, var(--outer-tools-width));
   column-gap: var(--outer-tools-gap, 9px);
   transition: grid-template-columns var(--motion-panel) var(--motion-ease), column-gap var(--motion-panel) var(--motion-ease);
@@ -61,37 +61,37 @@
   #planningViewport, #mechanicalViewport, #modelViewport, #aeroViewport, #heatViewport, #liquidityViewport, #projectViewport, #chatViewport, #browserViewport) {
   transition: grid-template-columns var(--motion-panel) var(--motion-ease), column-gap var(--motion-panel) var(--motion-ease);
 }
-#planningViewport { grid-template-columns: minmax(0, var(--left-tools, clamp(196px, 23vw, 322px))) minmax(0, 1fr); }
+#planningViewport { grid-template-columns: minmax(0, var(--left-tools, var(--user-left-width, clamp(196px, 23vw, 322px)))) minmax(0, 1fr); }
 #planningViewport:has(> [data-collapsed]) { --left-tools: 0px; }
 .engineering-frame {
-  grid-template-columns: minmax(0, var(--left-tools, clamp(132px, 15vw, 220px))) minmax(0, 1fr)
-    minmax(0, var(--right-tools, clamp(164px, 17vw, 255px)));
+  grid-template-columns: minmax(0, var(--left-tools, var(--user-left-width, clamp(132px, 15vw, 220px)))) minmax(0, 1fr)
+    minmax(0, var(--right-tools, var(--user-right-width, clamp(164px, 17vw, 255px))));
 }
 .engineering-frame:has(> .engineering-history[data-collapsed]) { --left-tools: 0px; }
 .engineering-frame:has(> .engineering-inspector[data-collapsed]) { --right-tools: 0px; }
-#projectViewport { grid-template-columns: minmax(0, var(--left-tools, .73fr)) minmax(0, 1.65fr) minmax(0, var(--right-tools, .8fr)); }
+#projectViewport { grid-template-columns: minmax(0, var(--left-tools, var(--user-left-width, .73fr))) minmax(0, 1.65fr) minmax(0, var(--right-tools, var(--user-right-width, .8fr))); }
 #projectViewport:has(> .project-area[data-collapsed]) { --left-tools: 0px; }
 #projectViewport:has(> .studio-tools[data-collapsed]) { --right-tools: 0px; }
-.doc-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(186px, 24%, 285px))); }
-.plotter-main { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(195px, 24vw, 310px))); }
-.ide-sketch-panel { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(193px, 28vw, 320px))); }
-.optical-layout { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(208px, 28vw, 365px))); }
+.doc-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, var(--user-right-width, clamp(186px, 24%, 285px)))); }
+.plotter-main { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, var(--user-right-width, clamp(195px, 24vw, 310px)))); }
+.ide-sketch-panel { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, var(--user-right-width, clamp(193px, 28vw, 320px)))); }
+.optical-layout { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, var(--user-right-width, clamp(208px, 28vw, 365px)))); }
 :is(.doc-workspace, .plotter-main, .ide-sketch-panel, .optical-layout, #mechanicalViewport, #modelViewport, #aeroViewport, #heatViewport, #liquidityViewport):has(> [data-collapsed]) {
   --right-tools: 0px;
   column-gap: 0;
 }
 :is(#mechanicalViewport, #modelViewport, #aeroViewport, #heatViewport, #liquidityViewport) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(207px, 24vw, 320px)));
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, var(--user-right-width, clamp(207px, 24vw, 320px))));
 }
-:is(#heatViewport, #liquidityViewport) { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(205px, 23vw, 285px))); }
-#chatViewport { grid-template-columns: minmax(0, var(--left-tools, clamp(140px, 17vw, 210px))) minmax(0, 1fr); }
+:is(#heatViewport, #liquidityViewport) { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, var(--user-right-width, clamp(205px, 23vw, 285px)))); }
+#chatViewport { grid-template-columns: minmax(0, var(--left-tools, var(--user-left-width, clamp(140px, 17vw, 210px)))) minmax(0, 1fr); }
 #chatViewport:has(> nav[data-collapsed]) { --left-tools: 0px; column-gap: 0; }
 #ideOutputPane { transition: flex-basis var(--motion-panel) var(--motion-ease), opacity 150ms ease, visibility var(--motion-panel) allow-discrete; }
 .workspace #ideOutputPane[data-workspace-panel] { margin-inline: 8px; margin-block: 0 6px; min-height: 0; }
 .workspace #ideOutputPane[data-collapsed] { margin: 0; }
 #ideOutputPane[data-collapsed] { flex: 0 0 0; padding-block: 0; border-width: 0; }
 .ide-editor-card:has(#ideOutputPane[data-collapsed]) #ideOutputSplitter { display: none; }
-#browserViewport { grid-template: auto minmax(0, 1fr) auto / minmax(0, var(--left-tools, clamp(155px, 20vw, 240px))) minmax(0, 1fr);
+#browserViewport { grid-template: auto minmax(0, 1fr) auto / minmax(0, var(--left-tools, var(--user-left-width, clamp(155px, 20vw, 240px)))) minmax(0, 1fr);
   padding-bottom: var(--workflow-toast-space, 0px); }
 #browserViewport:has(> .browser-side[data-collapsed]) { --left-tools: 0px; }
 #browserViewport > :is(.browser-toolbar, .browser-status) { grid-column: 1 / -1; }
@@ -104,3 +104,18 @@
 .browser-side-list [aria-current=true] { background: #dbefe9; border-color: #9dcac0; }
 [data-interface-motion=reduced] :is([data-workspace-panel], [data-has-panels], #planningViewport, #chatViewport, #browserViewport,
   #aeroViewport, #modelViewport, #heatViewport, #liquidityViewport, .engineering-frame, .doc-workspace, .ide-sketch-panel, .plotter-main, .optical-layout) { transition: none; }
+.workspace { position: relative; }
+.workspace-splitters { position: absolute; inset: 0; z-index: 8; pointer-events: none; }
+.workspace-sidebar-splitter {
+  position: absolute; z-index: 1; width: 10px; translate: -50% 0;
+  touch-action: none; pointer-events: auto; cursor: col-resize; outline: none;
+  transition: background-color 140ms ease;
+}
+.workspace-sidebar-splitter::after {
+  content: ''; position: absolute; left: 3px; right: 3px; top: 50%; height: 29px;
+  translate: 0 -50%; border-radius: 5px; background: #568e846e;
+  transition: background-color 140ms ease, height 140ms ease;
+}
+.workspace-sidebar-splitter:is(:hover, :focus-visible, .is-dragging)::after { background: #268d7d; height: 52px; }
+.workspace [data-resizing-sidebar], .workspace[data-resizing-sidebar] { transition: none !important; }
+.workspace:has(.workspace-sidebar-splitter.is-dragging) { cursor: col-resize; user-select: none; }

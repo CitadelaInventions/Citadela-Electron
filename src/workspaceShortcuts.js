@@ -52,6 +52,7 @@ export const shortcuts = {
   model: [
     ['Select a group', 'Tab + drag', 'Hold Tab with the pointer over the modeling canvas and drag a box around items.', 'Objects selected'],
     ['Add or remove from selection', 'Ctrl + click', 'Hold Ctrl and click an object to toggle its membership in the selection.', 'Selection updated'],
+    ['Open the morph wheel', 'M', 'With the modeling canvas focused, press M or right-click a body. Use the arrow keys to move around the wheel and Enter to choose.', 'Sculpt wheel opened'],
   ],
   aero: [
     ['Freeze the particles', 'Space', 'Press Space while the wind tunnel is active to pause. Press it again to resume. Sliders and text fields keep their normal controls.', 'Particles paused'],

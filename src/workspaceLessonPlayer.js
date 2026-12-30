@@ -147,6 +147,11 @@ const animations = {
     () => frame('3D Modeling · boolean union', solid(180, 51) + enter(solid(246, 59), '39px 12px') +
       enter(batch(339, 121, 'Union applied'), '0px 6px', 870)),
     () => frame('3D Modeling · vertex edit', solid(216, 48) + motion(dot(0, 0, 6, 'hot'), 'M311 69l19-15') + trace('M263 48 330 54v60', 'cut', 660)),
+    () => frame('3D Modeling · volume brush', solid(216, 48) + trace('M237 60q32 16 70 3', 'cut', 280) +
+      motion(dot(0, 0, 9, 'hot'), 'M237 60q32 16 70 3') + enter(batch(322, 131, 'Release to apply'), '0px 7px', 850)),
+    () => frame('3D Modeling · morph wheel', solid(216, 48) + enter(dot(218, 91, 37, 'pane'), '0px 6px') +
+      enter(text(199, 94, 'Stretch'), '0px 5px', 280) + motion(dot(0, 0, 6, 'hot'), 'M340 106h59') +
+      enter(batch(323, 135, 'X-axis stretched'), '13px 0px', 880)),
     () => frame('3D Modeling · shape program', enter(batch(107, 81, 'Shape program'), '-22px 0px') + trace('M226 92h50', 'wire', 350) + enter(solid(281, 50), '0px 16px', 690)),
     () => frame('3D Modeling · export', solid(172, 51) + trace('M273 94h54', 'wire', 440) + enter(batch(329, 83, 'GLB · Export'), '15px 0px', 720)),
   ],

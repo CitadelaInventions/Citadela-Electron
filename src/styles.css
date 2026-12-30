@@ -1624,8 +1624,8 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 .workspace[data-modular] .workspace-panel-controls { max-inline-size: 240px; opacity: 1; translate: 0; pointer-events: auto; }
 .workspace-panel-controls button[aria-pressed="false"] { background: transparent; opacity: .73; }
 .workspace[data-modular] {
-  --component-track: clamp(195px, 17vw, 250px);
-  --property-track: clamp(215px, 20vw, 300px);
+  --component-track: var(--user-left-width, clamp(195px, 17vw, 250px));
+  --property-track: var(--user-right-width, clamp(215px, 20vw, 300px));
   grid-template-columns: minmax(0, var(--component-track)) minmax(0, 1fr) minmax(0, var(--property-track));
   transition: grid-template-columns var(--motion-panel) var(--motion-ease);
   gap: 0;

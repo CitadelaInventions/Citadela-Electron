@@ -23,24 +23,29 @@ const wedge = (start, end) => [
 ].join(' ');
 
 export function createEngineeringWheel(stage, choose, dismiss) {
+  return createToolWheel(stage, { label: 'Face tools', entries: tools, choose, dismiss });
+}
+
+export function createToolWheel(stage, { label, entries, choose, dismiss, boundsTarget = stage }) {
   const menu = document.createElement('div');
   menu.className = 'engineering-wheel';
   menu.hidden = true;
-  const ring = svg('svg', { viewBox: '0 0 300 300', role: 'menu', 'aria-label': 'Face tools' });
-  const items = tools.map(([tool, title, icon, planar], index) => {
-    const angle = -Math.PI / 2 + index * Math.PI / 4;
+  const ring = svg('svg', { viewBox: '0 0 300 300', role: 'menu', 'aria-label': label });
+  const arc = 2 * Math.PI / entries.length;
+  const items = entries.map(([tool, title, icon, planar], index) => {
+    const angle = -Math.PI / 2 + index * arc;
     const [x, y] = polar(102, angle);
     const button = svg('g', { role: 'menuitem', tabindex: '-1', 'aria-label': title, 'data-face-tool': tool });
     const caption = svg('text', { x, y: y + 20 });
     button.style.setProperty('--wheel-order', index);
     caption.textContent = title;
-    button.append(svg('path', { class: 'engineering-wedge', d: wedge(angle - .378, angle + .378) }),
+    button.append(svg('path', { class: 'engineering-wedge', d: wedge(angle - arc / 2 + .015, angle + arc / 2 - .015) }),
       svg('path', { class: 'engineering-wheel-icon', d: icon, transform: 'translate(' + (x - 11) + ' ' + (y - 11) + ') scale(.92)' }), caption);
     button.addEventListener('click', () => { if (button.getAttribute('aria-disabled') !== 'true') choose(tool); });
     ring.append(button);
     return { button, planar };
   });
-  const center = svg('g', { role: 'menuitem', tabindex: '-1', 'aria-label': 'Close face tools' });
+  const center = svg('g', { role: 'menuitem', tabindex: '-1', 'aria-label': 'Close ' + label.toLowerCase() });
   center.append(svg('circle', { cx: 150, cy: 150, r: 36 }), svg('path', { d: 'M144 144l12 12m0-12-12 12' }));
   center.addEventListener('click', dismiss);
   ring.append(center);
@@ -69,13 +74,13 @@ export function createEngineeringWheel(stage, choose, dismiss) {
       closing = setTimeout(() => { if (menu.inert) menu.hidden = true; }, 135);
     },
     open(clientX, clientY, flat) {
-      const rect = stage.getBoundingClientRect();
+      const rect = boundsTarget.getBoundingClientRect(), parent = stage.getBoundingClientRect();
       const size = Math.min(310, rect.width - 16, rect.height - 16);
       if (size < 120) return false;
       const radius = size / 2;
       menu.style.width = size + 'px';
-      menu.style.left = Math.max(radius + 8, Math.min(rect.width - radius - 8, clientX - rect.x)) + 'px';
-      menu.style.top = Math.max(radius + 8, Math.min(rect.height - radius - 8, clientY - rect.y)) + 'px';
+      menu.style.left = rect.x - parent.x + Math.max(radius + 8, Math.min(rect.width - radius - 8, clientX - rect.x)) + 'px';
+      menu.style.top = rect.y - parent.y + Math.max(radius + 8, Math.min(rect.height - radius - 8, clientY - rect.y)) + 'px';
       for (const { button, planar } of items) button.setAttribute('aria-disabled', String(Boolean(planar && !flat)));
       clearTimeout(closing);
       menu.classList.remove('is-opening', 'is-closing');

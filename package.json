@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.73.0",
+  "version": "0.74.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Workbench sidebars now match the detached, rounded cards and prominent headings in the circuit views.",
-    "Tutorials use a vertical workspace list with keyboard navigation and animated lessons on the right.",
-    "The 3018-PRO CNC reference now has a four-slot aluminum bed, a Bakelite frame, and reworked moving axes and spindle."
+    "Drag the edges of workbench sidebars to resize them. Each workspace remembers its own widths.",
+    "Sculpt strokes commit on release. The brush catalog previews surface, additive, subtractive, and whole-body tools.",
+    "3D Modeling has an animated sculpt wheel with axis-based morphs, including stretch, shear, waist, and ripple."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

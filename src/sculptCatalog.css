@@ -1,0 +1,31 @@
+.sculpt-catalog { display: grid; gap: 7px; margin-block: 7px 10px; }
+.sculpt-catalog-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+.sculpt-catalog-tabs button { padding: 4px; min-width: 0; font-size: 11px; }
+.sculpt-brush-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 66px), 1fr)); gap: 4px; }
+.sculpt-brush-card {
+  min-width: 0; padding: 5px 3px; border: 1px solid #d6e8e4; border-radius: 7px;
+  background: #f7fcfa; color: #295e53; font: inherit; font-size: 11px; font-weight: 650; line-height: 1.2;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.sculpt-brush-card:is(:hover, :focus-visible), .sculpt-catalog-tabs button[aria-pressed=true],
+.sculpt-brush-card[aria-pressed=true] { border-color: #9dcbbf; background: #dcefe9; color: #18574b; }
+.sculpt-brush-preview { min-height: 114px; padding: 5px 8px; border: 1px solid #cce5de; border-radius: 10px; background: #edf7f3; color: #205a4f; }
+.sculpt-brush-preview svg { display: block; width: 100%; max-height: 61px; fill: none; stroke-width: .8; }
+.sculpt-brush-preview strong, .sculpt-brush-preview p { display: block; font-size: 11px; line-height: 1.3; }
+.sculpt-brush-preview p { margin: 3px 0 2px; }
+.sculpt-demo-before { stroke: #718e88; }
+.sculpt-demo-arrow { stroke: #527d73; stroke-width: 1.25; }
+.sculpt-demo-result { stroke: #218172; animation: sculpt-card-preview 220ms ease-out both; transform-origin: 76% 50%; }
+.sculpt-demo-stamp { fill: #428e7a55; stroke: #287c68; stroke-width: 1.2; }
+[data-volume=carve] .sculpt-demo-stamp { fill: #af554b53; stroke: #a75043; stroke-dasharray: 2 1; }
+#modelSculptAxis { display: flex; align-items: center; gap: 5px; }
+#modelSculptAxis[hidden] { display: none; }
+#modelSculptAxis button { padding: 3px 9px; }
+#modelSculptAxis button[aria-pressed=true] { background: #dcefe9; border-color: #9dcbbf; }
+#modelSculptFields { grid-template-columns: minmax(0, 1fr); }
+#modelSculptFields label { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
+#modelSculptFields .numeric-slider { grid-template-columns: minmax(22px, 1fr) clamp(34px, 32%, 47px); }
+#modelSculpt [hidden] { display: none; }
+#modelViewport[data-brushing] .studio-canvas { cursor: crosshair; }
+@keyframes sculpt-card-preview { from { opacity: .35; transform: scale(.88); } }
+[data-interface-motion=reduced] .sculpt-demo-result { animation: none; }

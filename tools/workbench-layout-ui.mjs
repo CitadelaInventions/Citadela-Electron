@@ -15,12 +15,13 @@ const views = {
   project: ['Files', 'Collaboration'], chat: ['Rooms'], browser: ['Browser tabs'],
 };
 let app;
+const launch = () => electron.launch({
+  executablePath: executable ?? path.join(root, 'node_modules/electron/dist/electron.exe'),
+  args: [...(executable ? [] : ['.']), `--user-data-dir=${profile}`], cwd: root,
+});
 try {
-  app = await electron.launch({
-    executablePath: executable ?? path.join(root, 'node_modules/electron/dist/electron.exe'),
-    args: [...(executable ? [] : ['.']), `--user-data-dir=${profile}`], cwd: root,
-  });
-  const page = await firstWorkspaceWindow(app);
+  app = await launch();
+  let page = await firstWorkspaceWindow(app);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(() => document.body?.dataset.startup === 'ready');
   await page.locator('#openWorkspaceOptions').click();
@@ -80,6 +81,37 @@ try {
       await control.click();
     }
   }
+  await page.locator('#schematicTab').click();
+  const propertyWidth = () => page.locator('#workspaceProperties').evaluate((node) => node.offsetWidth);
+  const waitForWidth = (width) => page.waitForFunction((expected) => document.querySelector('#workspaceProperties').offsetWidth === expected, width);
+  const splitter = page.getByRole('separator', { name: 'Resize Properties', exact: true });
+  const baseWidth = await propertyWidth();
+  const handle = await splitter.boundingBox();
+  const edge = handle.x + handle.width / 2, mid = handle.y + handle.height / 2;
+  await page.mouse.move(edge, mid);
+  await page.mouse.down();
+  await page.mouse.move(edge - 48, mid);
+  assert.ok(await propertyWidth() >= baseWidth + 40, 'The viewport resizes during the drag');
+  await page.mouse.move(edge - 106, mid);
+  await page.mouse.up();
+  const customWidth = await propertyWidth();
+  assert.ok(customWidth >= baseWidth + 95);
+  await page.locator('#previewTab').click();
+  await waitForWidth(baseWidth);
+  await page.locator('#schematicTab').click();
+  await waitForWidth(customWidth);
+  const toggle = controls.getByRole('button', { name: 'Properties', exact: true });
+  await toggle.click();
+  await splitter.waitFor({ state: 'hidden' });
+  await toggle.click();
+  await waitForWidth(customWidth);
+  await splitter.press('ArrowLeft');
+  await waitForWidth(customWidth + 10);
+  await app.close();
+  app = await launch();
+  page = await firstWorkspaceWindow(app);
+  await page.locator('#schematicTab').click();
+  await waitForWidth(customWidth + 10);
   await page.locator('#openTutorials').click();
   const tutorials = page.getByRole('dialog', { name: 'Tutorials', exact: true });
   const topics = tutorials.getByRole('tablist', { name: 'Tutorial workspaces' });

@@ -1,4 +1,5 @@
 import { motionEnabled } from './interfaceMotion.js';
+import { installWorkspaceSplitters } from './workspaceSplitters.js';
 import './workspacePanels.css';
 
 const components = ['Components', '#workspaceComponents'];
@@ -27,6 +28,7 @@ const fileKey = (view, selector) => `${view === 'schematic' ? 'preview' : view}/
 
 export function installWorkspaceMotion(workspace, controls) {
   const stage = workspace.querySelector('.stage');
+  const setupSplitters = installWorkspaceSplitters(workspace);
   let saved = {}, current = [], active, pending, serial = 0;
   try {
     saved = JSON.parse(localStorage.getItem(storage) || '{}') ?? {};
@@ -77,6 +79,7 @@ export function installWorkspaceMotion(workspace, controls) {
       });
       return button;
     }));
+    setupSplitters(modular && view === 'ide' ? 'ide-simulation' : view, ready);
   }
   const observer = new MutationObserver((records) => {
     if (pending || active === 'ide' && records.some(({ target, attributeName }) => target === stage && attributeName === 'data-ide-view')) apply(active, true);

@@ -11,7 +11,8 @@ import { solidCatalog, solidGeometry, solidThumbnail, supportsSolidDetail } from
 import { applyVertexEdits, vertexGroups, writeVertex } from './solidVertices.js';
 import { meshGeometry, modelExtensions, readSolidFiles } from './solidImport.js';
 import { archiveSolidBodies, MAX_MESH_COORDINATES, restoreMesh, writeSolidWorkspace } from './solidArchive.js';
-import { bakeSculpt, brushes, globalBrush, sculptMesh, sculptPositions } from './solidSculpt.js';
+import { installModelSculpt } from './modelSculpt.js';
+import { createModelWheel } from './modelWheel.js';
 import { grabCanvas } from './workspaceMedia.js';
 import { createFaceResizer } from './solidFaceResize.js';
 import { createSurfacePicker, ensureSurfaceUV, surfaceCatalog, surfaceMaterial } from './surfaceMaterials.js';
@@ -184,6 +185,7 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       <button class="pcb-tool" type="button" role="tab" id="modelSculptTab" aria-selected="false" aria-controls="modelSculpt" data-model="sculpt">Sculpt</button>
     </div>
     <div class="studio-fields"><label>Active body <select name="body"></select></label><output class="model-selection-count" aria-live="polite"></output></div>
+    <button class="pcb-tool" type="button" data-model="morph-wheel" aria-haspopup="menu" title="Right-click a body or press M in the viewport">Morph wheel</button>
     <div id="modelObjects" role="tabpanel" aria-labelledby="modelObjectsTab">
     <div class="studio-actions" aria-label="Transform tool">
       <button class="pcb-tool" data-model="translate" aria-pressed="true">Move</button><button class="pcb-tool" data-model="scale" aria-pressed="false">Resize</button>
@@ -207,10 +209,13 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       <div class="studio-actions"><button class="pcb-tool" data-model="reset-vertices">Reset vertex edits</button></div>
     </div>
     <div id="modelSculpt" role="tabpanel" aria-labelledby="modelSculptTab" hidden>
-      <div class="studio-fields"><label>Tool<select name="sculpt-tool" aria-label="Sculpt tool">${Object.entries(brushes).map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select></label>
-      <label>Brush radius <output data-sculpt-radius>36%</output><input name="sculpt-radius" aria-label="Brush radius" type="range" min="5" max="110" value="36"></label>
-      <label>Strength <output data-sculpt-strength>40%</output><input name="sculpt-strength" aria-label="Sculpt strength" type="range" min="-100" max="100" value="40"></label></div>
-      <p data-sculpt-guide>Point at a surface to preview a brush. Click to hold the preview and adjust it before applying.</p>
+      <div class="sculpt-catalog"></div>
+      <div id="modelSculptAxis" aria-label="Morph axis" role="group" hidden><span>Axis</span>
+      ${['X', 'Y', 'Z'].map((label, axis) => `<button class="pcb-tool" type="button" data-sculpt-axis="${axis}" aria-pressed="${axis === 1}">${label}</button>`).join('')}</div>
+      <div class="studio-fields" id="modelSculptFields">
+      <label>Radius (%) <input name="sculpt-radius" aria-label="Brush radius" type="range" min="5" max="110" value="36"></label>
+      <label>Strength (%) <input name="sculpt-strength" aria-label="Sculpt strength" type="range" min="-100" max="100" value="40"></label></div>
+      <p data-sculpt-guide role="status">Hold and drag on a body. Release to apply the stroke.</p>
       <div class="studio-actions"><button class="pcb-tool pcb-route-tool" data-model="sculpt-apply" disabled>Apply sculpt</button>
       <button class="pcb-tool" data-model="sculpt-cancel">Clear preview</button>
       <button class="pcb-tool" data-model="sculpt-undo" disabled>Undo sculpt</button></div>
@@ -281,7 +286,7 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
   const selectionBox = document.createElement('div');
   selectionBox.className = 'model-selection-box'; selectionBox.hidden = true;
   model.append(selectionBox);
-  let bodies = [], selected, mode = 'objects', tool = 'translate', vertex = null, ghost, placement, movedGizmo = false;
+  let bodies = [], selected, mode = 'objects', tool = 'translate', vertex = null, ghost, placement, movedGizmo = false, sculpt;
   let selection = new Set();
   let windPaused = false, modelRevision = 0, windKey, areaKey, area;
   const get = () => bodies.find(({ id }) => id === selected);
@@ -290,15 +295,13 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
     const previous = selected;
     selection = new Set(ids.filter(Boolean));
     selected = selection.has(primary) ? primary : [...selection].at(-1);
-    if (previous !== selected && sculptPreview) clearSculpt();
+    if (previous !== selected) sculpt?.reset();
     vertex = null;
   }
   const snapshot = () => ({ bodies, air: { ...Object.fromEntries([...aeroFields.map(([key]) => key), 'tracers']
     .map((key) => [key, slider(key).valueAsNumber])), particleRay: raySwitch.checked } });
   const portable = () => ({ ...snapshot(), bodies: archiveSolidBodies(bodies) });
   const persist = () => { void writeSolidWorkspace(portable()).catch(() => report('Save the CI2E project to keep its large meshes.')); };
-  const sculptHistory = [];
-  let sculptPreview, sculptSource, sculptPoint, sculptPinned = false, sculptFrame, sculptPointer;
   const showTextures = createSurfacePicker((texture, id) => {
     const body = bodies.find((item) => item.id === id);
     if (!body) return;
@@ -638,8 +641,7 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
   }
   function load(data) {
     cancelPlacement();
-    clearSculpt();
-    sculptHistory.length = 0;
+    sculpt.clearHistory();
     const budget = { left: 80 };
     bodies = Array.isArray(data?.bodies) ? data.bodies.slice(0, 32).map((body) => normalizeBody(body, 0, budget)).filter(Boolean) : [];
     choose([bodies[0]?.id]);
@@ -718,7 +720,6 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
     }
   }
   function setMode(next) {
-    if (next !== mode && mode === 'sculpt') clearSculpt();
     if (['vertices', 'sculpt'].includes(next) && selection.size > 1) { choose([selected]); rebuild(); }
     mode = next;
     for (const [name, id] of [['objects', 'Objects'], ['vertices', 'Vertices'], ['sculpt', 'Sculpt']]) {
@@ -726,79 +727,8 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       model.querySelector(`#model${id}`).hidden = name !== mode;
     }
     refreshTools(); view.render();
-    if (next === 'sculpt' && globalBrush(field('sculpt-tool').value)) queueSculpt();
+    sculpt.setActive(next === 'sculpt');
   }
-  const sculptNotice = (message) => { model.querySelector('[data-sculpt-guide]').textContent = message; };
-  const sculptButton = (name) => model.querySelector(`[data-model="sculpt-${name}"]`);
-  function clearSculpt() {
-    cancelAnimationFrame(sculptFrame); sculptFrame = undefined;
-    if (sculptPreview) {
-      view.scene.remove(sculptPreview);
-      sculptPreview.geometry.dispose(); sculptPreview.material.dispose();
-    }
-    sculptSource = sculptPreview = sculptPoint = sculptPointer = undefined;
-    sculptPinned = false;
-    sculptButton('apply').disabled = true;
-    sculptButton('undo').disabled = !sculptHistory.length;
-    sculptNotice('Point at a surface to preview a brush. Click to hold the preview before applying.');
-  }
-  function paintSculpt() {
-    sculptFrame = undefined;
-    if (mode !== 'sculpt' || model.hidden) return;
-    const body = get(), part = mesh(), brush = field('sculpt-tool').value, whole = globalBrush(brush);
-    if (!part || !body || !whole && !sculptPoint) return;
-    try {
-      if (sculptSource?.geometry !== part.geometry || sculptSource.whole !== whole) {
-        sculptSource = { geometry: part.geometry, whole, values: sculptMesh(part.geometry, brush) };
-      }
-      const { center, normal } = sculptPoint ?? {};
-      const coords = sculptPositions(sculptSource.values, brush, { center, normal, scale: body.size,
-        radius: field('sculpt-radius').valueAsNumber / 100, strength: field('sculpt-strength').valueAsNumber / 100 });
-      if (!sculptPreview) {
-        sculptPreview = new THREE.Mesh(new THREE.BufferGeometry(),
-          new THREE.MeshStandardMaterial({ color: '#1fae9c', emissive: '#157e76', emissiveIntensity: .34,
-            transparent: true, opacity: .73, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
-            side: THREE.DoubleSide }));
-        sculptPreview.renderOrder = 6;
-        view.scene.add(sculptPreview);
-      }
-      const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(coords, 3));
-      geometry.computeVertexNormals();
-      sculptPreview.geometry.dispose(); sculptPreview.geometry = geometry;
-      sculptPreview.position.copy(part.position); sculptPreview.quaternion.copy(part.quaternion); sculptPreview.scale.copy(part.scale);
-      sculptButton('apply').disabled = false;
-      sculptNotice(whole || sculptPinned ? 'Preview ready. Adjust the tool or apply the change.' : 'Click to hold this preview, or adjust the brush.');
-      view.render();
-    } catch (error) { clearSculpt(); report(error.message); view.render(); }
-  }
-  function queueSculpt() { if (!sculptFrame) sculptFrame = requestAnimationFrame(paintSculpt); }
-  function aimSculpt(event) {
-    const part = mesh(), body = get();
-    if (!part || !body) return false;
-    setRay(event);
-    const hit = ray.intersectObject(part, false)[0];
-    if (!hit?.face) return false;
-    const normal = hit.face.normal.clone().divide(new THREE.Vector3(...body.size)).normalize().toArray();
-    sculptPoint = { center: part.worldToLocal(hit.point.clone()).toArray(), normal };
-    queueSculpt();
-    return true;
-  }
-  function applySculpt() {
-    if (!sculptPreview || !get() || !mesh()) return;
-    const body = get(), value = bakeSculpt(sculptPreview.geometry.attributes.position.array, mesh(), body);
-    sculptHistory.push(body);
-    if (sculptHistory.length > 6) sculptHistory.shift();
-    bodies = bodies.map((existing) => existing === body ? value : existing);
-    clearSculpt(); rebuild(); persist();
-    sculptNotice('Sculpt applied. Choose another brush or undo the last sculpt.');
-  }
-  for (const name of ['sculpt-tool', 'sculpt-radius', 'sculpt-strength']) field(name).addEventListener('input', () => {
-    const whole = globalBrush(field('sculpt-tool').value);
-    field('sculpt-radius').disabled = whole;
-    for (const key of ['radius', 'strength']) model.querySelector(`[data-sculpt-${key}]`).textContent = field('sculpt-' + key).value + '%';
-    if (whole || sculptPoint) queueSculpt();
-    else if (sculptPreview) { clearSculpt(); view.render(); }
-  });
   function moveVertex(point) {
     const part = mesh(), body = get();
     if (!part || !body || vertex === null) return;
@@ -875,7 +805,7 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       try { startPlacement({ shape, name, size }); } catch (error) { report(error.message); }
       return;
     }
-    if (!action) return;
+    if (!action || action.startsWith('sculpt-')) return;
     const body = get(), other = bodies.find(({ id }) => id === field('operand').value);
     try {
       report();
@@ -886,16 +816,8 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       if (action === 'close-catalog') { catalog.close(); return; }
       if (action === 'textures' && get()) { showTextures(get().id, get().texture); return; }
       if (action === 'import') { field('mesh-file').click(); return; }
+      if (action === 'morph-wheel') { showModelWheel(); return; }
       if (['objects', 'vertices', 'sculpt'].includes(action)) { cancelPlacement(); setMode(action); return; }
-      if (action === 'sculpt-apply') { applySculpt(); return; }
-      if (action === 'sculpt-cancel') { clearSculpt(); view.render(); return; }
-      if (action === 'sculpt-undo') {
-        const previous = sculptHistory.pop();
-        if (previous && bodies.some(({ id }) => id === previous.id)) {
-          bodies = bodies.map((body) => body.id === previous.id ? previous : body); choose([previous.id]);
-        }
-        clearSculpt(); rebuild(); persist(); return;
-      }
       if (['translate', 'scale', 'rotate'].includes(action)) {
         tool = action;
         for (const name of ['translate', 'scale', 'rotate']) model.querySelector(`[data-model="${name}"]`).setAttribute('aria-pressed', String(name === tool));
@@ -988,6 +910,49 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       1 - (event.clientY - rect.y) * 2 / rect.height), view.camera);
     return rect;
   }
+  function pickBody(event, part) {
+    setRay(event);
+    return part ? ray.intersectObject(part, false)[0] : ray.intersectObjects(models.children)[0];
+  }
+  sculpt = installModelSculpt({
+    model, view, get, mesh, pick: pickBody, select: (id) => selectVisible([id]), report,
+    replace(value) {
+      if (!bodies.some(({ id }) => id === value.id)) return;
+      bodies = bodies.map((existing) => existing.id === value.id ? value : existing);
+      if (selected !== value.id) choose([value.id]);
+      rebuild(); persist();
+    },
+  });
+  const wheel = createModelWheel(model, modelStage, (brush) => {
+    cancelPlacement();
+    setMode('sculpt');
+    sculpt.choose(brush);
+  });
+  function showModelWheel(event) {
+    const hit = event && pickBody(event);
+    if (hit && hit.object !== mesh()) selectVisible([hit.object.userData.body]);
+    if (!get()) { report('Place or select a body to open the morph wheel.'); return; }
+    const rect = modelStage.getBoundingClientRect();
+    wheel.open(event?.clientX ?? rect.left + rect.width / 2, event?.clientY ?? rect.top + rect.height / 2);
+  }
+  let contextStart;
+  modelStage.addEventListener('pointerdown', (event) => {
+    if (event.button === 2) contextStart = [event.clientX, event.clientY];
+  }, true);
+  modelStage.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    if (placement || contextStart && Math.hypot(event.clientX - contextStart[0], event.clientY - contextStart[1]) > 7) return;
+    showModelWheel(event);
+  });
+  model.addEventListener('pointerdown', (event) => {
+    if (wheel.opened && !event.target.closest('.engineering-wheel')) wheel.close();
+  }, true);
+  modelStage.addEventListener('keydown', (event) => {
+    if (event.key.toLowerCase() === 'm' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      showModelWheel();
+    }
+  });
   function previewPlacement(event) {
     setRay(event);
     const point = ray.ray.intersectPlane(plane, new THREE.Vector3());
@@ -1050,33 +1015,13 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
     persist();
   });
   modelStage.addEventListener('pointerleave', () => { if (ghost) { ghost.visible = false; view.render(); } });
-  modelStage.addEventListener('pointermove', (event) => {
-    if (mode === 'sculpt' && !globalBrush(field('sculpt-tool').value) &&
-        (!sculptPinned && event.buttons === 0 || event.pointerId === sculptPointer)) aimSculpt(event);
-  });
-  modelStage.addEventListener('pointerdown', (event) => {
-    if (mode !== 'sculpt' || event.button !== 0 || globalBrush(field('sculpt-tool').value)) return;
-    setRay(event);
-    const hit = ray.intersectObjects(models.children)[0];
-    if (!hit) return;
-    if (hit.object !== mesh()) {
-      clearSculpt(); selectVisible([hit.object.userData.body]);
-    }
-    if (!aimSculpt(event)) return;
-    sculptPointer = event.pointerId; sculptPinned = true;
-    modelStage.setPointerCapture(event.pointerId);
-    event.preventDefault(); event.stopImmediatePropagation();
-  }, true);
-  modelStage.addEventListener('lostpointercapture', () => { sculptPointer = undefined; });
   modelStage.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
     movedGizmo = gizmo.dragging;
     selectionPoint = [event.clientX, event.clientY];
   });
   modelStage.addEventListener('pointerup', (event) => {
-    if (mode === 'sculpt') {
-      sculptPointer = undefined; selectionPoint = null; return;
-    }
+    if (mode === 'sculpt') { selectionPoint = null; return; }
     if (event.button === 0 && marquee) {
       const { x, y, extend } = marquee, rect = modelStage.getBoundingClientRect();
       stopMarquee();
@@ -1118,8 +1063,9 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       marqueeHeld = true; event.preventDefault(); modelStage.focus({ preventScroll: true });
     }
     if (event.key === 'Escape') {
+      if (wheel.opened) { event.stopPropagation(); wheel.close(true); return; }
       stopMarquee();
-      if (mode === 'sculpt') { clearSculpt(); view.render(); }
+      if (mode === 'sculpt') { sculpt.reset(); view.render(); }
       if (placement) { cancelPlacement(); report(); refreshTools(); view.render(); }
     }
   }, true);
@@ -1239,5 +1185,5 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       if (viewName === 'aero') { wind(true); return flowView.capture(); }
       return view.capture();
     },
-    show() { view.render(); wind(); }, hide() { clearSculpt(); stopFiring(); tracers.suspend(); } };
+    show() { view.render(); wind(); }, hide() { wheel.close(); sculpt.suspend(); stopFiring(); tracers.suspend(); } };
 }

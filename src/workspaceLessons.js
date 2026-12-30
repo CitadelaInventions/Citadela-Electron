@@ -80,6 +80,8 @@ const lessons = {
     ['Adjust dimensions', 'Resize', 'Drag a face handle to resize one side. Hold Alt to move both opposite faces or Shift to scale uniformly. Shape detail controls the triangle count.'],
     ['Combine solids', 'Union', 'Ctrl-click bodies or hold Tab and drag a box to select several. Union combines them, Subtract cuts from the active body, and Separate restores the members of a combined body.'],
     ['Edit vertices', 'Vertices', 'Select a corner and drag the arrows. Welded corners stay together. Changing topology detail is available before editing vertices.'],
+    ['Sculpt and carve a body', 'Sculpt', 'Hover over a brush in the catalog to see its effect. Brush across the body and release to apply. Use Add volume or Carve volume to build solid material or cut it away. Undo sculpt restores the previous shape.'],
+    ['Morph a whole body', 'Morph wheel', 'Right-click the body or press M with the canvas focused to open the wheel. Choose a morph and an axis, then drag horizontally over the body to adjust it. Release to keep the result.'],
     ['Generate a model', 'AI Shape Builder', 'Describe your model to a local Ollama model. Review the generated shape program, change dimensions in the code, and validate the 3D preview before adding it.'],
     ['Export geometry', 'Export mesh', 'Review the model scale and pick a mesh format. The editable solid geometry is also stored with the project.'],
   ]],
