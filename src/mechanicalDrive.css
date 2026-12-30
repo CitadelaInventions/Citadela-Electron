@@ -1,0 +1,24 @@
+.mechanical-drive {
+  display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 8px;
+  margin-bottom: 9px; padding: 8px; border: 1px solid #cfe4df; border-radius: 12px; background: #edf7f3;
+}
+.mechanical-drive > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mechanical-drive > div button { min-height: 23px; padding: 3px 6px; font-size: 11px; }
+.mechanical-source { flex-basis: 100%; color: #295e53; font-size: 11px; margin-block-start: 2px; }
+.mechanical-knob {
+  display: grid; place-items: center; width: 54px; aspect-ratio: 1; cursor: grab; touch-action: none;
+  border: 1px solid #a2c6bb; border-radius: 50%; padding: 3px; background: #f8fffc;
+  box-shadow: inset 0 0 0 3px #dceee8, 0 2px 6px #274c3d22;
+}
+.mechanical-knob:active { cursor: grabbing; }
+.mechanical-knob span {
+  width: 82%; aspect-ratio: 1; border-radius: 50%; rotate: var(--gear-knob-angle, 0rad);
+  background: radial-gradient(circle, #c2dfd7 55%, #9acabd 58%, #bfe0d5 73%);
+  box-shadow: inset 0 1px 5px #356b5b3b; pointer-events: none;
+}
+.mechanical-knob span::after {
+  content: ''; display: block; width: 4px; height: 10px; margin: 3px auto 0;
+  border-radius: 3px; background: #207462;
+}
+#mechanicalViewport .studio-tools label[hidden] { display: none; }
+.mechanical-turning .gear-contact-stress { display: none; }

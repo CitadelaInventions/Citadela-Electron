@@ -3,8 +3,9 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { networkInterfaces } = require('node:os');
 const { randomBytes, randomInt, createHash } = require('node:crypto');
-const { ipcMain, dialog, app } = require('electron');
+const { ipcMain, dialog, app, shell } = require('electron');
 const { makeRooms, rooms: roomNames, canEnter, policy } = require('./workflowRooms.cjs');
+const { createWorkflowDiscovery, workflowOrigin } = require('./workflowDiscovery.cjs');
 
 const rosterLimit = 50, maximum = 88 * 1024 ** 2, dormant = 90_000;
 const token = () => randomBytes(24).toString('base64url');
@@ -100,7 +101,8 @@ function createSharedProject(entries = []) {
 
 function bindCitadelaWorkflow(getWindow, trusted, machine) {
   const staticRoot = path.join(__dirname, '..', 'dist');
-  let server, endpoint, secret, project, rooms, projectId, starting = false, transfers = 0, activeAi = 0;
+  let server, listenerOrigin, endpoint, secret, project, rooms, projectId, starting = false, transfers = 0, activeAi = 0;
+  const discovery = createWorkflowDiscovery(adapters, () => endpoint);
   const users = new Map(), pending = new Map(), sockets = new Set();
   const attempts = new Map();
   let failures = [], devicePermissions = {}, trustWrites = Promise.resolve(), chatWrites = Promise.resolve();
@@ -146,14 +148,15 @@ function bindCitadelaWorkflow(getWindow, trusted, machine) {
     win.webContents.send('workflow:cnc-review', person.name);
     return true;
   }
-  function stop() {
+  function stop(closeListener = false) {
     const prior = server;
     if (rooms) chatWrites = rooms.flush().catch(() => {});
-    server = endpoint = secret = project = rooms = projectId = undefined;
+    endpoint = secret = project = rooms = projectId = undefined;
     attempts.clear(); failures = [];
     users.clear();
     for (const work of pending.values()) work.finish(undefined, 'The workflow was stopped.');
-    if (prior) {
+    if (closeListener && prior) {
+      server = listenerOrigin = undefined;
       prior.close();
       for (const socket of sockets) socket.destroy();
     }
@@ -183,6 +186,7 @@ function bindCitadelaWorkflow(getWindow, trusted, machine) {
     let filename;
     if (landing) filename = path.join(__dirname, 'workflow', landing);
     else {
+      if (route === '/workbench/' && !user) { res.writeHead(303, { Location: '/?left=1' }).end(); return; }
       if (!user || user.state === 'waiting') fail(401, 'Join the workflow first.');
       const relative = route === '/workbench/' ? 'index.html' : route.slice('/workbench/'.length);
       if (!route.startsWith('/workbench/') || !/^[a-z0-9._/-]+$/i.test(relative) || relative.split('/').some((part) => !part || part.startsWith('.'))) fail(404, 'Not found.');
@@ -248,15 +252,23 @@ function bindCitadelaWorkflow(getWindow, trusted, machine) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; frame-src http: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-    if (!endpoint || req.headers.host !== new URL(endpoint).host) fail(404, 'Not found.');
+    if (!listenerOrigin || req.headers.host !== new URL(listenerOrigin).host) fail(404, 'Not found.');
     const route = req.url.split('?')[0], user = current(req);
-    if (req.method === 'POST' && req.headers.origin !== endpoint) fail(403, 'Open the workflow from its invitation link.');
+    if (req.method === 'POST' && req.headers.origin !== listenerOrigin) fail(403, 'Open the workflow from its invitation link.');
+    if (req.method === 'GET' && route === '/api/lobby') {
+      reply(res, 200, { hosting: Boolean(endpoint), hosts: discovery.list() }); return;
+    }
     if (req.method === 'POST' && route === '/api/join') {
-      if (user) { user.seen = Date.now(); reply(res, 200, { state: user.state }); return; }
+      if (!endpoint) fail(409, 'This host has not started a Workflow session.');
       const input = await readJson(req, 2048);
+      if (user && input?.rejoin !== true) { user.seen = Date.now(); reply(res, 200, { state: user.state }); return; }
       const name = typeof input?.name === 'string' ? input.name.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 45) : '';
       checkPin(req, input?.code);
       if (!name) fail(400, 'Enter a display name.');
+      if (user) {
+        users.delete(user.session);
+        for (const work of pending.values()) if (work.user === user) work.finish(undefined, 'The collaborator rejoined.');
+      }
       detail();
       if (users.size >= rosterLimit) fail(429, 'This workspace has 50 participants.');
       const session = token();
@@ -327,15 +339,24 @@ function bindCitadelaWorkflow(getWindow, trusted, machine) {
   ipcMain.handle('workflow:host', async (event, name, input) => {
     if (!trusted(event)) fail(403, 'Open Project in Citadela.');
     if (name === 'status') return detail();
+    if (name === 'discover') return { hosts: discovery.list() };
+    if (name === 'join-browser') {
+      const origin = workflowOrigin(input?.address);
+      if (!origin) fail(400, 'Enter a local Workflow address.');
+      const url = new URL(origin);
+      const nick = String(input?.nickname ?? '').trim().slice(0, 45);
+      if (nick) url.searchParams.set('nick', nick);
+      await shell.openExternal(url.href);
+      return true;
+    }
     if (name === 'start') {
-      if (server || starting) fail(409, 'A workflow is already open.');
+      if (endpoint || starting) fail(409, 'A workflow is already open.');
       if (!adapters().some(({ address }) => address === input.address) || !Array.isArray(input.files)) fail(400, 'Choose a LAN address.');
       starting = true;
-      const next = http.createServer({ requestTimeout: 45_000, headersTimeout: 12_000, maxHeaderSize: 8192 }, (req, res) => {
+      if (listenerOrigin && new URL(listenerOrigin).hostname !== input.address) stop(true);
+      const next = server ?? http.createServer({ requestTimeout: 45_000, headersTimeout: 12_000, maxHeaderSize: 8192 }, (req, res) => {
         void handle(req, res).catch((error) => { if (!res.headersSent) reply(res, error.status ?? 400, { error: error.message }); });
       });
-      next.maxConnections = 300;
-      next.on('connection', (socket) => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
       try {
         project = createSharedProject(input.files);
         const plan = project.file('planning/board.json')?.value;
@@ -351,18 +372,25 @@ function bindCitadelaWorkflow(getWindow, trusted, machine) {
           next.once('error', reject);
           next.listen(port, input.address, () => { next.removeListener('error', reject); resolve(); });
         });
-        try { await listen(8766); } catch (error) {
-          if (error.code !== 'EADDRINUSE') throw error;
-          await listen(0);
+        if (!server) {
+          next.maxConnections = 300;
+          next.on('connection', (socket) => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
+          try { await listen(8766); } catch (error) {
+            if (error.code !== 'EADDRINUSE') throw error;
+            await listen(0);
+          }
+          next.on('error', () => stop(true));
+          server = next;
+          listenerOrigin = `http://${input.address}:${next.address().port}`;
         }
         secret = pinCode();
-        server = next; endpoint = `http://${input.address}:${next.address().port}`;
-        next.on('error', stop);
+        endpoint = listenerOrigin;
+        discovery.announce();
       } finally { starting = false; }
       return detail();
     }
     if (name === 'stop') { stop(); return detail(); }
-    if (!server) fail(409, 'Start Citadela Workflow first.');
+    if (!endpoint) fail(409, 'Start Citadela Workflow first.');
     if (name === 'room') return rooms.state(rooms.owner, input ?? {});
     if (name === 'room-action') return rooms.act(rooms.owner, input ?? {}, project);
     if (name === 'review') return rooms.review(rooms.owner, input?.key);
@@ -398,7 +426,7 @@ function bindCitadelaWorkflow(getWindow, trusted, machine) {
     if (user.events.length >= 24) user.events.shift();
     user.events.push({ type, entry });
   });
-  app.on('will-quit', stop);
+  app.on('will-quit', () => { stop(true); discovery.close(); });
 }
 
 module.exports = { bindCitadelaWorkflow, createSharedProject };

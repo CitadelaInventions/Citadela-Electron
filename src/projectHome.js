@@ -1,6 +1,7 @@
 import './projectHome.css';
 import logo from './assets/citadela-logo.png';
 import { motionEnabled } from './interfaceMotion.js';
+import { createWorkflowLobby } from '../electron/workflow/join.js';
 
 export function installProjectHome({ create, open }) {
   const shell = document.querySelector('.app-shell');
@@ -21,6 +22,7 @@ export function installProjectHome({ create, open }) {
           </form>
         </div>
         <button type="button" class="project-home-open">Open project</button>
+        <button type="button" class="project-home-open" data-home-workflow hidden>Find Workflow hosts</button>
       </div>
       <details class="project-home-recent">
         <summary>Recent projects</summary>
@@ -45,6 +47,21 @@ export function installProjectHome({ create, open }) {
   const form = find('form'), start = find('.project-home-start'), input = form.elements.projectName;
   const picker = find('input[type=file]'), recent = find('details'), list = find('.project-home-recent-list');
   const status = find('output');
+  if (window.citadelaWorkflow) {
+    const connect = find('[data-home-workflow]');
+    connect.hidden = false;
+    connect.addEventListener('click', () => {
+      const dialog = document.createElement('dialog'), lobby = document.createElement('div'), close = document.createElement('button');
+      dialog.className = 'workflow-native-lobby';
+      dialog.setAttribute('aria-label', 'Find Workflow hosts');
+      close.className = 'pcb-tool'; close.type = 'button'; close.textContent = 'Close';
+      close.addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => dialog.remove(), { once: true });
+      dialog.append(lobby, close); document.body.append(dialog);
+      createWorkflowLobby(lobby, { native: window.citadelaWorkflow });
+      dialog.showModal();
+    });
+  }
   let busy = false;
   function expand(value) {
     home.classList.toggle('is-naming', value);

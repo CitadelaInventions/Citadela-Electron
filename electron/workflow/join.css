@@ -1,12 +1,38 @@
-:root { color-scheme: light; color: #204f45; font: 16px "Segoe UI", system-ui, sans-serif; background: #e6f4f0; }
-body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 18px; box-sizing: border-box;
-  background: radial-gradient(ellipse at 38% 5%, #fff, #d6ebe6); }
-main { width: min(335px, 100%); background: #fbfffd; border: 1px solid #b5d7cf; border-radius: 22px;
-  padding: clamp(18px, 6vw, 35px); box-sizing: border-box; box-shadow: 0 20px 70px #214e4025; animation: appear .24s ease both; }
-svg { color: #62939b; } h1 { margin: 8px 0 20px; font-size: 24px; letter-spacing: -.025em; }
-form, label { display: grid; gap: 8px; } label, p { font-size: 13px; } p { margin: 12px 0 0; }
-input, button { font: inherit; border-radius: 9px; padding: 9px; border: 1px solid #9dbfb4; min-width: 0; }
-input { background: #f9fefb; color: inherit; } button { color: white; background: #286f60; cursor: pointer; font-weight: 650; }
-button:disabled { opacity: .6; cursor: wait; } [hidden] { display: none; }
-@keyframes appear { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { main { animation: none; } }
+.workflow-landing, .workflow-lobby-cover {
+  margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 18px; box-sizing: border-box;
+  background: radial-gradient(ellipse at 38% 5%, #fff, #d6ebe6); font: 15px "Segoe UI", system-ui, sans-serif;
+}
+.workflow-lobby-cover { position: fixed; inset: 0; z-index: 9999; overflow: auto; }
+.workflow-session-ended .app-shell { display: none !important; }
+.workflow-lobby {
+  width: min(460px, 100%); background: #fbfffd; border: 1px solid #b5d7cf; border-radius: 22px;
+  padding: clamp(18px, 4vw, 29px); box-sizing: border-box; color: #204f45;
+  box-shadow: 0 20px 70px #214e4025; animation: workflow-lobby-appear .24s ease both;
+}
+.workflow-native-lobby { padding: 0; border: 0; max-width: calc(100vw - 24px); background: transparent; overflow: visible; }
+.workflow-native-lobby::backdrop { background: #1837407d; backdrop-filter: blur(2px); }
+.workflow-native-lobby > button { position: absolute; top: 10px; right: 12px; z-index: 1; }
+.workflow-lobby header, .workflow-lobby-heading { display: flex; align-items: center; gap: 12px; }
+.workflow-lobby-heading { justify-content: space-between; }
+.workflow-lobby h1 { margin: 0; font-size: 23px; letter-spacing: -.025em; }
+.workflow-lobby h2 { margin: 0; font-size: 15px; }
+.workflow-lobby header p { margin: 4px 0 0; }
+.workflow-lobby-mark { display: grid; place-items: center; width: 43px; height: 43px; border-radius: 14px; background: #e5f4ed; color: #247266; font-size: 26px; }
+.workflow-lobby section { margin-block: 18px 13px; padding: 10px; border: 1px solid #d5e8e2; border-radius: 12px; background: #f2faf7; }
+.workflow-lobby .workflow-hosts { display: grid; gap: 5px; max-height: 152px; overflow: auto; font-size: 12px; margin-top: 7px; }
+.workflow-lobby .workflow-hosts button { display: grid; gap: 2px; text-align: left; background: white; color: #204f45; padding: 6px 9px; }
+.workflow-lobby small { font-size: 11px; font-weight: normal; color: #4a766a; }
+.workflow-lobby form, .workflow-lobby label { display: grid; gap: 6px; margin: 0; }
+.workflow-lobby label { margin-bottom: 4px; }
+.workflow-lobby label, .workflow-lobby p, .workflow-lobby summary { font-size: 13px; }
+.workflow-lobby details { margin-top: 13px; }
+.workflow-lobby details form { margin-top: 8px; }
+.workflow-lobby button, .workflow-lobby input { font: inherit; border-radius: 9px; padding: 7px 9px; border: 1px solid #9dbfb4; min-width: 0; }
+.workflow-lobby input { background: #f9fefb; color: inherit; }
+.workflow-lobby button { color: white; background: #286f60; cursor: pointer; font-weight: 650; }
+.workflow-lobby button:hover { filter: brightness(.92); }
+.workflow-lobby .workflow-lobby-refresh { background: #e3f2eb; color: #204f45; padding: 4px 8px; font-size: 11px; }
+.workflow-lobby [hidden] { display: none !important; }
+.workflow-lobby .workflow-lobby-notice { background: #fbede0; color: #714c38; border-radius: 8px; padding: 8px; }
+@keyframes workflow-lobby-appear { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .workflow-lobby { animation: none; } }

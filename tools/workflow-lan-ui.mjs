@@ -56,7 +56,11 @@ try {
   const code = await controls.getByLabel('Workflow PIN').inputValue();
   assert.match(code, /^\d{6}$/);
   assert.equal(new URL(url).hash, '');
-  assert.equal((await fetch(origin + '/workbench/')).status, 401);
+  assert.equal((await fetch(origin + '/workbench/', { redirect: 'manual' })).status, 303);
+  const lobby = await fetch(origin + '/api/lobby').then((response) => response.json());
+  assert.equal(lobby.hosting, true);
+  assert.ok(lobby.hosts.some(({ address }) => address === origin));
+  assert.ok(lobby.hosts.every((host) => !('pin' in host) && !('users' in host)));
   assert.equal((await fetch(origin + '/api/join', { method: 'POST', headers: { Origin: 'https://other.invalid',
     'Content-Type': 'application/json' }, body: '{}' })).status, 403);
   browser = await chromium.launch({ executablePath: browserExe, headless: true, args: ['--enable-unsafe-swiftshader'] });
@@ -229,13 +233,22 @@ try {
   engineering.features.length = 2;
   assert.ok(await alex.evaluate(async (model) => (await window.engineeringCAD.run(model, 'build')).parts[0].volume, engineering));
   await controls.getByRole('button', { name: 'Disconnect Alex', exact: true }).click();
-  await alex.getByRole('button', { name: 'Workflow disconnected' }).waitFor();
+  await alex.getByText('Your connection ended. Select a host to join again.').waitFor();
+  assert.equal(await alex.locator('.app-shell').evaluate((node) => node.inert && node.hidden), true);
+  assert.equal(await alex.locator('.app-shell').isVisible(), false);
+  assert.equal(await alex.getByLabel('Display name').inputValue(), 'Alex');
+  await alex.getByRole('button', { name: /Available/ }).first().waitFor();
+  await alex.getByLabel('6-digit PIN').fill(String((Number(code) + 1) % 1000000).padStart(6, '0'));
+  await alex.getByRole('button', { name: 'Ask to join' }).click();
+  await alex.locator('.workflow-lobby [role=status]').filter({ hasText: 'Enter the current 6-digit PIN.' }).waitFor();
   const join = (name) => fetch(origin + '/api/join', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, code }) });
   for (let index = 0; index < 49; index++) assert.equal((await join('Waiting collaborator ' + index)).status, 200);
   assert.equal((await join('Over the limit')).status, 429);
   assert.deepEqual(errors, []);
   await controls.getByRole('button', { name: 'Stop Workflow' }).click();
+  await maya.getByText('Your connection ended. Select a host to join again.').waitFor();
+  assert.equal((await fetch(origin + '/api/lobby').then((response) => response.json())).hosting, false);
   await controls.getByRole('button', { name: 'Start Workflow', exact: true }).click();
   await invite.waitFor();
   await maya.goto(await invite.inputValue());
@@ -251,8 +264,11 @@ try {
   const downloaded = maya.waitForEvent('download');
   await maya.getByRole('button', { name: 'wiring.txt', exact: true }).click();
   assert.equal((await downloaded).suggestedFilename(), 'wiring.txt');
+  await maya.context().setOffline(true);
+  await maya.getByText('Your connection ended. Select a host to join again.').waitFor();
+  await maya.context().setOffline(false);
   await controls.getByRole('button', { name: 'Stop Workflow' }).click();
-  console.log('Edge clients verified PIN and trusted rejoin, fullscreen, named cursors, IDE carets, solo votes, chat, shared conflict review, local simulations and AI approvals.');
+  console.log('Workflow host discovery, disconnect lobby, passcode checks, trusted rejoin, and shared workbench passed.');
 } finally {
   await browser?.close();
   await app?.close();

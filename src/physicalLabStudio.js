@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { airDefaults, fieldAt, heightAt, liquids, thermalMaterials } from './physicalLabMath.js';
+import { airDefaults, heightAt, liquids, thermalMaterials } from './physicalLabMath.js';
+import { createLiquidTracers, MAX_FLOW_PARTICLES } from './liquidTracers.js';
 import { modelLabScale, thermalDomain, tunnelDomain, voxelizeLabMesh } from './physicalLabVolume.js';
 import { grabCanvas } from './workspaceMedia.js';
 import './physicalLabStudio.css';
 
-const waterTop = [96, 66], dotRows = [220, 158], initialFlowDots = 26500, maxFlowDots = 300000;
+const waterTop = [96, 66], dotRows = [220, 158], initialFlowDots = 26500;
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const options = (table) => Object.entries(table).map(([id, value]) => `<option value="${id}">${escape(value.label)}</option>`).join('');
 const range = (id, label, min, max, step, value, unit) => `<label class="lab-slider"><span>${label} <output data-value="${id}">${value} ${unit}</output></span>
@@ -94,7 +95,7 @@ export function createPhysicalLab(host, kind, models) {
         <button class="pcb-tool" type="button" data-lab="disturb">Make a ripple</button>
       </fieldset>
       <fieldset data-lab-mode="flow" hidden><legend>Channel</legend>${range('inlet', 'Inlet speed', .05, 2.5, .05, .45, 'm/s')}
-        ${range('particles', 'Inlet particles', 1000, maxFlowDots, 500, initialFlowDots, 'particles')}</fieldset>
+        ${range('particles', 'Inlet particles', 1000, MAX_FLOW_PARTICLES, 500, initialFlowDots, 'particles')}</fieldset>
       <fieldset><legend>Rotate about center</legend>${range('yaw', 'Yaw', -180, 180, 1, 0, '°')}
         ${range('pitch', 'Pitch', -180, 180, 1, 0, '°')}${range('roll', 'Roll', -180, 180, 1, 0, '°')}</fieldset>` :
     `<label>Material <select aria-label="Thermal material" name="material">${options(thermalMaterials)}</select></label>
@@ -156,7 +157,7 @@ export function createPhysicalLab(host, kind, models) {
       clearcoat: 1, clearcoatRoughness: .14, depthWrite: false, side: THREE.DoubleSide }));
   volume.renderOrder = 1; top.renderOrder = 2;
   const dots = makePoints(dotRows[0] * dotRows[1], .011, 4);
-  let stream, flowCount = 0, flowElapsed = 0;
+  let stream;
   tank.add(volume, top, dots.mesh);
   tank.visible = channel.visible = false;
   scene.add(tank, channel);
@@ -197,47 +198,9 @@ export function createPhysicalLab(host, kind, models) {
     }
     dots.dirty();
   }
-  function seedStreams(whole) {
-    resizeStream();
-    for (let i = 0; i < flowCount; i++) resetPoint(i * 3, whole);
-    stream.dirty();
-  }
   function resizeStream() {
-    const count = val('particles');
-    if (!stream) { stream = makePoints(maxFlowDots, .017, 5); channel.add(stream.mesh); }
-    for (let i = flowCount; i < count; i++) resetPoint(i * 3, true);
-    flowCount = count;
-    stream.mesh.geometry.setDrawRange(0, count);
-    stream.mesh.material.opacity = clamp(1.1 - count / 325000, .24, .76);
-    stream.dirty();
-  }
-  function resetPoint(i, whole = false) {
-    stream.positions[i] = -1.59 + Math.random() * (whole ? 3.17 : .11);
-    stream.positions[i + 1] = -.87 + Math.random() * 1.74;
-    stream.positions[i + 2] = -.91 + Math.random() * 1.82;
-    stream.colors[i] = .03; stream.colors[i + 1] = .52; stream.colors[i + 2] = .68;
-  }
-  function updateStream(frame, dt) {
-    const { dimensions: [nx, ny, nz], min, max } = tunnelDomain;
-    const { positions, colors } = stream;
-    const worldStep = dt / Math.max(.005, partInfo?.metrePerUnit ?? .055);
-    const ranges = max.map((value, i) => value - min[i]);
-    const inlet = Math.max(.08, val('inlet'));
-    for (let i = 0; i < flowCount * 3; i += 3) {
-      const x = (positions[i] - min[0]) * nx / ranges[0] - .5;
-      const y = (positions[i + 1] - min[1]) * ny / ranges[1] - .5;
-      const z = (positions[i + 2] - min[2]) * nz / ranges[2] - .5;
-      const u = fieldAt(frame.u, nx, ny, nz, x, y, z), v = fieldAt(frame.v, nx, ny, nz, x, y, z),
-        w = fieldAt(frame.w, nx, ny, nz, x, y, z);
-      const index = clamp(Math.round(x), 0, nx - 1) + nx * (clamp(Math.round(y), 0, ny - 1) + ny * clamp(Math.round(z), 0, nz - 1));
-      if (currentMask?.solid[index] || positions[i] > 1.59 || positions[i] < -1.6 ||
-          positions[i + 1] < -.92 || positions[i + 1] > .92 || positions[i + 2] < -.96 || positions[i + 2] > .96 ||
-          Math.random() < .0017 && u < .025) { resetPoint(i); continue; }
-      positions[i] += u * worldStep; positions[i + 1] += v * worldStep; positions[i + 2] += w * worldStep;
-      const tint = clamp(Math.sqrt(u*u + v*v + w*w) / inlet * .65, .05, 1);
-      colors[i] = .035 + tint * .25; colors[i + 1] = .23 + tint * .67; colors[i + 2] = .52 + tint * .45;
-    }
-    stream.dirty();
+    if (!stream) { stream = createLiquidTracers(renderer, tunnelDomain); channel.add(stream.mesh); }
+    stream.resize(val('particles'));
   }
   function reset(splash = false) {
     ++version; awaiting = false; result = undefined; impulse = undefined; heatPoint = undefined;
@@ -267,7 +230,11 @@ export function createPhysicalLab(host, kind, models) {
     } else if (mode === 'heat') {
       heatTex.image.data.fill(0); heatTex.needsUpdate = true;
       config = { nx, ny, nz, solid, cellMetres: 1.98 * metrePerUnit / nx, initial: val('ambient') || 0 };
-    } else { config = { nx, ny, nz, solid }; seedStreams(true); }
+    } else {
+      config = { nx, ny, nz, solid };
+      resizeStream(); stream.reset(solid);
+      if (!stream.supportsFloat) report('This graphics device cannot run the Through-flow particles.');
+    }
     worker.postMessage({ kind: 'reset', version, mode, config, splash: splashAt });
     updateReadout();
   }
@@ -313,20 +280,16 @@ export function createPhysicalLab(host, kind, models) {
     if (data.error) { report(data.error); return; }
     result = data;
     if (mode === 'tank') updateTank(data.data);
+    if (mode === 'flow') stream.update(data, val('inlet'));
     if (mode === 'heat') displayTemperature(data);
     updateReadout();
   };
   function step(now) {
     drawing = undefined;
     if (!running || host.hidden) return;
-    orbit.update(); renderer.render(scene, camera);
     const dt = last ? (now - last) / 1000 : .016; last = now;
-    if (!paused && result && mode === 'flow') {
-      flowElapsed += dt;
-      if (flowElapsed >= (flowCount > 80000 ? 1/30 : 1/60)) {
-        updateStream(result, Math.min(.07, flowElapsed) * .32); flowElapsed = 0;
-      }
-    }
+    if (!paused && mode === 'flow') stream?.advance(dt, Math.max(.005, partInfo?.metrePerUnit ?? .055));
+    orbit.update(); renderer.render(scene, camera);
     if (!paused && !awaiting && now > (timer || 0) && (mode !== 'heat' || part)) {
       timer = now + 37; awaiting = true;
       const metrePerUnit = partInfo?.metrePerUnit ?? .05;

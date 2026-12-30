@@ -36,6 +36,11 @@ try {
   await fluid.getByText(/Re ≈/).waitFor();
   await fluid.getByLabel('Inlet particles', { exact: true }).fill('300000');
   await fluid.getByText(/300,000 particles.*Re/).waitFor();
+  await fluid.getByLabel('Inlet speed', { exact: true }).fill('2.5');
+  await fluid.getByLabel('Inlet particles', { exact: true }).fill('500000');
+  await fluid.getByText(/2.50 m\/s · 500,000 particles/).waitFor();
+  const stream = fluid.locator('.lab-canvas');
+  assert.notDeepEqual(await stream.screenshot(), await stream.screenshot(), 'Particles move at maximum density and inlet speed');
   await fluid.getByLabel('Yaw', { exact: true }).fill('90');
   await fluid.getByText('90 °', { exact: true }).waitFor();
   await page.waitForFunction(() => / · [\d.]+ s/.test(document.querySelector('#liquidityViewport .lab-reading output').textContent));

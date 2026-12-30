@@ -118,7 +118,9 @@ const animations = {
   ],
   mechanical: [
     () => frame('Mechanical · design gear', enter(gear(232, 95, false, 1), '-54px 0px') + enter(batch(310, 80, '24 teeth · M2'), '10px 0px', 640)),
-    () => frame('Mechanical · mesh gear train', gear(231, 95, false, 1) + enter(gear(294, 95, true, -1.32), '51px 0px')),
+    () => frame('Mechanical · mesh gear train', gear(198, 95, false, 1) + enter(gear(254, 95, true, -1.32), '34px 0px') + enter(gear(310, 95, false, 1), '51px 0px', 500)),
+    () => frame('Mechanical · drive a gear train', gear(215, 91, false, 1) + gear(271, 91, true, -1.32) + gear(325, 91, false, 1) +
+      enter(batch(85, 126, '300 RPM source'), '-10px 0px', 240) + enter(batch(336, 125, 'Run motor'), '6px 6px', 580)),
     () => frame('Mechanical · tooth flank stress', gear(231, 95, false, .65) + gear(294, 95, true, -.87) +
       trace('M265 87l-7 9 2 9m11-17 4 9-5 8', 'cut', 610) + enter(batch(331, 113, '438 MPa contact'), '4px 8px', 950)),
     () => frame('Mechanical · transfer full-size profiles', board(enter(gear(218, 91, false, 0), '-61px 0px') +

@@ -4,7 +4,9 @@ import { readProject, writeProject } from '../src/projectStudio.js';
 import { newPlanningBlock, normalizePlanning, planningExample, planningLinkError, planningSequence } from '../src/planningModel.js';
 import { compileShapeProgram, forkProgram } from '../src/shapeProgram.js';
 import shapeStreaming from '../electron/shapeStreaming.cjs';
-import { gearContactOutlines, gearContacts, gearManufacturingProfiles } from '../src/mechanicalStudio.js';
+import { gearContactOutlines, gearContacts, gearManufacturingProfiles, gearOutline } from '../src/mechanicalStudio.js';
+import { driveRatios, gearConnections, gearTypes, turnDrive } from '../src/gearTrain.js';
+import { gearGeometry } from '../src/gearScene.js';
 import { DEFAULT_STOCK, planCncDesign } from '../src/cncDesignModel.js';
 import { moistAir, resizePosition } from '../src/modelStudio.js';
 import { faceResize } from '../src/solidFaceResize.js';
@@ -111,6 +113,31 @@ assert.equal(gears.items[0].width, 52);
 assert.equal(gears.items[0].art.layers[0].paths.length, 2);
 assert.match(planCncDesign({ ...DEFAULT_STOCK, width: gears.width, height: gears.height }, gears.items).text, /Gear 1 - 24 teeth/);
 assert.throws(() => planCncDesign({ ...DEFAULT_STOCK, width: gears.width, height: gears.height, diameter: 7 }, gears.items), /bore/);
+const wheel = (id, x, teeth, kind = 'spur', extra = {}) => ({ ...a, id, x, teeth, kind, angle: 0, bore: 3, ...extra });
+const chain = Array.from({ length: 72 }, (_, i) => wheel('gear-' + i, i * 40, 20, i % 2 ? 'idler' : 'spur'));
+const chainLinks = gearConnections(chain), chainMotion = driveRatios(chainLinks, chain[0].id);
+assert.equal(chainLinks.length, 71);
+assert.equal(chainMotion.speeds.size, 72);
+turnDrive(chain, chainMotion, .6);
+assert.equal(chain.at(-1).angle, -.6);
+const assembly = [wheel('compound', 0, 30, 'compound', { secondary: 12 }),
+  wheel('motor', -54, 24), wheel('output', 32, 20, 'spur', { elevation: 12 })];
+const compound = driveRatios(gearConnections(assembly), 'motor');
+assert.equal(compound.speeds.get('output'), .48);
+const ring = [wheel('ring', 0, 60, 'internal'), wheel('pinion', 40, 20)];
+assert.equal(driveRatios(gearConnections(ring), 'ring').speeds.get('pinion'), 3);
+const worm = [wheel('worm', 0, 20, 'worm', { starts: 2 }), wheel('wheel', 44.6, 40, 'worm-wheel')];
+assert.equal(driveRatios(gearConnections(worm, [{ a: 'worm', b: 'wheel', stageA: 0, stageB: 0 }]), 'worm').speeds.get('wheel'), -.05);
+const rack = [wheel('pinion', 0, 20), wheel('rack', 0, 14, 'rack', { y: 20, travel: 0 })];
+turnDrive(rack, driveRatios(gearConnections(rack), 'pinion'), .5);
+assert.equal(rack[1].travel, -10);
+assert.equal(driveRatios([{ first: { id: 'a' }, second: { id: 'b' }, ratio: -1 },
+  { first: { id: 'b' }, second: { id: 'c' }, ratio: -1 }, { first: { id: 'c' }, second: { id: 'a' }, ratio: -1 }], 'a').locked, true);
+for (const kind of Object.keys(gearTypes)) {
+  const preview = gearGeometry(wheel(kind, 0, 28, kind, { secondary: 14, starts: 2, hand: 1 }), gearOutline);
+  assert.ok(preview.attributes.position.count > 6 && preview.attributes.position.array.every(Number.isFinite), kind);
+  preview.dispose();
+}
 assert.ok(moistAir({ temperature: 20, humidity: 50, pressure: 101325 }) < moistAir({ temperature: 20, humidity: 0, pressure: 101325 }));
 assert.ok(solidCatalog.size >= 24);
 for (const name of solidCatalog.keys()) {

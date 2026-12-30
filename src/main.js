@@ -1,5 +1,6 @@
 import { workflowGuest, authorizeWorkflowAI } from './workflowWeb.js';
 import './sculptCatalog.css';
+import './mechanicalDrive.css';
 import { installWorkflow } from './workflowStudio.js';
 import { COMPONENT_LIST, createComponent, getComponentDefinition } from './componentCatalog.js';
 import { installNumericKeyboard } from './cncFormControls.js';

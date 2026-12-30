@@ -41,6 +41,7 @@ export const shortcuts = {
     ['Activate a camera command', 'Tab', 'Tab to Detect board or Use outline on the command bar. Press Enter to activate it.', 'Focused action activated'],
   ],
   mechanical: [
+    ['Turn the handwheel', 'Arrow keys', 'Focus the Rotation knob and use the arrow keys to turn the source gear. Hold Shift for larger steps. You can also drag around the knob.', 'Gear train turned'],
     ['Orbit the 3D gears', 'Arrow keys', 'In 3D preview, focus the gear canvas and use the arrow keys to circle the assembly.', 'Gear camera orbited'],
     ['Move a gear in 3D', 'Right drag', 'Right-drag a gear to move it on the workplane. Left-drag to turn the gear train.', 'Gear moved'],
     ['Change the tooth count', 'Wheel', 'Roll the mouse wheel over a gear to change its tooth count.', 'Tooth count changed'],

@@ -62,8 +62,9 @@ const lessons = {
     ['Review the pen movement', 'Preview in CNC', 'Review the pen lifts, travel, and work offset in CNC. Export G-code to save the pen job.'],
   ]],
   mechanical: ['Mechanical', [
-    ['Design the gear', 'Add gear', 'Set module, tooth count, face width and shaft bore. Roll the mouse wheel over a gear to change its tooth count directly.'],
-    ['Mesh a pair', 'Mesh with selected', 'Mesh a new gear against the selection. Left-drag to rotate through a meshed train and right-drag to move a gear.'],
+    ['Design the gear', 'Add gear', 'Pick a gear type from the catalog. Set the module, tooth count, face width, and shaft bore. A compound gear has a second set of teeth on the same shaft.'],
+    ['Build a train', 'Mesh with selected', 'Add the next gear against the selection, or choose two existing gears to mesh. For a compound gear, choose which stage to mesh. Planetary set adds a sun, a ring, and three planets on fixed shafts.'],
+    ['Drive the train', 'Run motor', 'Set a source gear, enter its RPM, and run the motor. Turn the handwheel to move the train by hand. A negative RPM runs the source in reverse.'],
     ['Check contact', 'Stress overlay', 'Choose material and enter torque, RPM, and friction. The overlay follows the working tooth flanks. In 3D, left-drag a gear to turn it, right-drag to move it, and drag empty space or use arrow keys to orbit.'],
     ['Transfer the gears', 'Send gears to 3D Modeling', 'Send solid gears with their shaft bores and dimensions to 3D Modeling. Use Send gears to CNC Designer for 1:1 cutting profiles.'],
   ]],

@@ -1,6 +1,8 @@
 import { mergeWorkflowFile, reviewWorkflowFile } from './workflowMerge.js';
 import { installWorkflowPresence } from './workflowPresence.js';
 import { workflowGuest, workflowRequest, workflowActivity } from './workflowWeb.js';
+import { createWorkflowLobby } from '../electron/workflow/join.js';
+import '../electron/workflow/join.css';
 import './workflowStudio.css';
 
 const same = (a, b) => a === b || a?.b64 !== undefined && a.b64 === b?.b64;
@@ -93,7 +95,7 @@ export function installWorkflow({ getProject, view, switchView, getIde }) {
   const known = new Map(), unresolved = new Map(), byteCache = new WeakMap();
   let roomInfo = {}, collaborators = [], sharedReviews = [], latestReview, reviewingLocal;
   let baseline = new Map(), cursor = 0, live = false, first = true, busy = false, generation = 0, pointer = false;
-  let interval, lastStatus, lastHost = 0, reloadNeeded = false;
+  let interval, heartbeat, lastAlive, lastStatus, lastHost = 0, reloadNeeded = false;
   const snapshot = () => new Map(Object.entries(getProject().contents()).map(([name, value]) => {
     if (typeof value === 'string') return [name, value];
     let wire = byteCache.get(value);
@@ -258,10 +260,40 @@ export function installWorkflow({ getProject, view, switchView, getIde }) {
     interval = setInterval(tick, 1150);
     badge(host ? 'Workflow live' : 'Joining Workflow…');
     presence.start();
+    if (workflowGuest) {
+      lastAlive = Date.now();
+      heartbeat = setInterval(checkConnection, 1900);
+    }
     void tick();
   }
   function stop() {
-    generation++; live = false; clearInterval(interval); unresolved.clear(); sharedReviews = []; conflictPane(); badge(''); presence.stop();
+    generation++; live = false; clearInterval(interval); clearInterval(heartbeat); unresolved.clear(); sharedReviews = []; conflictPane(); badge(''); presence.stop();
+  }
+  function leaveWorkspace() {
+    if (!workflowGuest || reloadNeeded) return;
+    reloadNeeded = true;
+    stop();
+    switchView('planning');
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    document.querySelector('.workflow-loading')?.remove();
+    const shell = document.querySelector('.app-shell');
+    shell.hidden = true; shell.inert = true;
+    document.body.classList.add('workflow-session-ended');
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    const cover = document.createElement('div'), lobby = document.createElement('main');
+    cover.className = 'workflow-lobby-cover';
+    cover.append(lobby);
+    document.body.append(cover);
+    createWorkflowLobby(lobby, { disconnected: true });
+    lobby.querySelector('[name=name]').focus();
+  }
+  async function checkConnection() {
+    if (!live || reloadNeeded) return;
+    try {
+      const response = await fetch('/api/access', { signal: AbortSignal.timeout(1600), cache: 'no-store' });
+      if (response.status === 401) leaveWorkspace();
+      else if (response.ok) lastAlive = Date.now();
+    } catch { if (Date.now() - lastAlive > 5500) leaveWorkspace(); }
   }
   function applyRemote(remote) {
     if (!remote.size) return;
@@ -332,9 +364,8 @@ export function installWorkflow({ getProject, view, switchView, getIde }) {
         if (loading) loading.textContent = describe(error);
       }
       if (error.status === 401 && workflowGuest) {
-        reloadNeeded = true;
-        badge('Workflow disconnected');
-        find('[data-session-info]').textContent = 'This connection ended. You can save local work from Project.';
+        leaveWorkspace();
+        return;
       } else {
         badge(error.status === 423 ? 'Workflow paused' : 'Reconnecting Workflow…');
       }
