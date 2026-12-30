@@ -46,6 +46,7 @@ import { installFileManager } from './fileManager.js';
 import { installNumericSliders } from './numericSliders.js';
 import { installGlowMotion } from './glowMotion.js';
 import { installInterfaceMotion } from './interfaceMotion.js';
+import './workspaceOptions.css';
 import { installViewNavigation } from './viewNavigation.js';
 import { createContextToolbar } from './contextToolbar.js';
 import { strFromU8 } from 'fflate';

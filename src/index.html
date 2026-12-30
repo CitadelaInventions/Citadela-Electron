@@ -981,14 +981,26 @@
           </section>
         </div>
       </dialog>
-      <dialog id="workspaceOptions" class="workspace-modal" aria-labelledby="workspaceOptionsTitle">
-        <header><h2 id="workspaceOptionsTitle">Options</h2><div class="studio-actions"><label class="interface-motion-option"><input id="interfaceMotion" type="checkbox" checked> Interface animations</label>
-        <label class="interface-motion-option">Autosave interval (minutes) <input id="projectAutosaveInterval" type="number" min=".1" max="60" step=".1" value="2"></label><button id="aiIntegrity" class="pcb-tool" type="button">AI Integrity</button>
-          <form method="dialog"><button class="pcb-tool" aria-label="Close options">Close</button></form></div></header>
-        <p id="aiIntegrityStatus" class="cnc-status" role="status" hidden></p>
-        <div class="cnc-panel-tabs" role="tablist" aria-label="Workspace settings"></div>
+      <dialog id="workspaceOptions" class="workspace-modal options-dialog" aria-labelledby="workspaceOptionsTitle">
+        <header class="options-header"><div class="options-title"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16m-11-3v6m6-13v6M9 2v6"/></svg></span><h2 id="workspaceOptionsTitle">Options</h2></div>
+          <form method="dialog"><button class="pcb-tool" aria-label="Close options">Close</button></form></header>
+        <div class="options-layout">
+        <div class="options-navigation" role="tablist" aria-label="Workspace settings" aria-orientation="vertical"></div>
+        <main class="options-body">
+        <section id="workspaceGeneralPanel" class="options-general" role="tabpanel" aria-labelledby="workspaceGeneralTab">
+          <h3>General</h3>
+          <section class="options-card"><h4>Workspace</h4>
+            <label class="options-setting"><span>Interface animations</span><input id="interfaceMotion" type="checkbox" role="switch" checked></label>
+            <label class="options-setting"><span>Autosave interval (minutes)</span><input id="projectAutosaveInterval" type="number" min=".1" max="60" step=".1" value="2"></label>
+          </section>
+          <section class="options-card"><h4>Local AI</h4>
+            <button id="aiIntegrity" class="pcb-tool" type="button">AI Integrity</button>
+            <p id="aiIntegrityStatus" class="cnc-status" role="status" hidden></p>
+          </section>
+        </section>
         <div id="workspaceColorPanels"></div>
         <section id="workspaceUpdatesPanel" class="updates-panel" role="tabpanel" aria-labelledby="workspaceUpdatesTab" hidden>
+          <h3>Updates</h3>
           <dl><div><dt>Installed</dt><dd data-update-version>—</dd></div><div><dt>Latest stable</dt><dd data-update-latest>—</dd></div></dl>
           <div class="ide-actions"><button class="pcb-tool" type="button" data-update-check>Check for Updates</button>
             <button class="pcb-tool pcb-route-tool" type="button" data-update-install hidden>Download and restart</button></div>
@@ -997,6 +1009,7 @@
           <h3>Release notes</h3><pre data-update-notes>No release notes loaded.</pre>
         </section>
         <section id="workspaceSenderPanel" role="tabpanel" aria-labelledby="workspaceSenderTab" hidden>
+          <h3>Sender Options</h3>
           <form id="cncSenderForm" class="cnc-setup">
             <label class="cnc-check"><input name="single" type="checkbox" /> Single step mode</label>
             <label class="cnc-check"><input name="polling" type="checkbox" /> Status polling</label>
@@ -1029,6 +1042,7 @@
           </form>
         </section>
         <section id="workspaceMacroPanel" role="tabpanel" aria-labelledby="workspaceMacroTab" hidden>
+          <h3>Macro Editing</h3>
           <form id="cncMacroEditor" class="cnc-setup">
             <label>Macro<select id="cncMacroLibrary"></select></label>
             <button type="button" id="cncMacroNew" class="pcb-tool">New macro</button>
@@ -1052,6 +1066,8 @@
             <p id="cncMacroEditorStatus" class="cnc-status cnc-full" role="status"></p>
           </form>
         </section>
+        </main>
+        </div>
       </dialog>
       <dialog id="cncBoardImportDialog" class="workspace-modal cnc-board-import" aria-labelledby="cncBoardImportTitle">
         <header><h2 id="cncBoardImportTitle">Import PCB for milling</h2><form method="dialog"><button class="pcb-tool">Close</button></form></header>

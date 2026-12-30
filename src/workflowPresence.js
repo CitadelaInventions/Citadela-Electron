@@ -1,4 +1,6 @@
 import { workflowGuest } from './workflowWeb.js';
+import { installWorkflowTabMenu } from './workflowTabMenu.js';
+import { saveCitadelaBlob } from './fileManager.js';
 import './workflowCollaboration.css';
 
 const surface = {
@@ -19,6 +21,15 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
   const chrome = document.querySelector('.app-shell');
   const canvas = (room = view()) => [...document.querySelectorAll(surface[room] ?? '.stage')].find(visible);
   const cursors = document.createElement('div'), banner = document.createElement('div'), gate = document.createElement('div');
+  const notifications = document.createElement('div');
+  notifications.className = 'workflow-toasts';
+  notifications.setAttribute('aria-label', 'Room chat notifications');
+  notifications.setAttribute('aria-live', 'polite');
+  document.body.append(notifications);
+  new ResizeObserver(() => {
+    const height = notifications.getBoundingClientRect().height;
+    document.documentElement.style.setProperty('--workflow-toast-space', height ? `${height + 12}px` : '0px');
+  }).observe(notifications);
   cursors.className = 'workflow-cursors';
   cursors.setAttribute('aria-hidden', 'true');
   banner.className = 'workflow-room-bar'; banner.hidden = true; banner.dataset.workflowUi = '';
@@ -30,23 +41,25 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
   document.body.append(cursors, gate);
   const chat = document.querySelector('#chatViewport');
   chat.classList.add('workflow-chat');
-  chat.innerHTML = `<nav aria-label="Project Chat rooms"></nav><main><header><h2>Project Chat</h2><small></small></header>
-    <ol aria-label="Messages"></ol><form><label class="visually-hidden">Message<textarea name="text" maxlength="4000" placeholder="Write a message…"></textarea></label>
-    <label class="workflow-attachment">Attach file<input name="attachment" type="file"></label><button class="pcb-tool pcb-route-tool">Send</button></form>
+  chat.innerHTML = `<nav aria-label="Project Chat rooms"><header><h2>Rooms</h2></header><div class="workflow-channel-list"></div></nav>
+    <main><header><div><h2>Project Chat</h2><small></small></div><div class="workflow-chat-room-actions" data-workflow-ui></div></header>
+    <ol aria-label="Messages"></ol><form><textarea aria-label="Message" name="text" maxlength="4000" placeholder="Write a message…" rows="2"></textarea>
+    <div class="workflow-composer-tools"><label class="workflow-attachment" title="Attach file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9m-6 13 8-8"/></svg>
+    <input aria-label="Attach file" name="attachment" type="file"></label><span class="workflow-file-name"></span>
+    <button class="pcb-tool pcb-route-tool">Send</button></div></form>
     <output role="status"></output></main>`;
-  chat.querySelector('textarea').closest('label').classList.remove('visually-hidden');
-  chat.querySelector('textarea').setAttribute('aria-label', 'Message');
-  chat.querySelector('textarea').closest('label').firstChild.textContent = '';
   const cnc = document.createElement('aside');
   cnc.className = 'workflow-machine'; cnc.hidden = true; cnc.dataset.workflowUi = '';
   cnc.innerHTML = '<strong>Shared CNC progress</strong><progress max="100" value="0"></progress><output></output><small>Machine commands are controlled by the host.</small><button class="pcb-tool" type="button">Request CNC run</button>';
   document.querySelector('#cncViewport').prepend(cnc);
   let state, live = false, interval, busy = false, blocked = false, ready = false, selectedChat = workflowGuest ? 'general' : 'all';
-  let point, pressed = false, lastRoom, chatSince = 0, messages = [], chatDrawKey, roomKey, chatKey;
+  let point, pressed = false, lastRoom, chatSince = 0, chatSeeded = false, messages = [], chatDrawKey, roomKey, chatKey;
+  const unread = new Map(), toasts = new Map();
   const tags = new Map();
   const allowed = (room) => !workflowGuest || !state?.permissions.blocked.includes(room);
+  const currentState = () => state?.view === view() && (view() !== 'chat' || state.chatRoom === selectedChat);
   function isLocked() {
-    return live && Boolean(state?.solo && state.solo.id !== state.me || workflowGuest && view() === 'cnc' && state?.cnc?.job?.active);
+    return live && Boolean(currentState() && state?.solo && state.solo.id !== state.me || workflowGuest && view() === 'cnc' && state?.cnc?.job?.active);
   }
   function fullscreenGate() {
     const show = live && workflowGuest && state?.permissions.fullscreen !== false && !document.fullscreenElement;
@@ -82,14 +95,14 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
   for (const eventName of ['pointerdown', 'click', 'keydown', 'beforeinput', 'change', 'drop']) {
     document.addEventListener(eventName, (event) => {
       if (!isLocked() || !event.target.closest?.('.stage, .editor-toolbar, .detail-panel, .palette-panel, #contextToolbar, #circuitToolbar') ||
-          event.target.closest('[data-workflow-ui], .view-tabs-group, .statusbar') ||
+          event.target.closest('[data-workflow-ui], .view-tabs-group, .statusbar, .workflow-chat nav, .workflow-chat ol') ||
           eventName === 'keydown' && ['Tab', 'Escape'].includes(event.key)) return;
       event.preventDefault(); event.stopImmediatePropagation();
     }, true);
   }
   function markers() {
     const target = canvas(), rect = target?.getBoundingClientRect(), shown = new Set();
-    if (rect && !blocked && live) for (const peer of state?.peers ?? []) {
+    if (rect && !blocked && live && currentState()) for (const peer of state?.peers ?? []) {
       const codePoint = view() === 'ide' && peer.code ? getIde()?.workflowPoint(peer.code) : null;
       const anchor = peer.cursor?.anchor;
       const element = anchor && anchors.includes(anchor.attr) && target.querySelector(`[${anchor.attr}="${CSS.escape(anchor.id)}"]`);
@@ -114,25 +127,41 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
     }
     for (const [id, tag] of tags) if (!shown.has(id)) { tag.remove(); tags.delete(id); }
   }
-  const action = (action, data = {}) => rpc('room-action', { room: view(), action, ...data });
+  const action = (action, data = {}) => rpc('room-action', { room: view(), chatRoom: view() === 'chat' ? selectedChat : undefined, action, ...data });
+  const maySolo = () => currentState() && !(view() === 'chat' && selectedChat === 'all');
+  function tabActions() {
+    if (!live || !state || blocked) return [];
+    const solo = currentState() && state.solo;
+    return [
+      { id: solo && (solo.id === state.me || !workflowGuest) ? 'solo-end' : 'solo-request', type: 'solo',
+        label: solo && (solo.id === state.me || !workflowGuest) ? 'End Solo Work Mode' : 'Solo Work Mode',
+        disabled: !maySolo() || Boolean(state.ballot || solo && solo.id !== state.me && workflowGuest) },
+      { id: 'chat', type: 'chat', label: 'Room chat', disabled: !allowed('chat') || view() === 'chat' },
+    ];
+  }
+  const tabMenu = installWorkflowTabMenu({ actions: tabActions, choose: runRoomAction });
   function controls() {
-    const room = view(), stateName = state?.rooms[room] ?? room, solo = state?.solo, ballot = state?.ballot;
-    const notice = state?.notice && Date.now() - state.notice.at < 5000 ? state.notice : undefined;
-    const key = JSON.stringify([room, stateName, solo, ballot, notice?.id, state?.peers.map(({ id, name }) => [id, name]), live, allowed('chat')]);
-    banner.hidden = !live || !state || blocked;
+    const room = view(), stateName = state?.rooms[room] ?? room, solo = currentState() && state?.solo, ballot = currentState() && state?.ballot;
+    const notice = currentState() && state?.notice && Date.now() - state.notice.at < 5000 ? state.notice : undefined;
+    const key = JSON.stringify([room, stateName, selectedChat, solo, ballot, notice?.id, state?.peers.map(({ id, name }) => [id, name]), live, blocked, allowed('chat')]);
     if (key === roomKey) return;
     roomKey = key;
     const button = (label, cmd) => `<button class="pcb-tool" type="button" data-room-action="${cmd}">${label}</button>`;
     const lockLabel = solo && (solo.id === state.me ? 'You are working solo' : `${solo.name} is working solo · read-only`);
     const voting = ballot && (ballot.tie ? 'Tied vote · host deciding' :
       `${ballot.name} requests Solo Work Mode · ${ballot.votes}/${ballot.count} voted`);
-    roomControls.innerHTML = `<strong>${escape(stateName)}</strong>
-      <span class="workflow-peers">${(state?.peers ?? []).map(({ name, color }) => `<span style="--peer:${colour(color)}">${escape(name)}</span>`).join('')}</span>
-      <span class="workflow-room-label">${escape(lockLabel || voting || notice?.message || '')}</span>
-      ${room !== 'chat' && allowed('chat') ? button('Room chat', 'chat') : ''}
+    const actions = `
       ${ballot?.canVote ? button('Allow solo', 'yes') + button('Vote no', 'no') : ''}
-      ${solo && (solo.id === state?.me || !workflowGuest) ? button('End solo', 'solo-end') : ''}
-      ${!solo && !ballot && room !== 'general' ? button('Request Solo Work Mode', 'solo-request') : ''}`;
+      ${solo && (solo.id === state?.me || !workflowGuest) ? button('End solo', 'solo-end') : ''}`;
+    const label = lockLabel || voting || notice?.message || '';
+    const peers = currentState() ? state?.peers ?? [] : [];
+    banner.hidden = !live || !state || blocked || room === 'chat' || !peers.length && !label;
+    roomControls.innerHTML = `<strong>${escape(stateName)}</strong>
+      <span class="workflow-peers">${peers.map(({ name, color }) => `<span style="--peer:${colour(color)}">${escape(name)}</span>`).join('')}</span>
+      <span class="workflow-room-label">${escape(label)}</span>${actions}`;
+    chat.querySelector('.workflow-chat-room-actions').innerHTML = room === 'chat' ? `
+      <span class="workflow-room-label">${escape(label)}</span>${actions}
+      ${state && selectedChat !== 'all' && !solo && !ballot && maySolo() ? button('Solo Work Mode', 'solo-request') : ''}` : '';
   }
   function reportCnc() {
     cnc.hidden = !workflowGuest || !live || view() !== 'cnc' || !state?.cnc;
@@ -151,19 +180,68 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
     catch (failure) { error.textContent = failure.message; }
   });
   function navigateChat(room) {
-    selectedChat = allowed(room) && room !== 'chat' ? room : 'general'; switchView('chat'); renderChat();
+    const target = room === 'project' ? 'general' : room;
+    selectRoom(allowed(target) && target !== 'chat' ? target : 'general');
+    switchView('chat'); renderChat();
   }
-  banner.addEventListener('click', async (event) => {
-    const cmd = event.target.closest('[data-room-action]')?.dataset.roomAction;
-    if (!cmd) return;
+  async function runRoomAction(cmd) {
     try {
       if (cmd === 'chat') { navigateChat(view()); return; }
+      if (!currentState()) return;
       await action(['yes', 'no'].includes(cmd) ? 'solo-vote' : cmd, { vote: state?.ballot?.id, yes: cmd === 'yes' });
-      error.textContent = ''; void poll();
-    } catch (failure) { error.textContent = failure.message; }
+      error.textContent = ''; if (view() === 'chat') chatReport(''); void poll();
+    } catch (failure) {
+      if (view() === 'chat') chatReport(failure.message);
+      else { error.textContent = failure.message; banner.hidden = false; }
+    }
+  }
+  banner.addEventListener('click', (event) => {
+    const cmd = event.target.closest('[data-room-action]')?.dataset.roomAction;
+    if (cmd) void runRoomAction(cmd);
   });
-  const nav = chat.querySelector('nav'), messageList = chat.querySelector('ol'), form = chat.querySelector('form');
+  const nav = chat.querySelector('.workflow-channel-list'), messageList = chat.querySelector('ol'), form = chat.querySelector('form');
   const chatReport = (message) => { chat.querySelector('output').textContent = message; };
+  function onScreen(room) { return view() === 'chat' && (selectedChat === 'all' || selectedChat === room); }
+  function closeToast(room) {
+    const item = toasts.get(room);
+    if (!item) return;
+    clearTimeout(item.timer);
+    item.element.remove(); toasts.delete(room);
+  }
+  function selectRoom(room) {
+    if (room === selectedChat) return;
+    selectedChat = room; point = undefined; roomKey = undefined;
+    if (room === 'all') unread.clear(); else unread.delete(room);
+    for (const topic of [...toasts.keys()]) if (room === 'all' || room === topic) closeToast(topic);
+    markers(); controls(); void poll();
+  }
+  function receive(next, tab) {
+    const rows = next.chat ?? [];
+    const latest = new Map();
+    for (const row of rows) {
+      if (!chatSeeded || row.person === next.me || onScreen(row.room)) continue;
+      unread.set(row.room, (unread.get(row.room) ?? 0) + 1);
+      if (row.room === tab || tab === 'project' && row.room === 'general') latest.set(row.room, row);
+    }
+    for (const [room, row] of latest) {
+      closeToast(room);
+      if (toasts.size >= 3) closeToast(toasts.keys().next().value);
+      const card = document.createElement('article');
+      card.className = 'workflow-toast';
+      card.innerHTML = `<button class="workflow-toast-open" type="button"><small></small><strong></strong><span></span></button>
+        <button class="workflow-toast-dismiss" type="button" aria-label="Dismiss chat notification">×</button>`;
+      card.querySelector('small').textContent = next.rooms[room] + ' chat';
+      card.querySelector('strong').textContent = row.name;
+      card.querySelector('span').textContent = row.body || row.attachment?.name || '';
+      card.querySelector('.workflow-toast-open').onclick = () => { closeToast(room); navigateChat(room); };
+      card.querySelector('.workflow-toast-dismiss').onclick = () => closeToast(room);
+      notifications.append(card);
+      toasts.set(room, { element: card, timer: setTimeout(() => closeToast(room), 7000) });
+    }
+    if (!blocked) chatSeeded = true;
+    chatSince = next.chatCursor;
+    messages = [...messages, ...rows].slice(-500);
+  }
   function renderChat() {
     if (view() !== 'chat') return;
     form.hidden = !state || !live;
@@ -171,25 +249,32 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
     if (!allowed(selectedChat) && selectedChat !== 'all') selectedChat = 'general';
     const rooms = [...(workflowGuest ? [] : [['all', 'All rooms']]),
       ...Object.entries(state.rooms).filter(([id]) => id !== 'chat' && allowed(id))];
-    const navKey = JSON.stringify([rooms, selectedChat]);
+    form.elements.text.readOnly = isLocked();
+    form.elements.attachment.disabled = isLocked();
+    if (isLocked()) form.querySelector('button').disabled = true;
+    else if (!form.hasAttribute('aria-busy')) form.querySelector('button').disabled = false;
+    const navKey = JSON.stringify([rooms, selectedChat, [...unread]]);
     if (navKey !== chatKey) {
       chatKey = navKey;
-      nav.innerHTML = rooms.map(([id, label]) => `<button class="pcb-tool" type="button" aria-pressed="${selectedChat === id}" data-chat-room="${escape(id)}">${escape(label)}</button>`).join('');
-      chat.querySelector('header small').textContent = selectedChat === 'all' ? 'All rooms · messages you send go to Project' : state.rooms[selectedChat];
+      nav.innerHTML = rooms.map(([id, label]) => `<button type="button" aria-pressed="${selectedChat === id}" data-chat-room="${escape(id)}"><span aria-hidden="true">#</span>${escape(label)}${unread.has(id) ? `<b>${unread.get(id)}</b>` : ''}</button>`).join('');
+      chat.querySelector('main header small').textContent = selectedChat === 'all' ? 'All rooms · messages you send go to Project' : state.rooms[selectedChat];
     }
     const matching = messages.filter((row) => selectedChat === 'all' || row.room === selectedChat);
     const listKey = [selectedChat, matching.length, matching.at(-1)?.seq].join('/');
     if (listKey === chatDrawKey) return;
     chatDrawKey = listKey;
     const end = messageList.scrollHeight - messageList.scrollTop - messageList.clientHeight < 70;
-    messageList.innerHTML = matching.map((row) => `<li><strong style="--peer:${colour(row.color)}">${escape(row.name)}</strong>
+    messageList.innerHTML = matching.map((row) => `<li data-self="${row.person === state.me}"><span class="workflow-chat-avatar" style="--peer:${colour(row.color)}" aria-hidden="true">${escape(row.name.slice(0, 1).toUpperCase())}</span><div class="workflow-chat-bubble"><strong style="--peer:${colour(row.color)}">${escape(row.name)}</strong>
       ${selectedChat === 'all' ? `<small>${escape(state.rooms[row.room])}</small>` : ''}<time>${escape(new Date(row.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</time>
-      <p>${escape(row.body)}</p>${row.attachment ? `<button class="pcb-tool" data-chat-file="${escape(row.attachment.id)}">${escape(row.attachment.name)}</button>` : ''}</li>`).join('');
+      ${row.body ? `<p>${escape(row.body)}</p>` : ''}${row.attachment ? `<button class="pcb-tool" data-chat-file="${escape(row.attachment.id)}">${escape(row.attachment.name)}</button>` : ''}</div></li>`).join('') ||
+      '<li class="workflow-chat-empty">No messages in this room yet.</li>';
     if (end) messageList.scrollTop = messageList.scrollHeight;
   }
   chat.addEventListener('click', async (event) => {
     const room = event.target.closest('[data-chat-room]')?.dataset.chatRoom;
-    if (room) { selectedChat = room; renderChat(); }
+    if (room) { selectRoom(room); renderChat(); }
+    const cmd = event.target.closest('[data-room-action]')?.dataset.roomAction;
+    if (cmd) void runRoomAction(cmd);
     const id = event.target.closest('[data-chat-file]')?.dataset.chatFile;
     if (!id) return;
     try {
@@ -197,7 +282,6 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
         const link = document.createElement('a');
         link.href = '/api/attachment/' + encodeURIComponent(id); link.download = ''; link.click();
       } else {
-        const { saveCitadelaBlob } = await import('./fileManager.js');
         const file = await rpc('attachment', { id });
         await saveCitadelaBlob(file.name, new Blob([file.bytes]));
       }
@@ -207,7 +291,7 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
     event.preventDefault();
     const send = form.querySelector('button'), fields = form.elements;
     if (send.disabled) return;
-    send.disabled = true;
+    send.disabled = true; form.setAttribute('aria-busy', 'true');
     try {
       const file = fields.attachment.files[0];
       let attachment;
@@ -220,21 +304,24 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
         attachment = { name: file.name, b64 };
       }
       await action('message', { room: selectedChat === 'all' ? 'general' : selectedChat, text: fields.text.value, attachment });
-      form.reset(); chatReport(''); void poll();
+      form.reset(); form.querySelector('.workflow-file-name').textContent = ''; chatReport(''); void poll();
     } catch (failure) { chatReport(failure.message); }
-    finally { send.disabled = false; }
+    finally { form.removeAttribute('aria-busy'); send.disabled = isLocked(); }
+  });
+  form.elements.attachment.addEventListener('change', () => {
+    form.querySelector('.workflow-file-name').textContent = form.elements.attachment.files[0]?.name ?? '';
   });
   async function poll() {
     if (!live || busy) return;
     busy = true;
-    const room = view();
+    const room = view(), chatRoom = room === 'chat' ? selectedChat : undefined;
     try {
-      const includeChat = room === 'chat' && !blocked;
-      const next = await rpc('room', { view: room, fullscreen: Boolean(document.fullscreenElement), chatSince, includeChat,
+      const includeChat = !blocked;
+      const next = await rpc('room', { view: room, chatRoom, fullscreen: Boolean(document.fullscreenElement), chatSince, includeChat,
         pointer: point?.area === room && point, code: room === 'ide' && getIde()?.workflowCaret() });
-      if (!live || room !== view()) return;
+      if (!live || room !== view() || room === 'chat' && chatRoom !== selectedChat) return;
       state = next; fullscreenGate();
-      if (includeChat) { chatSince = next.chatCursor; messages = [...messages, ...next.chat].slice(-500); }
+      if (includeChat && !blocked) receive(next, room);
       for (const name of Object.keys(state.rooms)) {
         const tab = document.getElementById(tabId(name));
         if (tab && workflowGuest) {
@@ -260,12 +347,15 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
   window.addEventListener('scroll', markers, true);
   window.addEventListener('resize', markers);
   return {
-    start() { live = true; ready = !workflowGuest; state = undefined; chatSince = 0; messages = []; chatDrawKey = undefined;
+    start() { live = true; ready = !workflowGuest; state = undefined; chatSince = 0; chatSeeded = false; messages = []; unread.clear(); chatDrawKey = undefined;
       fullscreenGate(); clearInterval(interval); interval = setInterval(poll, 170); void poll(); },
-    stop() { live = false; clearInterval(interval); state = undefined; controls(); markers(); fullscreenGate(); renderChat(); reportCnc(); },
+    stop() { live = false; clearInterval(interval); state = undefined; tabMenu.dismiss();
+      for (const room of toasts.keys()) closeToast(room);
+      controls(); markers(); fullscreenGate(); renderChat(); reportCnc(); },
     ready() { ready = true; chrome.inert = blocked; },
     allows: allowed, blocked: () => blocked,
-    viewChanged() { const next = view(); if (next !== lastRoom) { point = undefined; lastRoom = next; }
+    viewChanged() { const next = view(); if (next !== lastRoom) { point = undefined; lastRoom = next; tabMenu.dismiss(); }
+      if (next === 'chat') { if (selectedChat === 'all') unread.clear(); else unread.delete(selectedChat); }
       void poll(); renderChat(); reportCnc(); },
   };
 }

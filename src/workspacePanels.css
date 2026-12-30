@@ -1,0 +1,70 @@
+.workspace[data-has-panels] .workspace-panel-controls { max-inline-size: 245px; opacity: 1; translate: 0; pointer-events: auto; }
+.view-tabs .workspace-panel-controls .view-inspect { font-size: 11px; gap: 5px; background: #e8f5ef; border-color: #b6d8cc; color: #276354; }
+.view-tabs .workspace-panel-controls .view-inspect[aria-pressed="false"] { background: #f7fcf9; color: #38695d; opacity: 1; }
+.view-tabs .workspace-panel-controls .view-inspect:is(:hover, :focus-visible) { background: #d3ebe1; border-color: #68a999; color: #1d5e50; }
+.workspace-panel-controls .view-inspect svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.65; }
+.workspace-panel-controls .view-inspect[aria-pressed="false"] svg { opacity: .63; }
+[data-workspace-panel] {
+  min-width: 0; min-height: 0; opacity: 1;
+  transition: opacity 175ms ease, translate var(--motion-panel) var(--motion-ease), visibility var(--motion-panel) allow-discrete;
+}
+[data-workspace-panel][data-collapsed] {
+  opacity: 0; visibility: hidden; overflow: clip; pointer-events: none; translate: 10px 0;
+}
+:is(#planningViewport > .planning-sidebar, .engineering-history, .project-area, .workflow-chat > nav, .browser-side)[data-collapsed] { translate: -10px 0; }
+.workspace[data-outer-tools]:has(.stage:is([data-view="pcb"], [data-view="cnc"], [data-view="designer"])) {
+  --outer-tools-width: clamp(264px, 30vw, 410px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--outer-tools-width));
+  column-gap: var(--outer-tools-gap, 9px);
+  transition: grid-template-columns var(--motion-panel) var(--motion-ease), column-gap var(--motion-panel) var(--motion-ease);
+}
+.workspace[data-outer-tools] > .palette-panel { display: none; }
+.workspace[data-outer-tools]:has(> #workspaceProperties[data-collapsed]) { --outer-tools-width: 0px; --outer-tools-gap: 0px; }
+.workspace[data-outer-tools] #workspaceProperties[data-collapsed] { border-width: 0; }
+.workspace[data-modular]:has(.stage[data-view="ide"][data-ide-view="simulation"]) > .palette-panel { display: flex; }
+
+:is(.engineering-frame, .plotter-main, .doc-workspace, .ide-sketch-panel, .optical-layout,
+  #planningViewport, #mechanicalViewport, #modelViewport, #aeroViewport, #heatViewport, #liquidityViewport, #projectViewport, #chatViewport, #browserViewport) {
+  transition: grid-template-columns var(--motion-panel) var(--motion-ease), column-gap var(--motion-panel) var(--motion-ease);
+}
+#planningViewport { grid-template-columns: minmax(0, var(--left-tools, clamp(196px, 23vw, 322px))) minmax(0, 1fr); }
+#planningViewport:has(> [data-collapsed]) { --left-tools: 0px; }
+.engineering-frame {
+  grid-template-columns: minmax(0, var(--left-tools, clamp(132px, 15vw, 220px))) minmax(0, 1fr)
+    minmax(0, var(--right-tools, clamp(164px, 17vw, 255px)));
+}
+.engineering-frame:has(> .engineering-history[data-collapsed]) { --left-tools: 0px; }
+.engineering-frame:has(> .engineering-inspector[data-collapsed]) { --right-tools: 0px; }
+#projectViewport { grid-template-columns: minmax(0, var(--left-tools, .73fr)) minmax(0, 1.65fr) minmax(0, var(--right-tools, .8fr)); }
+#projectViewport:has(> .project-area[data-collapsed]) { --left-tools: 0px; }
+#projectViewport:has(> .studio-tools[data-collapsed]) { --right-tools: 0px; }
+.doc-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(186px, 24%, 285px))); }
+.plotter-main { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(195px, 24vw, 310px))); }
+.ide-sketch-panel { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(193px, 28vw, 320px))); }
+.optical-layout { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(208px, 28vw, 365px))); }
+:is(.doc-workspace, .plotter-main, .ide-sketch-panel, .optical-layout, #mechanicalViewport, #modelViewport, #aeroViewport, #heatViewport, #liquidityViewport):has(> [data-collapsed]) {
+  --right-tools: 0px;
+  column-gap: 0;
+}
+:is(#mechanicalViewport, #modelViewport, #aeroViewport, #heatViewport, #liquidityViewport) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(207px, 24vw, 320px)));
+}
+:is(#heatViewport, #liquidityViewport) { grid-template-columns: minmax(0, 1fr) minmax(0, var(--right-tools, clamp(205px, 23vw, 285px))); }
+#chatViewport { grid-template-columns: minmax(0, var(--left-tools, clamp(140px, 17vw, 210px))) minmax(0, 1fr); }
+#chatViewport:has(> nav[data-collapsed]) { --left-tools: 0px; column-gap: 0; }
+#ideOutputPane { transition: flex-basis var(--motion-panel) var(--motion-ease), opacity 150ms ease, visibility var(--motion-panel) allow-discrete; }
+#ideOutputPane[data-collapsed] { flex: 0 0 0; padding-block: 0; border-width: 0; }
+.ide-editor-card:has(#ideOutputPane[data-collapsed]) #ideOutputSplitter { display: none; }
+#browserViewport { grid-template: auto minmax(0, 1fr) auto / minmax(0, var(--left-tools, clamp(155px, 20vw, 240px))) minmax(0, 1fr);
+  padding-bottom: var(--workflow-toast-space, 0px); }
+#browserViewport:has(> .browser-side[data-collapsed]) { --left-tools: 0px; }
+#browserViewport > :is(.browser-toolbar, .browser-status) { grid-column: 1 / -1; }
+#browserViewport > .browser-side { grid-column: 1; grid-row: 2; }
+#browserViewport > .browser-page { grid-column: 2; grid-row: 2; }
+.browser-side { padding: 10px 8px; overflow: auto; background: #f7fcfa; border-inline-end: 1px solid #c7dfd8; }
+.browser-side h2 { margin: 0 0 8px; color: #295e53; font-size: 14px; }
+.browser-side-list { display: grid; gap: 4px; }
+.browser-side-list button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.browser-side-list [aria-current=true] { background: #dbefe9; border-color: #9dcac0; }
+[data-interface-motion=reduced] :is([data-workspace-panel], [data-has-panels], #planningViewport, #chatViewport, #browserViewport,
+  #aeroViewport, #modelViewport, #heatViewport, #liquidityViewport, .engineering-frame, .doc-workspace, .ide-sketch-panel, .plotter-main, .optical-layout) { transition: none; }

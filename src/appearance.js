@@ -1,3 +1,5 @@
+import { motionEnabled } from './interfaceMotion.js';
+
 const STORAGE = 'citadela-workspace-colors';
 const groups = [
   ['PCB Designer', 'pcb', [
@@ -46,13 +48,32 @@ export function installAppearance(update) {
   const tabs = modal.querySelector('[role=tablist]');
   const panels = document.getElementById('workspaceColorPanels');
   const inputs = new Map();
+  const hexReadouts = new Map();
   const rootStyle = document.documentElement.style;
   function chooseTab(tab) {
+    modal.dataset.optionsPane = tab.id;
     for (const item of tabs.children) {
       const selected = item === tab;
       item.setAttribute('aria-selected', String(selected));
-      document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
+      item.tabIndex = selected ? 0 : -1;
+      const panel = document.getElementById(item.getAttribute('aria-controls'));
+      const opening = selected && panel.hidden;
+      panel.hidden = !selected;
+      if (opening && motionEnabled() && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        panel.animate([{ opacity: 0, transform: 'translateX(7px)' }, { opacity: 1, transform: 'translateX(0)' }],
+          { duration: 165, easing: 'cubic-bezier(.22,.74,.3,1)' });
+      }
     }
+    modal.querySelector('.options-body').scrollTop = 0;
+  }
+  function addTab(id, label, panelId) {
+    const tab = document.createElement('button');
+    tab.type = 'button'; tab.id = id; tab.textContent = label;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', panelId);
+    tabs.append(tab);
+    tab.addEventListener('click', () => chooseTab(tab));
+    return tab;
   }
 
   function apply(key, hex) {
@@ -65,7 +86,9 @@ export function installAppearance(update) {
       rgb.delete(key);
       rootStyle.removeProperty(`--view-${key}`);
     }
-    inputs.get(key).value = workspaceColor(key, readouts.get(key));
+    const value = workspaceColor(key, readouts.get(key));
+    inputs.get(key).value = value;
+    hexReadouts.get(key).textContent = value.toUpperCase();
   }
 
   function save() {
@@ -80,28 +103,29 @@ export function installAppearance(update) {
     update();
   }
 
+  addTab('workspaceGeneralTab', 'General', 'workspaceGeneralPanel');
   for (const [title, group, entries] of groups) {
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.id = `workspace-colors-${group}`;
-    tab.textContent = title;
-    tab.setAttribute('role', 'tab');
-    tab.setAttribute('aria-controls', `workspace-colors-${group}-panel`);
-    tabs.append(tab);
+    const tab = addTab(`workspace-colors-${group}`, title, `workspace-colors-${group}-panel`);
     const panel = document.createElement('section');
     panel.id = `workspace-colors-${group}-panel`;
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-labelledby', tab.id);
     panels.append(panel);
+    const heading = document.createElement('h3');
+    heading.textContent = title; panel.append(heading);
     for (const [name, label] of entries) {
       const key = `${group}-${name}`;
       const field = document.createElement('label');
-      field.textContent = label;
+      const caption = document.createElement('span'), hex = document.createElement('code');
+      caption.textContent = label;
+      hex.setAttribute('aria-hidden', 'true');
       const input = document.createElement('input');
       input.type = 'color';
+      input.setAttribute('aria-label', label);
       inputs.set(key, input);
+      hexReadouts.set(key, hex);
       input.addEventListener('input', () => { apply(key, input.value); save(); });
-      field.append(input);
+      field.append(caption, hex, input);
       panel.append(field);
     }
     const reset = document.createElement('button');
@@ -113,20 +137,20 @@ export function installAppearance(update) {
       save();
     });
     panel.append(reset);
-    tab.addEventListener('click', () => chooseTab(tab));
   }
   if (!document.body.classList.contains('popout-preview')) {
     for (const [kind, title] of [['Updates', 'Updates'], ['Sender', 'Sender Options'], ['Macro', 'Macro Editing']]) {
-      const tab = document.createElement('button');
-      tab.type = 'button';
-      tab.id = `workspace${kind}Tab`;
-      tab.textContent = title;
-      tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-controls', `workspace${kind}Panel`);
-      tabs.append(tab);
-      tab.addEventListener('click', () => chooseTab(tab));
+      addTab(`workspace${kind}Tab`, title, `workspace${kind}Panel`);
     }
   }
+  tabs.addEventListener('keydown', (event) => {
+    const items = [...tabs.children], index = items.indexOf(event.target);
+    if (index < 0 || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
+      (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+    items[next].focus(); chooseTab(items[next]);
+  });
   tabs.firstElementChild.click();
   read();
   window.addEventListener('storage', (event) => { if (event.key === STORAGE) read(); });

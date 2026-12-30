@@ -1,7 +1,24 @@
-.workflow-dialog { width: min(840px, 94vw); max-height: 88vh; overflow: auto; }
+.workflow-dialog { width: min(890px, 94vw); max-height: 88vh; overflow: auto; }
 .workflow-dialog header p { margin: 3px 0 0; color: #47796c; font-size: 13px; }
 .workflow-dialog header { gap: 14px; align-items: start; }
+.workflow-dashboard { padding: 0; border-color: #b6d6cc; background: #edf7f3; }
+.workflow-dashboard > header { margin: 0; padding: 14px 18px; border-bottom: 1px solid #c7e0d6; background: #fbfffd; align-items: center; }
+.workflow-heading { display: flex; align-items: center; gap: 12px; }
+.workflow-heading-icon { display: grid; place-items: center; width: 43px; height: 43px; border-radius: 12px; background: #dfefe9; color: #286f5f; }
+.workflow-heading-icon svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; }
+.workflow-dashboard[data-session-live] [data-session-info]::before { content: ''; display: inline-block; width: 7px; height: 7px;
+  border-radius: 50%; margin-inline-end: 6px; background: #25866b; box-shadow: 0 0 0 2px #c4e7d8; }
+.workflow-dashboard-body { display: grid; grid-template-columns: minmax(222px, .75fr) minmax(0, 1.45fr); gap: 10px; padding: 12px; }
+.workflow-network, .workflow-roster-section { min-width: 0; border: 1px solid #c5e0d6; padding: 12px; border-radius: 12px; background: #fafffc; }
+.workflow-dashboard h3 { margin: 0; color: #245c50; font-size: 14px; }
+.workflow-roster-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+[data-roster-total] { margin-inline-start: auto; color: #285d52; background: #e7f2eb; border-radius: 20px; padding: 3px 8px; font-size: 11px; }
+[data-roster-empty] { margin: 12px 0 4px; color: #547a71; font-size: 12px; }
 .workflow-share { display: flex; align-items: end; gap: 9px; margin: 10px 0; flex-wrap: wrap; }
+.workflow-network .workflow-share { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; margin: 8px 0 0; }
+.workflow-network .workflow-share label { grid-column: 1 / -1; }
+.workflow-network .workflow-invite { margin-top: 10px; padding-top: 9px; border-top: 1px solid #d5e7df; }
+.workflow-network input.workflow-pin { font-size: 19px; font-weight: 720; text-align: center; letter-spacing: .22em; padding: 6px; background: #eaf5ee; }
 .workflow-share label { display: grid; gap: 4px; flex: 1 1 260px; color: #296555; font-size: 12px; }
 .workflow-share :is(input, select) { color: #234f45; background: #f7fffb; border: 1px solid #aacdc2; border-radius: 8px; padding: 8px; min-width: 0; font: inherit; }
 .workflow-roster, .workflow-conflicts { display: grid; gap: 6px; max-height: 46vh; overflow: auto; }
@@ -9,8 +26,25 @@
   border: 1px solid #c2ded6; border-radius: 9px; background: #f4fcf8; color: #254f45; overflow-wrap: anywhere; }
 .workflow-person small { display: block; color: #467267; margin-top: 3px; }
 .workflow-status { display: block; padding: 7px 0; color: #315f53; font-size: 12px; }
+.workflow-dashboard :is(.workflow-conflicts,.workflow-status) { margin: 0 12px 10px; }
+.workflow-dashboard .workflow-status:empty { display: none; }
+.workflow-roster .workflow-person { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; border-radius: 9px; gap: 7px; }
+.workflow-person-avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #d7eee3; color: #246452; font-weight: 730; font-size: 11px; }
+.workflow-person[data-connection="waiting"] .workflow-person-avatar { background: #f3eddb; color: #856833; }
+.workflow-person[data-connection="paused"] .workflow-person-avatar { background: #ebedf0; color: #5b687a; }
+.workflow-roster .workflow-person strong { font-size: 13px; }
+.workflow-roster .studio-actions { margin: 0; gap: 3px; }
+.workflow-roster button { padding: 2px 6px; font-size: 10px; min-height: 22px; }
+.planning-workflow { display: inline-flex; gap: 5px; align-items: center; color: #216e5d; background: #e9f4ed; }
+.planning-workflow svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; }
+.planning-workflow[hidden] { display: none; }
 .workflow-indicator { color: #236657; padding: 3px 8px; margin-right: 6px; min-height: 24px; }
 #projectAccessActions { margin: 5px 0 10px; }
 .workflow-dialog [hidden], .workflow-indicator[hidden] { display: none; }
 .workflow-loading { position: fixed; inset: 0; z-index: 20; margin: 0; display: grid; place-items: center;
   background: #e7f5f0; color: #245c50; font-size: 15px; }
+@media (max-width: 735px) {
+  .workflow-dashboard-body { grid-template-columns: minmax(0, 1fr); }
+  .workflow-network .workflow-share { grid-template-columns: minmax(120px, 1fr) auto; }
+  .workflow-network .workflow-share:not(.workflow-invite) label { grid-column: auto; }
+}

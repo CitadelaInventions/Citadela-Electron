@@ -128,11 +128,11 @@ function bindCitadelaWorkflow(getWindow, trusted, machine) {
       fail(403, 'Enter the current 6-digit PIN.');
     }
   }
-  async function askTie({ name, room }) {
+  async function askTie({ name, room, label }) {
     const win = getWindow();
     if (!win || win.isDestroyed()) return false;
     const { response } = await dialog.showMessageBox(win, { type: 'question', title: 'Tied Solo Work Mode vote',
-      message: `Allow ${name} to work solo in ${roomNames[room]}?`,
+      message: `Allow ${name} to work solo in ${label ?? roomNames[room]}?`,
       buttons: ['Decline', 'Allow Solo Work Mode'], defaultId: 0, cancelId: 0, noLink: true });
     return response === 1;
   }

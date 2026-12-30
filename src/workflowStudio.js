@@ -54,16 +54,25 @@ export function installWorkflow({ getProject, view, switchView, getIde }) {
   const api = window.citadelaWorkflow, button = document.querySelector('#citadelaWorkflowButton');
   if (!api && !workflowGuest) return;
   const modal = document.createElement('dialog');
-  modal.className = 'workspace-modal workflow-dialog';
+  modal.className = 'workspace-modal workflow-dialog workflow-dashboard';
   modal.setAttribute('aria-label', 'Citadela Workflow');
-  modal.innerHTML = `<header><div><h2>Citadela Workflow</h2><p data-session-info></p></div><button class="pcb-tool" data-workflow="close">Close</button></header>
-    ${api ? `<section class="workflow-share"><label>LAN address<select aria-label="LAN address"></select></label>
-      <button class="pcb-tool pcb-route-tool" data-workflow="start">Start Workflow</button>
-      <button class="pcb-tool" data-workflow="stop" hidden>Stop Workflow</button></section>
-      <div class="workflow-share" data-invite hidden><label>Invitation link<input readonly aria-label="Workflow invitation"></label>
-      <label>6-digit PIN<input readonly aria-label="Workflow PIN" class="workflow-pin"></label>
-      <button class="pcb-tool" data-workflow="copy">Copy address</button><button class="pcb-tool" data-workflow="invite">New PIN</button></div>
-      <section class="workflow-roster" aria-label="Collaborators"></section>` : ''}
+  modal.innerHTML = `<header><div class="workflow-heading"><div class="workflow-heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5h8v8m-8 6H4v-8m3 2 5-5m0 8 5-5"/><circle cx="7" cy="5" r="2"/><circle cx="17" cy="19" r="2"/></svg></div>
+      <div><h2>Citadela Workflow</h2><p data-session-info></p></div></div><button class="pcb-tool" data-workflow="close">Close</button></header>
+    ${api ? `<div class="workflow-dashboard-body">
+      <section class="workflow-network" aria-label="Session access"><h3>Session access</h3>
+        <div class="workflow-share"><label>Network adapter<select aria-label="LAN address"></select></label>
+        <button class="pcb-tool pcb-route-tool" data-workflow="start">Start Workflow</button>
+        <button class="pcb-tool" data-workflow="stop" hidden>Stop Workflow</button></div>
+        <div class="workflow-share workflow-invite" data-invite hidden>
+          <label>Join address<input readonly aria-label="Workflow invitation"></label>
+          <label>6-digit PIN<input readonly aria-label="Workflow PIN" class="workflow-pin"></label>
+          <button class="pcb-tool" data-workflow="copy">Copy address</button><button class="pcb-tool" data-workflow="invite">New PIN</button>
+        </div>
+      </section>
+      <section class="workflow-roster-section"><div class="workflow-roster-heading"><h3>Collaborators</h3><span data-roster-total></span></div>
+        <section class="workflow-roster" aria-label="Collaborators"></section>
+        <p data-roster-empty>Waiting for collaborators to join.</p>
+      </section></div>` : ''}
     <section class="workflow-conflicts" aria-label="Conflicting project edits" hidden></section>
     <output class="workflow-status" role="status"></output>`;
   document.body.append(modal);
@@ -124,20 +133,27 @@ export function installWorkflow({ getProject, view, switchView, getIde }) {
     find('[data-invite] input').value = url ?? '';
     find('.workflow-pin').value = pin ?? '';
     roomInfo = rooms; collaborators = users;
-    find('[data-session-info]').textContent = url ? `${users.length} of 50 participant places in use` : 'Share your current project over the local network.';
+    modal.toggleAttribute('data-session-live', Boolean(url));
+    find('[data-roster-total]').textContent = `${users.length} / 50`;
+    find('[data-roster-empty]').hidden = Boolean(users.length);
+    find('[data-roster-empty]').textContent = url ? 'Waiting for collaborators to join.' : 'Start a session to invite collaborators.';
+    find('[data-session-info]').textContent = url ? 'Live on your local network' : 'Share your current project over the local network.';
     const rosterKey = JSON.stringify(users.map(({ seen, ...person }) => person));
     if (roster.dataset.key === rosterKey) return;
     roster.dataset.key = rosterKey;
     roster.replaceChildren(...users.map(({ id, name, state, view: workspace, activity, permissions }) => {
       const row = document.createElement('article'), label = document.createElement('div'), title = document.createElement('strong');
       const note = document.createElement('small'), actions = document.createElement('div');
-      row.className = 'workflow-person'; title.textContent = name;
+      row.className = 'workflow-person'; row.dataset.connection = state; title.textContent = name;
       const work = { ide: 'Citadela IDE', designer: 'CNC Designer', cnc: 'CNC', pcb: 'PCB', model: '3D Modeling',
         aero: 'Aerodynamics', optical: 'Optical Inspection', plotter: 'Plotter Scribble', heat: 'Heat dissipation', preview: '3D Preview' };
       note.textContent = state === 'waiting' ? 'Waiting for admission' : state === 'paused' ? 'Paused' :
         [work[workspace] || (workspace && workspace[0].toUpperCase() + workspace.slice(1)), activity].filter(Boolean).join(' · ');
       if (permissions.trusted) title.title = 'Trusted user';
-      label.append(title, note); row.append(label, actions);
+      const avatar = document.createElement('span');
+      avatar.className = 'workflow-person-avatar'; avatar.textContent = [...name][0]?.toLocaleUpperCase() ?? '?';
+      avatar.setAttribute('aria-hidden', 'true');
+      label.append(title, note); row.append(avatar, label, actions);
       actions.className = 'studio-actions';
       actions.append(makeButton(state === 'waiting' ? 'Admit' : state === 'paused' ? 'Resume' : 'Pause',
         state === 'waiting' ? 'admit' : state === 'paused' ? 'resume' : 'pause', id), makeButton('Permissions', 'permissions', id),
@@ -328,7 +344,8 @@ export function installWorkflow({ getProject, view, switchView, getIde }) {
   if (api) {
     installHostServices(api);
     button.hidden = false;
-    button.addEventListener('click', async () => {
+    document.addEventListener('click', async (event) => {
+      if (!event.target.closest('#citadelaWorkflowButton, #planningWorkflowButton')) return;
       try { renderHost(await api.host('status')); if (!modal.open) modal.showModal(); }
       catch (error) { report(describe(error)); }
     });

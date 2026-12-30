@@ -4,7 +4,7 @@ const inPane = (pane, selector, label) => ({ selector: `#${pane}Viewport ${selec
 
 const controls = {
   planning: [inPane('planning', '.planning-toolbar [data-plan="add-task"]'), inPane('planning', '.planning-toolbar [data-plan="connect"]'),
-    inPane('planning', '[data-plan="fit"]', 'Fit board')],
+    action('planningWorkflowButton', 'Citadela Workflow'), inPane('planning', '[data-plan="fit"]', 'Fit board')],
   documentation: [inPane('documentation', '[data-doc="add"]'), inPane('documentation', '[data-doc="ai"]'),
     inPane('documentation', '[data-doc="export"]')],
   preview: [action('inspectElectrons', 'Inspect electrons'), action('resetView', 'Fit circuit')],

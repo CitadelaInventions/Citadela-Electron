@@ -51,7 +51,9 @@ export function createPlanningStudio(panel, initial, openTab, syncReminders) {
       ${tool('add-text', 'Text', 'text')}${tool('add-shape', 'Shape', 'shape')}
       ${tool('add-section', 'Section', 'section')}${tool('import-image', 'Image', 'image')}
       <div class="planning-toolbar-divider"></div>
-      ${tool('connect', 'Connect', 'link')}${tool('undo', 'Undo', 'undo')}${tool('redo', 'Redo', 'redo')}
+      ${tool('connect', 'Connect', 'link')}<button id="planningWorkflowButton" class="pcb-tool planning-workflow" type="button" aria-haspopup="dialog" ${window.citadelaWorkflow ? '' : 'hidden'}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5h8v8m-8 6H4v-8m3 2 5-5m0 8 5-5"/><circle cx="7" cy="5" r="2"/><circle cx="17" cy="19" r="2"/></svg>Citadela Workflow</button>
+      ${tool('undo', 'Undo', 'undo')}${tool('redo', 'Redo', 'redo')}
       <input type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.avif" aria-label="Open planning image" multiple hidden>
     </div>
     <div class="planning-canvas" tabindex="0" aria-label="Planning canvas">

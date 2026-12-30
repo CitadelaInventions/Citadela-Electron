@@ -22,6 +22,8 @@ const policy = (input) => ({ trusted: Boolean(input?.trusted), fullscreen: input
   blocked: Array.isArray(input?.blocked) ? [...new Set(input.blocked.filter((room) => validRoom(room) && room !== 'general'))] : [] });
 const canEnter = (person, room) => validRoom(room) && !person.permissions?.blocked.includes(room);
 const canChat = (person, room) => canEnter(person, 'chat') && canEnter(person, room);
+const workspaceOf = (person) => person.view === 'chat' ? 'chat:' + (person.chatRoom ?? 'general') : person.view;
+const allowedChatRoom = (person, room) => room === 'all' ? person.id === 'host' : room !== 'chat' && canChat(person, room);
 const colour = (i) => ['#087f71', '#885ad1', '#b64f71', '#246ea5', '#a76412', '#4f7c22', '#b34b35', '#4262bc'][i % 8];
 const host = () => ({ id: 'host', name: 'Host', state: 'active', color: '#117468', permissions: policy({ fullscreen: false }) });
 
@@ -66,13 +68,14 @@ function makeRooms({ users, machine, askTie, requestCnc, storage, fail }) {
   }
   const people = () => [owner, ...users()];
   const find = (id) => people().find((person) => person.id === id);
-  const present = (person, room) => person.state === 'active' && person.view === room &&
-    Date.now() - (person.telemetry ?? 0) < 7000 && canEnter(person, room) && (person.fullscreen || !person.permissions.fullscreen);
+  const present = (person, scope) => person.state === 'active' && workspaceOf(person) === scope &&
+    Date.now() - (person.telemetry ?? 0) < 7000 && canEnter(person, person.view) && (person.fullscreen || !person.permissions.fullscreen);
   function setCursor(person, input) {
     person.telemetry = Date.now();
     person.fullscreen = input.fullscreen === true || person.id === 'host';
     const view = canEnter(person, input.view) ? input.view : '';
     person.view = view;
+    person.chatRoom = view === 'chat' && allowedChatRoom(person, input.chatRoom) ? input.chatRoom : undefined;
     const normalized = (n) => typeof n === 'number' && n >= 0 && n <= 1;
     const anchor = input.pointer?.anchor;
     person.cursor = normalized(input.pointer?.x) && normalized(input.pointer?.y) ? { x: input.pointer.x, y: input.pointer.y,
@@ -152,6 +155,9 @@ function makeRooms({ users, machine, askTie, requestCnc, storage, fail }) {
   function post(person, input) {
     const { room, attachment } = input;
     if (!canChat(person, room)) fail(403, 'This chat room is unavailable.');
+    sweep();
+    const holder = solo.get('chat:' + room);
+    if (holder && holder !== person.id) fail(423, 'This chat room is in Solo Work Mode.');
     if (Date.now() - (person.lastMessage ?? 0) < 380) fail(429, 'Wait a moment before posting again.');
     const body = text(input.text, 4000);
     if (!body && !attachment) fail(400, 'Enter a message or attach a file.');
@@ -194,20 +200,25 @@ function makeRooms({ users, machine, askTie, requestCnc, storage, fail }) {
         .finally(() => { cncRequest = undefined; });
       return {};
     }
-    if (!canEnter(person, room) || room === 'general') fail(403, 'Solo Work Mode is unavailable in this room.');
+    if (!canEnter(person, room) || room === 'general' || room === 'chat' && !allowedChatRoom(person, person.chatRoom)) fail(403, 'Solo Work Mode is unavailable in this room.');
+    if (room === 'chat' && input.chatRoom !== person.chatRoom) fail(409, 'Wait for the selected chat room to connect.');
+    const scope = room === 'chat' ? workspaceOf(person) : room;
+    if (scope === 'chat:all') fail(403, 'Choose a specific chat room for Solo Work Mode.');
     sweep();
-    if (input.action === 'solo-end' && (solo.get(room) === person.id || person.id === 'host' && solo.has(room))) {
-      solo.delete(room); notify(room, 'Solo Work Mode ended.'); return {};
+    if (input.action === 'solo-end' && (solo.get(scope) === person.id || person.id === 'host' && solo.has(scope))) {
+      solo.delete(scope); notify(scope, 'Solo Work Mode ended.'); return {};
     }
-    if (!present(person, room)) fail(409, 'Join this tab before voting.');
+    if (!present(person, scope)) fail(409, 'Join this room before voting.');
     if (input.action === 'solo-request') {
-      if (solo.has(room) || votes.has(room)) fail(409, 'A Solo Work Mode session or vote is already active.');
-      if (Date.now() - (person.lastVote ?? 0) < 7000) fail(429, 'Wait before opening another vote.');
-      const vote = { id: ++localSeq, room, owner: person.id, name: person.name, deadline: Date.now() + 30000,
-        members: new Set(people().filter((peer) => present(peer, room)).map((peer) => peer.id)), answers: new Map([[person.id, true]]) };
-      person.lastVote = Date.now(); votes.set(room, vote); evaluate(vote); return {};
+      if (solo.has(scope) || votes.has(scope)) fail(409, 'A Solo Work Mode session or vote is already active.');
+      person.lastVotes ??= new Map();
+      if (Date.now() - (person.lastVotes.get(scope) ?? 0) < 7000) fail(429, 'Wait before opening another vote.');
+      const vote = { id: ++localSeq, room: scope, label: room === 'chat' ? rooms[person.chatRoom] + ' chat' : rooms[room],
+        owner: person.id, name: person.name, deadline: Date.now() + 30000,
+        members: new Set(people().filter((peer) => present(peer, scope)).map((peer) => peer.id)), answers: new Map([[person.id, true]]) };
+      person.lastVotes.set(scope, Date.now()); votes.set(scope, vote); evaluate(vote); return {};
     }
-    const vote = votes.get(room);
+    const vote = votes.get(scope);
     if (input.action !== 'solo-vote' || typeof input.yes !== 'boolean' || !vote || vote.id !== input.vote || vote.tie ||
         !vote.members.has(person.id) || vote.answers.has(person.id)) fail(409, 'This ballot is unavailable.');
     vote.answers.set(person.id, input.yes); evaluate(vote); return {};
@@ -219,13 +230,14 @@ function makeRooms({ users, machine, askTie, requestCnc, storage, fail }) {
       return { peers: [], me: person.id, permissions: person.permissions, rooms, chat: [],
         chatCursor: Number.isSafeInteger(input.chatSince) ? input.chatSince : 0, conflicts: [] };
     }
-    const peerRoom = person.view;
+    const peerRoom = workspaceOf(person);
     const peers = people().filter((other) => other.id !== person.id && present(other, peerRoom)).map(({ id, name, color, cursor, code }) => ({ id, name, color, cursor, code }));
     const vote = votes.get(peerRoom), holder = find(solo.get(peerRoom)), last = Number.isSafeInteger(input.chatSince) ? input.chatSince : 0;
     const job = machine();
     if (cncOperator && job?.job?.active) cncOperator.expires = Date.now() + 10000;
     const chat = input.includeChat ? messages.filter((row) => row.seq > last && canChat(person, row.room)) : [];
-    return { peers, me: person.id, permissions: person.permissions, rooms, chat, chatCursor: input.includeChat ? seq : last,
+    return { peers, me: person.id, permissions: person.permissions, rooms, chat, view: person.view, chatRoom: person.chatRoom,
+      chatCursor: input.includeChat ? seq : last,
       conflicts: [...conflicts.values()].filter((row) => person.id === 'host' || row.proposedBy === person.id).map(({ key, name, rev, localName, sharedName }) => ({ key, name, rev, localName, sharedName })),
       solo: holder && { id: holder.id, name: holder.name },
       ballot: vote && { id: vote.id, name: vote.name, yes: [...vote.answers.values()].filter(Boolean).length,

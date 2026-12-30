@@ -43,6 +43,19 @@ async function main() {
     attachment: { name: 'notes.txt', b64: Buffer.from('Wiring notes').toString('base64') } });
   assert.equal(rooms.attachment(rooms.owner, message.attachment.id).data.toString(), 'Wiring notes');
   assert.equal(rooms.state(rooms.owner, { view: 'chat', includeChat: true }).chat[0].room, 'ide');
+  const chat = (user, room) => rooms.state(user, { view: 'chat', chatRoom: room, fullscreen: true });
+  chat(users[0], 'ide'); chat(users[3], 'planning');
+  assert.equal(chat(users[0], 'ide').peers.length, 0);
+  chat(users[3], 'ide');
+  assert.deepEqual(chat(users[0], 'ide').peers.map(({ id }) => id), ['3']);
+  rooms.act(users[3], { action: 'solo-request', room: 'chat', chatRoom: 'ide' });
+  const chatBallot = chat(users[0], 'ide').ballot;
+  assert.equal(chatBallot.count, 2);
+  rooms.act(users[0], { action: 'solo-vote', room: 'chat', chatRoom: 'ide', vote: chatBallot.id, yes: true });
+  assert.equal(chat(users[0], 'ide').solo.id, '3');
+  assert.throws(() => rooms.act(users[0], { action: 'message', room: 'ide', text: 'blocked by solo' }), { status: 423 });
+  assert.equal(rooms.writeAllowed(users[0], 'ide/main.py'), true);
+  assert.equal(chat(users[0], 'planning').solo, undefined);
   console.log('Room majority and host tiebreak, permissions, CNC lock and chat attachment passed.');
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -86,6 +86,7 @@ def run_tests(npm, node, suite):
         run_step("Water volume conservation and thermal solver checks", [node, "tools/physical-lab.test.mjs"])
         run_step("Citadela workbench and browser frontend build", [npm, "run", "build"])
         for label, script in (("LAN access and independent browser workspaces", "workflow-lan-ui"),
+                              ("Options layout and workbench sidebars", "workbench-layout-ui"),
                               ("Tank, tracer count and Heat dissipation", "physical-lab-ui"),
                               ("Project Phone Access", "phone-workbench-ui")):
             run_step(label, [node, f"tools/{script}.mjs"])
@@ -158,6 +159,7 @@ def build_release(npm, node):
     run_step("Packaged phone pairing, touch and sculpt UI", [node, "tools/phone-workbench-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged Liquidity and Heat dissipation", [node, "tools/physical-lab-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged Citadela Workflow with browser clients", [node, "tools/workflow-lan-ui.mjs", str(PACKAGED_APP)])
+    run_step("Packaged Options layout and workbench sidebars", [node, "tools/workbench-layout-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged interface animation checks", [node, "tools/ai-glow.test.mjs", str(PACKAGED_APP)])
     run_step("Citadela Contra Windows build and smoke test", [sys.executable, "tools/build_contra.py"])
     for path in artifacts:

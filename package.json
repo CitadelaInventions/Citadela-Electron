@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.71.0",
+  "version": "0.72.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Citadela Workflow adds PIN pairing, fullscreen permissions, trusted devices, named live cursors and shared IDE carets.",
-    "Compare competing edits, request Solo Work Mode by a room vote, and use Project Chat for workbench rooms and attachments.",
-    "Collaborators can request a host-reviewed CNC run and follow live manufacturing progress. The host controls the machine."
+    "Workbench tabs have animated controls to collapse and reopen their sidebars.",
+    "Planning opens Citadela Workflow directly, and Options and Workflow use clearer, compact layouts.",
+    "Project Chat has room-specific cursors and Solo Work Mode, a compact message view, and in-workspace chat notifications."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

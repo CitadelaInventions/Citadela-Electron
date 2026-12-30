@@ -14,10 +14,12 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
       <button class="pcb-tool" type="button" data-browser="reload" aria-label="Reload">⟳</button>
       <input name="address" aria-label="Website address or search" placeholder="Enter a website or search" spellcheck="false" maxlength="4096" autocomplete="off">
       <button class="pcb-tool pcb-route-tool" type="submit">Go</button></form>
+    <aside class="browser-side" aria-label="Browser tabs"><h2>Browser tabs</h2><div class="browser-side-list"></div></aside>
     <section class="browser-page"><div class="browser-home"></div></section>
     <output class="browser-status" role="status" hidden></output>`;
   const toolbar = panel.querySelector('form'), address = toolbar.elements.address;
   const page = panel.querySelector('.browser-page'), status = panel.querySelector('.browser-status'), home = page.querySelector('.browser-home');
+  const side = panel.querySelector('.browser-side-list');
   if (workflowGuest) api = workflowBrowser(page);
   const rememberIcon = installBrowserHome(home, (url) => void command('go', url), (url) => api?.command('shortcut-icon', url));
   const rows = new Map();
@@ -79,6 +81,21 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
       rememberIcon(url, icon);
     }
     selectVisibleTab();
+    const sideKey = JSON.stringify([selected, tabs.map(({ id, title, url }) => [id, title, url])]);
+    if (sideKey !== side.dataset.state) {
+      side.dataset.state = sideKey;
+      side.replaceChildren(...tabs.map(({ id, title, url }) => {
+        const row = document.createElement('button');
+        row.type = 'button'; row.className = 'pcb-tool'; row.textContent = title || (url ? new URL(url).hostname : 'New tab');
+        row.setAttribute('aria-current', String(id === selected));
+        row.addEventListener('click', () => void command('select', id));
+        return row;
+      }));
+      const newTab = document.createElement('button');
+      newTab.type = 'button'; newTab.className = 'pcb-tool'; newTab.textContent = 'New browser tab';
+      newTab.addEventListener('click', () => void command('new'));
+      side.append(newTab);
+    }
     if (document.activeElement !== address || preferred !== selected) address.value = active?.url ?? '';
     preferred = selected;
     toolbar.querySelector('[data-browser=back]').disabled = !active?.back;
@@ -102,7 +119,8 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
     frame = null;
     const box = page.getBoundingClientRect();
     const bounds = { x: box.x, y: box.y, width: box.width, height: box.height, motion: motionEnabled(),
-      visible: visible && !panel.hidden && !document.querySelector('dialog[open]') && !document.body.classList.contains('on-launch') };
+      visible: visible && !panel.hidden && !document.querySelector('dialog[open], .workflow-tab-menu:not([hidden])') &&
+        !document.body.classList.contains('on-launch') };
     const key = JSON.stringify(bounds);
     if (key === lastLayout) return;
     lastLayout = key;
@@ -111,8 +129,9 @@ export function createBrowserStudio(panel, strip, { activate, transfer }) {
   function queueLayout() { if (!frame) frame = requestAnimationFrame(layout); }
   new ResizeObserver(queueLayout).observe(page);
   new MutationObserver((changes) => {
-    if (visible && changes.some(({ target }) => target instanceof HTMLDialogElement)) layout();
-  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    if (visible && changes.some(({ target }) =>
+      target instanceof HTMLDialogElement || target.classList?.contains('workflow-tab-menu'))) layout();
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open', 'hidden'] });
   window.addEventListener('resize', queueLayout);
   api?.onState(apply);
   api?.onTransfer(transfer);
