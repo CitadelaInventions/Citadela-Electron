@@ -1,5 +1,6 @@
 import { playLesson, playNavigation } from './workspaceLessonPlayer.js';
 import { navigationSteps } from './workspaceShortcuts.js';
+import './workspaceTutorials.css';
 
 const lessons = {
   planning: ['Planning', [
@@ -127,10 +128,14 @@ const lessons = {
 };
 
 export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspace }) {
-  const nav = document.createElement('div'), panel = document.createElement('section');
+  const shell = document.createElement('div'), nav = document.createElement('div');
+  const content = document.createElement('div'), panel = document.createElement('section');
+  shell.className = 'tutorial-shell';
+  content.className = 'tutorial-content';
   nav.className = 'lesson-tabs'; nav.setAttribute('role', 'tablist'); nav.setAttribute('aria-label', 'Tutorial workspaces');
+  nav.setAttribute('aria-orientation', 'vertical');
   panel.className = 'workspace-lesson'; panel.id = 'workspaceLesson'; panel.setAttribute('role', 'tabpanel'); panel.hidden = true;
-  panel.innerHTML = `<div class="lesson-player"><nav class="lesson-mode" aria-label="Tutorial type">
+  panel.innerHTML = `<h2 class="lesson-title"></h2><div class="lesson-player"><nav class="lesson-mode" aria-label="Tutorial type">
     <button class="pcb-tool" type="button" data-lesson="workflow" aria-pressed="true">Workspace demo</button>
     <button class="pcb-tool" type="button" data-lesson="navigation" aria-pressed="false">Navigation &amp; shortcuts</button></nav>
     <div class="lesson-demo" aria-hidden="true">
@@ -143,12 +148,15 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
     <ol class="lesson-steps"></ol>`;
   circuit.id = 'componentLessons';
   circuit.setAttribute('role', 'tabpanel');
-  dialog.querySelector('header').after(nav);
-  circuit.after(panel);
+  circuit.before(shell);
+  shell.append(nav, content);
+  content.append(circuit, panel);
   let current = 'circuit', step = 0, timer, mode = 'workflow';
   const stepsFor = () => mode === 'navigation' ? navigationSteps(current) : lessons[current]?.[1] ?? [];
   const pause = panel.querySelector('[data-lesson="play"]');
-  for (const [id, title] of [['circuit', 'Circuit parts'], ...Object.entries(lessons).map(([id, [title]]) => [id, title])]) {
+  const order = ['planning', 'documentation', 'schematic', 'preview', 'pcb', 'ide', 'engineering',
+    'mechanical', 'model', 'aero', 'liquidity', 'heat', 'designer', 'cnc', 'optical', 'plotter', 'project', 'chat', 'browser'];
+  for (const [id, title] of [['circuit', 'Circuit parts'], ...order.map((id) => [id, lessons[id][0]])]) {
     const tab = document.createElement('button');
     tab.type = 'button'; tab.id = `tutorial-tab-${id}`; tab.dataset.topic = id; tab.textContent = title;
     tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', id === 'circuit' ? circuit.id : panel.id);
@@ -190,15 +198,37 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
   }
   function show(id) {
     stop(); current = id; mode = 'workflow'; step = 0;
-    for (const tab of nav.children) tab.setAttribute('aria-selected', String(tab.dataset.topic === id));
+    for (const tab of nav.children) {
+      const selected = tab.dataset.topic === id;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
     panel.hidden = id === 'circuit'; circuit.hidden = id !== 'circuit';
-    (id === 'circuit' ? circuit : panel).setAttribute('aria-labelledby', `tutorial-tab-${id}`);
+    const active = id === 'circuit' ? circuit : panel;
+    active.setAttribute('aria-labelledby', `tutorial-tab-${id}`);
+    active.classList.remove('tutorial-topic-enter');
+    void active.offsetWidth;
+    active.classList.add('tutorial-topic-enter');
+    content.scrollTop = 0;
     onCircuit(id === 'circuit');
-    if (!panel.hidden) draw();
+    if (!panel.hidden) {
+      panel.querySelector('.lesson-title').textContent = lessons[id][0];
+      draw();
+    }
   }
   nav.addEventListener('click', (event) => {
     const id = event.target.closest('[data-topic]')?.dataset.topic;
-    if (id) show(id);
+    if (id && id !== current) show(id);
+  });
+  nav.addEventListener('keydown', (event) => {
+    const tabs = Array.from(nav.children), index = tabs.indexOf(event.target);
+    if (index < 0 || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+      : (index + (event.key === 'ArrowDown' ? 1 : -1) + tabs.length) % tabs.length;
+    show(tabs[next].dataset.topic);
+    tabs[next].focus({ preventScroll: true });
   });
   panel.addEventListener('click', (event) => {
     const action = event.target.dataset.lesson, last = stepsFor().length - 1;

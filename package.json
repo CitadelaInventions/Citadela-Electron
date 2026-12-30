@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.72.0",
+  "version": "0.73.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Workbench tabs have animated controls to collapse and reopen their sidebars.",
-    "Planning opens Citadela Workflow directly, and Options and Workflow use clearer, compact layouts.",
-    "Project Chat has room-specific cursors and Solo Work Mode, a compact message view, and in-workspace chat notifications."
+    "Workbench sidebars now match the detached, rounded cards and prominent headings in the circuit views.",
+    "Tutorials use a vertical workspace list with keyboard navigation and animated lessons on the right.",
+    "The 3018-PRO CNC reference now has a four-slot aluminum bed, a Bakelite frame, and reworked moving axes and spindle."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

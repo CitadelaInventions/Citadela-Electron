@@ -45,10 +45,23 @@ try {
       const id = await control.getAttribute('aria-controls');
       const panel = page.locator('#' + id);
       const initial = await control.getAttribute('aria-pressed');
+      if (initial !== 'true') await control.click();
+      assert.ok(await panel.evaluate((node) => {
+        const style = getComputedStyle(node);
+        const bounds = node.getBoundingClientRect();
+        const titles = [...node.querySelectorAll('h1, h2, #ideOutputPane > summary')];
+        const title = titles.find((heading) => {
+          const font = getComputedStyle(heading);
+          return heading.getBoundingClientRect().height > 0 && parseFloat(font.fontSize) >= 19 && Number(font.fontWeight) >= 750;
+        });
+        const outer = node.parentElement.classList.contains('workspace');
+        return bounds.width > 0 && bounds.height > 0 && parseFloat(style.borderRadius) >= 20
+          && parseFloat(style.borderTopWidth) > 0 && title && (outer || parseFloat(style.marginInlineStart) >= 8);
+      }), `${view}: ${label} should have a detached card and a prominent title`);
       await control.click();
-      assert.equal(await control.getAttribute('aria-pressed'), initial === 'true' ? 'false' : 'true', `${view}: ${label}`);
-      assert.equal(await panel.evaluate((node) => node.inert), initial === 'true', `${view}: ${label}`);
-      await control.click();
+      assert.equal(await control.getAttribute('aria-pressed'), 'false', `${view}: ${label}`);
+      assert.equal(await panel.evaluate((node) => node.inert), true, `${view}: ${label}`);
+      if (initial === 'true') await control.click();
     }
     if (view === 'planning') {
       const connect = page.locator('.planning-toolbar [data-plan=connect]');
@@ -67,7 +80,31 @@ try {
       await control.click();
     }
   }
-  console.log('Options navigation and fit, Planning Workflow position, and usable sidebar controls for every workbench tab passed.');
+  await page.locator('#openTutorials').click();
+  const tutorials = page.getByRole('dialog', { name: 'Tutorials', exact: true });
+  const topics = tutorials.getByRole('tablist', { name: 'Tutorial workspaces' });
+  assert.equal(await topics.getAttribute('aria-orientation'), 'vertical');
+  const planning = topics.getByRole('tab', { name: 'Planning', exact: true });
+  await planning.click();
+  const first = await planning.boundingBox();
+  const docs = topics.getByRole('tab', { name: 'Documentation', exact: true });
+  const second = await docs.boundingBox();
+  assert.equal(first.x, second.x);
+  assert.ok(second.y >= first.y + first.height);
+  await planning.press('ArrowDown');
+  assert.equal(await docs.getAttribute('aria-selected'), 'true');
+  const content = tutorials.getByRole('tabpanel', { name: 'Documentation', exact: true });
+  await content.getByRole('button', { name: 'Workspace demo' }).waitFor();
+  assert.ok((await content.boundingBox()).x > (await topics.boundingBox()).x + (await topics.boundingBox()).width);
+  await content.getByRole('button', { name: 'Navigation & shortcuts' }).click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.ok(await topics.getByRole('tab', { name: 'CNC', exact: true }).evaluate((tab) => {
+    tab.click();
+    return document.querySelector('#workspaceLesson').getAnimations().some((animation) => animation.animationName === 'tutorial-topic-enter');
+  }), 'Switching workspace topics restarts the entrance animation');
+  await topics.getByRole('tab', { name: 'Circuit parts', exact: true }).click();
+  await tutorials.getByRole('searchbox', { name: 'Find a component' }).waitFor();
+  console.log('Options, detached workbench sidebars, Planning Workflow position and vertical Tutorials navigation passed.');
 } finally {
   await app?.close();
   await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });

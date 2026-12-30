@@ -11,6 +11,40 @@
 [data-workspace-panel][data-collapsed] {
   opacity: 0; visibility: hidden; overflow: clip; pointer-events: none; translate: 10px 0;
 }
+.workspace [data-workspace-panel]:not(#workspaceComponents, #workspaceProperties) {
+  margin: 8px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(33, 88, 90, .055);
+  overflow: auto;
+  scrollbar-color: #bddbd7 transparent;
+  scrollbar-width: thin;
+}
+.workspace [data-workspace-panel] > h2,
+.workspace [data-workspace-panel] > header > h2,
+.workspace #ideOutputPane > summary,
+.workspace #workspaceProperties > .detail-scroll > .detail-section > h2 {
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+}
+.workspace [data-workspace-panel]:not(#workspaceComponents, #workspaceProperties)[data-collapsed] {
+  margin: 0;
+  padding: 0;
+  border-width: 0;
+  box-shadow: none;
+  overflow: clip;
+}
+.workspace [data-workspace-panel]:is(.ide-sidebar, .optical-controls, .browser-side) { padding: 12px; }
+.workspace [data-workspace-panel].ide-sidebar { background: var(--ide-surface); }
+.workspace [data-workspace-panel] > .workbench-panel-title { margin: 0 0 7px; }
+.workspace .optical-controls { grid-template-rows: auto repeat(3, max-content); }
+@container optical (max-height: 665px) {
+  .workspace .optical-controls { grid-template-rows: auto auto minmax(0, 1fr); }
+}
 :is(#planningViewport > .planning-sidebar, .engineering-history, .project-area, .workflow-chat > nav, .browser-side)[data-collapsed] { translate: -10px 0; }
 .workspace[data-outer-tools]:has(.stage:is([data-view="pcb"], [data-view="cnc"], [data-view="designer"])) {
   --outer-tools-width: clamp(264px, 30vw, 410px);
@@ -53,6 +87,8 @@
 #chatViewport { grid-template-columns: minmax(0, var(--left-tools, clamp(140px, 17vw, 210px))) minmax(0, 1fr); }
 #chatViewport:has(> nav[data-collapsed]) { --left-tools: 0px; column-gap: 0; }
 #ideOutputPane { transition: flex-basis var(--motion-panel) var(--motion-ease), opacity 150ms ease, visibility var(--motion-panel) allow-discrete; }
+.workspace #ideOutputPane[data-workspace-panel] { margin-inline: 8px; margin-block: 0 6px; min-height: 0; }
+.workspace #ideOutputPane[data-collapsed] { margin: 0; }
 #ideOutputPane[data-collapsed] { flex: 0 0 0; padding-block: 0; border-width: 0; }
 .ide-editor-card:has(#ideOutputPane[data-collapsed]) #ideOutputSplitter { display: none; }
 #browserViewport { grid-template: auto minmax(0, 1fr) auto / minmax(0, var(--left-tools, clamp(155px, 20vw, 240px))) minmax(0, 1fr);

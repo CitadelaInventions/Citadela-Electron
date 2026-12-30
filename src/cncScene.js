@@ -8,6 +8,58 @@ function disposeRoot(root) {
   root.clear();
 }
 
+function machineShadow() {
+  const size = 48;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const index = (y * size + x) * 4;
+    const distance = Math.hypot((x / (size - 1) - .5) * 2, (y / (size - 1) - .5) * 2);
+    pixels.set([44, 60, 58, Math.round(54 * Math.max(0, 1 - distance ** 3) ** 2)], index);
+  }
+  const texture = new THREE.DataTexture(pixels, size, size);
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return new THREE.Mesh(new THREE.PlaneGeometry(580, 465),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+}
+
+function fitReferenceMachine(machine, bounds, overlay, camera) {
+  const center = bounds.getCenter(new THREE.Vector3());
+  const back = new THREE.Vector3(.84, -1.12, .89).normalize();
+  const right = new THREE.Vector3().crossVectors(camera.up, back).normalize();
+  const up = new THREE.Vector3().crossVectors(back, right);
+  const vertical = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * .84;
+  const horizontal = vertical * camera.aspect;
+  let left = -Infinity, rightEdge = Infinity, bottom = -Infinity, top = Infinity;
+  let nearest = 0;
+  const point = new THREE.Vector3();
+  function include(box, matrix) {
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+      point.set(x, y, z);
+      if (matrix) point.applyMatrix4(matrix);
+      point.sub(center);
+      const depth = point.dot(back), across = point.dot(right), height = point.dot(up);
+      left = Math.max(left, across + horizontal * depth);
+      rightEdge = Math.min(rightEdge, across - horizontal * depth);
+      bottom = Math.max(bottom, height + vertical * depth);
+      top = Math.min(top, height - vertical * depth);
+      nearest = Math.max(nearest, depth);
+    }
+  }
+  // Fit each part's bounds so vacant corners around the frame do not dominate the view.
+  machine.traverse((part) => {
+    if (!part.geometry) return;
+    if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+    include(part.geometry.boundingBox, part.matrixWorld);
+  });
+  if (!overlay.isEmpty()) include(overlay);
+  const distance = Math.max(nearest + 10, (left - rightEdge) / (2 * horizontal), (bottom - top) / (2 * vertical));
+  center.addScaledVector(right, (left + rightEdge) * .5).addScaledVector(up, (bottom + top) * .5);
+  camera.position.copy(center).addScaledVector(back, distance);
+  return center;
+}
+
 export function createCncScene(container, onContext) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#e9f2f1');
@@ -25,14 +77,15 @@ export function createCncScene(container, onContext) {
   const aiPreview = new THREE.Group();
   aiPreview.visible = false;
   const machine = createCnc3018();
-  const keyLight = new THREE.DirectionalLight('#fff3df', 3.2);
-  keyLight.position.set(145, -160, 260);
-  const fillLight = new THREE.DirectionalLight('#d1f1ff', 1.65);
+  const shadow = machineShadow();
+  const keyLight = new THREE.DirectionalLight('#fff3df', 2.45);
+  keyLight.position.set(115, -150, 260);
+  const fillLight = new THREE.DirectionalLight('#d1f1ff', 1.15);
   fillLight.position.set(-100, 160, 180);
   const workFrame = new THREE.Group();
   workFrame.add(root, machineEnvelope, measured, aiPreview);
-  scene.add(workFrame, machine.root, keyLight, fillLight,
-    new THREE.HemisphereLight('#f0fafb', '#607489', 2.2));
+  scene.add(workFrame, machine.root, shadow, keyLight, fillLight,
+    new THREE.HemisphereLight('#f0fafb', '#89959e', 1.55));
   let showMachine = true;
   let anchorY = true;
   let displayedPosition;
@@ -64,6 +117,11 @@ export function createCncScene(container, onContext) {
   function visualizeTip(point = displayedPosition) {
     displayedPosition = point ?? { x: 150, y: 90, z: surfaceZ + 6 };
     workFrame.position.y = machine.root.visible ? machine.setTip(displayedPosition, anchorY) : 0;
+    shadow.visible = machine.root.visible;
+    shadow.position.copy(machine.root.position).add(machine.frame.position);
+    shadow.position.x += 150;
+    shadow.position.y += 99;
+    shadow.position.z -= 54;
   }
 
   function resize() {
@@ -84,15 +142,17 @@ export function createCncScene(container, onContext) {
     const bounds = focusedBounds ? focusedBounds.clone() : programBounds?.clone() ?? new THREE.Box3();
     if (areaBounds && !focusedBounds) bounds.union(areaBounds);
     if (!bounds.isEmpty()) bounds.translate(new THREE.Vector3(0, workFrame.position.y, 0));
-    if (machine.root.visible && !focusedBounds) bounds.expandByObject(machine.root);
+    const showReference = machine.root.visible && !focusedBounds;
+    const overlay = showReference ? bounds.clone() : null;
+    if (showReference) bounds.expandByObject(machine.root);
     if (!bounds.isEmpty()) {
       focus = bounds.getCenter(new THREE.Vector3());
       const { x, y, z } = bounds.getSize(new THREE.Vector3());
       span = Math.max(6, x, y, z);
     }
     controls.target.copy(focus);
-    camera.position.copy(focus).add(new THREE.Vector3(0.65, -0.8, 1.65)
-      .multiplyScalar(span / Math.min(1, camera.aspect)));
+    if (showReference) controls.target.copy(fitReferenceMachine(machine.root, bounds, overlay, camera));
+    else camera.position.copy(focus).add(new THREE.Vector3(.65, -.8, 1.65).multiplyScalar(span / Math.min(1, camera.aspect)));
     camera.near = Math.max(0.02, span / 300);
     camera.far = Math.max(250, span * 30);
     camera.updateProjectionMatrix();
@@ -338,6 +398,7 @@ export function createCncScene(container, onContext) {
       if (state.workArea || !state.homed) machineArea = state.workArea;
       machine.place(machineArea, programBounds, surfaceZ);
       if (liveMode || !tip || !simulatedPosition) visualizeTip(position ?? simulatedPosition);
+      else visualizeTip(simulatedPosition);
       updateEnvelope();
       if (state.workArea && fittedHome !== state.homeId) {
         fittedHome = state.homeId;
@@ -356,6 +417,9 @@ export function createCncScene(container, onContext) {
       disposeRoot(measured);
       disposeRoot(aiPreview);
       machine.dispose();
+      shadow.geometry.dispose();
+      shadow.material.map.dispose();
+      shadow.material.dispose();
       liveTip.geometry.dispose();
       liveTip.material.dispose();
       renderer.dispose();

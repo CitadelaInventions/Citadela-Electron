@@ -1288,7 +1288,6 @@ body[data-startup="waiting"] .app-shell { opacity: 0; }
 }
 .pcb-native-copper { fill: var(--view-pcb-copper, #bb773d); opacity: .46; }
 .pcb-native-cutout { fill: var(--view-pcb-background, #e6eeed); stroke: var(--view-pcb-outline, #285952); stroke-width: .12; }
-.tutorial-modal { width: min(940px, calc(100vw - 32px)); padding: clamp(14px, 2.2vw, 23px); }
 .tutorial-layout { display: grid; grid-template-columns: minmax(160px, .7fr) minmax(0, 2.2fr); gap: 20px; }
 .tutorial-library { min-width: 0; display: flex; flex-direction: column; gap: 8px; max-height: min(650px, 72vh); }
 .tutorial-library label, .tutorial-controls label { color: var(--brand-dark); font-size: 11px; font-weight: 720; }
@@ -1362,7 +1361,7 @@ body[data-startup="waiting"] .app-shell { opacity: 0; }
   .stage[data-view="pcb"][data-pcb-view="3d"] #pcb3dViewport,
   .stage[data-view="designer"] #cncDesignerViewport,
   .stage[data-view="cnc"] #cncViewport,
-  [role="tabpanel"]:not([hidden]),
+  [role="tabpanel"]:not([hidden], .tutorial-layout, .workspace-lesson),
   .workspace:has(.stage[data-view="cnc"]) #cncPanel,
   .workspace:has(.stage[data-view="designer"]) #cncDesignerPanel,
   .scheme-ai-workspace:not([hidden]),
@@ -1581,9 +1580,6 @@ input, textarea, select, [contenteditable] { -webkit-app-region: no-drag; }
 .context-field[type="range"] { width: 82px; padding-inline: 0; }
 .studio-fields label:has([data-particle-count]) input { grid-column: 1 / -1; }
 .tutorial-layout[hidden], .workspace-lesson[hidden] { display: none; }
-.lesson-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 14px; }
-.lesson-tabs button { border: 1px solid #d5e6e2; color: #235953; background: #edf5f2; border-radius: 7px; padding: 6px 8px; font-size: 11px; }
-.lesson-tabs button[aria-selected="true"] { background: #1d766c; border-color: #1d766c; color: white; }
 .workspace-lesson { display: grid; grid-template-columns: minmax(0, 3fr) minmax(150px, 1fr); gap: 15px; }
 .lesson-demo { position: relative; overflow: hidden; border-radius: 11px; border: 1px solid #ccded9; background: #e7f2ef; }
 .lesson-demo-toolbar { padding: 7px; min-height: 34px; display: flex; align-items: center; gap: 7px; border-bottom: 1px solid #cfe0dc; background: #fcfffe; font-size: 11px; }

@@ -98,6 +98,10 @@ def run_tests(npm, node, suite):
         run_step("Citadela studio UI checks", [node, "tools/studio-ui.mjs"])
         run_step("Project homepage, File Manager and recent projects", [node, "tools/project-home-ui.mjs"])
         run_step("In-app browser tabs and persistent session", [node, "tools/workspace-browser-ui.mjs"])
+    elif suite == "workbench":
+        run_step("3018-PRO mechanics and studio geometry", [node, "tools/studio.test.mjs"])
+        run_step("Workbench interface build", [npm, "run", "build"])
+        run_step("Workbench cards and vertical Tutorials", [node, "tools/workbench-layout-ui.mjs"])
     elif suite == "esp":
         run_step("Espressif emulator and test firmware preparation", [sys.executable, "tools/prepare-esp-emulator.py", "--fixtures"])
         run_step("Compiled ESP32 firmware runtime", [node, "tools/esp-firmware.test.cjs"])
@@ -202,7 +206,7 @@ def main():
     commands.add_parser("contra", help="Build and smoke-test the standalone Citadela Contra server")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio", "browser", "documentation", "phone", "labs", "workflow-lan"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio", "browser", "documentation", "phone", "labs", "workflow-lan", "workbench"))
     args = parser.parse_args()
 
     if sys.platform != "win32":

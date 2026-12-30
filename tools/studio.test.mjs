@@ -14,14 +14,40 @@ import { applyVertexEdits } from '../src/solidVertices.js';
 import { readSolidFiles, readSolidMesh } from '../src/solidImport.js';
 import { turnAlongSurface } from '../src/windTracers.js';
 import { readContraInvite } from '../src/accountsStudio.js';
-import { Box3, Quaternion, Vector3 } from 'three';
+import { Box3, Quaternion, Raycaster, Vector3 } from 'three';
 import python from '../electron/microPython.cjs';
 
-import { cncYPresentation } from '../src/cnc3018.js';
+import { cncYPresentation, createCnc3018 } from '../src/cnc3018.js';
 import { buildEngineering, engineeringExample, engineeringInterferences, evaluateDimension, normalizeEngineering, sketchDxf } from '../src/engineeringModel.js';
 
 assert.deepEqual(cncYPresentation(155, 10, true), { frame: 33, stock: 0 });
 assert.deepEqual(cncYPresentation(155, 10, false), { frame: 0, stock: -33 });
+globalThis.document = { createElement: () => ({ getContext: () => ({
+  createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+  putImageData() {},
+}) }) };
+const machine = createCnc3018();
+delete globalThis.document;
+const bed = machine.root.getObjectByName('Four-slot aluminum worktable');
+machine.root.updateMatrixWorld(true);
+const worktableDepths = [10, 22.5, 50, 67.5, 90, 112.5, 130, 157.5, 170].map((y) => {
+  const ray = new Raycaster(new Vector3(150, y, 10), new Vector3(0, 0, -1));
+  return Number(ray.intersectObject(bed)[0].point.z.toFixed(2));
+});
+assert.deepEqual(worktableDepths, [-.95, -7.5, -.95, -7.5, -.95, -7.5, -.95, -7.5, -.95]);
+assert.ok(machine.root.getObjectByName('Y stepper motor').position.y > 248);
+const cutter = machine.root.getObjectByName('Cutter tip');
+machine.place({ x: { min: -135 }, y: { min: -45 } }, null, 2);
+for (const anchored of [false, true]) {
+  for (const point of [{ x: -135, y: -45, z: 1.8 }, { x: 15, y: 45, z: 8 }, { x: 165, y: 135, z: 47 }]) {
+    const stockY = machine.setTip(point, anchored);
+    const tip = cutter.getWorldPosition(new Vector3());
+    assert.ok(tip.distanceTo(new Vector3(point.x, point.y + stockY, point.z)) < 1e-8, 'The spindle follows the same work offset as the path');
+    assert.equal(machine.root.getObjectByName('Y worktable').position.y, stockY);
+    assert.equal(anchored ? stockY : machine.frame.position.y, 0);
+  }
+}
+machine.dispose();
 assert.equal(evaluateDimension('plate / 2 + 2^3', (name) => ({ plate: 76 })[name]), 46);
 assert.throws(() => evaluateDimension('1/0', () => 0), /finite/);
 const engineering = normalizeEngineering(engineeringExample());
