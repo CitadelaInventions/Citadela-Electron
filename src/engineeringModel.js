@@ -7,7 +7,7 @@ export const engineeringMaterials = {
   'Aluminium': { color: '#a9bdc2', density: 2.7 }, 'Steel': { color: '#8598aa', density: 7.85 },
   'Brass': { color: '#bc9b61', density: 8.5 }, 'ABS': { color: '#559690', density: 1.04 },
 };
-export const featureTypes = ['sketch', 'extrude', 'revolve', 'pattern', 'mate', 'step', 'fillet', 'chamfer', 'face', 'surface', 'pose'];
+export const featureTypes = ['sketch', 'extrude', 'revolve', 'pattern', 'mate', 'step', 'fillet', 'chamfer', 'face', 'surface', 'pose', 'mirror', 'forceback'];
 export const featureDefaults = {
   sketch: { shape: 'rectangle', plane: 'XY', width: '60', height: '34', x: '0', y: '0', offset: '0', sides: '6', vertices: '[]', constraints: '[]' },
   extrude: { sketch: '', target: '', depth: '8', operation: 'new', material: 'Aluminium' },
@@ -19,6 +19,8 @@ export const featureDefaults = {
   face: { target: '', amount: '2', selector: '' },
   surface: { target: '', selector: '', shape: 'rectangle', width: '8', height: '8', u: '0', v: '0', depth: '3', operation: 'join' },
   pose: { target: '', x: '0', y: '0', z: '0', angle: '0', axis: '[0,0,1]' },
+  mirror: { target: '', axis: 'X', offset: '0' },
+  forceback: { target: '', selector: '', clearance: '.10', maximum: '60' },
   mate: { body: '', reference: '', x: '0', y: '0', z: '0', angle: '0', type: 'fixed' },
 };
 
@@ -239,7 +241,7 @@ export function buildEngineering(document) {
       name: old?.name ?? feature.name, material: old?.material ?? feature.input.material ?? 'Aluminium' });
   }
   for (const feature of document.features) {
-    if (feature.suppressed || ['step', 'fillet', 'chamfer', 'face'].includes(feature.kind)) continue;
+    if (feature.suppressed || ['step', 'fillet', 'chamfer', 'face', 'forceback'].includes(feature.kind)) continue;
     const input = feature.input;
     try {
       if (feature.kind === 'sketch') {
@@ -307,6 +309,28 @@ export function buildEngineering(document) {
         source.rotateZ(angle);
         source.translate(...anchor.add(position).toArray());
         setBody(feature, source, input.body);
+      } else if (feature.kind === 'pose') {
+        const body = existing(input.target, bodies, 'body to move'), geometry = body.geometry.clone();
+        const axis = new THREE.Vector3(...JSON.parse(input.axis)).normalize();
+        const center = new THREE.Box3().setFromBufferAttribute(geometry.attributes.position).getCenter(new THREE.Vector3());
+        geometry.translate(...center.clone().negate().toArray());
+        geometry.applyMatrix4(new THREE.Matrix4().makeRotationAxis(axis, THREE.MathUtils.degToRad(number(input.angle))));
+        geometry.translate(...center.add(new THREE.Vector3(number(input.x), number(input.y), number(input.z))).toArray());
+        setBody(feature, geometry, input.target);
+      } else if (feature.kind === 'mirror') {
+        const body = existing(input.target, bodies, 'body to mirror'), axis = 'XYZ'.indexOf(input.axis);
+        if (axis < 0) throw new Error('Choose a mirror plane.');
+        const geometry = body.geometry.index ? body.geometry.toNonIndexed() : body.geometry.clone();
+        const scale = new THREE.Vector3(1, 1, 1).setComponent(axis, -1);
+        geometry.scale(...scale.toArray());
+        geometry.translate(...new THREE.Vector3().setComponent(axis, 2 * number(input.offset)).toArray());
+        for (const { array, itemSize } of Object.values(geometry.attributes)) {
+          for (let i = 0; i < array.length; i += itemSize * 3) for (let j = 0; j < itemSize; j++) {
+            const a = i + itemSize + j, b = a + itemSize;
+            [array[a], array[b]] = [array[b], array[a]];
+          }
+        }
+        setBody({ ...feature, input: { ...input, material: body.material } }, geometry);
       }
     } catch (error) { errors.set(feature.id, error.message); }
   }

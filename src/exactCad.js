@@ -1,5 +1,5 @@
 import { basicFaceExtrusion, drawCircle, exportSTEP, importSTEP, makePolygon, Plane, Vector,
-  measureArea, measureShapeVolumeProperties, measureVolume, revolution } from 'replicad';
+  measureArea, measureDistanceBetween, measureShapeVolumeProperties, measureVolume, revolution } from 'replicad';
 import { makeSketch, normalizeEngineering, resolveDimensions, surfaceBasis } from './engineeringModel.js';
 
 const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -73,6 +73,62 @@ function shapeInfo(part) {
   } finally { properties.delete(); for (const entity of [...faces, ...edges]) entity.delete(); }
 }
 
+function bounds(shape) {
+  const box = shape.boundingBox;
+  try { return box.bounds; } finally { box.delete(); }
+}
+
+function retreatFace(item, parts, input, number) {
+  const pick = selector(input.selector, true), clearance = number(input.clearance), maximum = number(input.maximum);
+  if (clearance < .02 || clearance > 10 || maximum < clearance || maximum > 250) throw new Error('Choose a clearance of 0.02–10 mm and travel up to 250 mm.');
+  const faces = item.shape.faces;
+  let best;
+  try {
+    const face = matchFace(faces, pick), [near, far] = bounds(face);
+    const obstacles = [...parts.values()].filter((other) => {
+      if (other === item || other.toolOnly) return false;
+      const [min, max] = bounds(other.shape);
+      return near.every((value, i) => value <= max[i] + clearance && far[i] >= min[i] - clearance) &&
+        measureDistanceBetween(face, other.shape) < clearance - .00005;
+    });
+    if (!obstacles.length) throw new Error('This face already has the requested clearance from other solids.');
+    const [min, max] = bounds(item.shape);
+    const inwardLimit = pick.normal.reduce((sum, n, i) => sum + n * (pick.center[i] - (n >= 0 ? min[i] : max[i])), 0);
+    const limit = Math.min(maximum, inwardLimit - .025);
+    function test(distance) {
+      const shift = pick.normal.map((n) => -n * distance), delta = new Vector(shift);
+      let tool, moving, candidate;
+      try {
+        moving = move(face.clone(), shift);
+        if (obstacles.some(({ shape }) => measureDistanceBetween(moving, shape) < clearance - .00005)) return null;
+        tool = basicFaceExtrusion(face, delta);
+        candidate = item.shape.cut(tool);
+        if (measureVolume(candidate) <= 1e-7) return null;
+        for (const { shape } of obstacles) {
+          const collision = candidate.intersect(shape);
+          try { if (measureVolume(collision) > .0001) return null; } finally { collision.delete(); }
+        }
+        const solved = candidate; candidate = null;
+        return solved;
+      } finally { delta.delete(); moving?.delete(); tool?.delete(); candidate?.delete(); }
+    }
+    let low = 0, high = Math.min(clearance, limit);
+    while (high > 0) {
+      best = test(high);
+      if (best || high >= limit) break;
+      low = high; high = Math.min(limit, high * 2);
+    }
+    if (!best) throw new Error('This face cannot reach the requested clearance within the allowed travel.');
+    for (let i = 0; i < 13 && high - low > .001; i++) {
+      const mid = (high + low) * .5, next = test(mid);
+      if (next) { best.delete(); best = next; high = mid; }
+      else low = mid;
+    }
+    const shape = best; best = null;
+    return { shape, distance: high, clearance };
+  } finally { best?.delete(); for (const face of faces) face.delete(); }
+}
+
 function surfaceTool(item, input, number) {
   const pick = selector(input.selector, true);
   const { x, y, z } = surfaceBasis(pick.normal);
@@ -116,7 +172,7 @@ function surfaceTool(item, input, number) {
 export async function buildExactCad(input, action = 'build') {
   const doc = normalizeEngineering(input);
   const { number } = resolveDimensions(doc);
-  const parts = new Map(), profiles = new Map(), errors = {};
+  const parts = new Map(), profiles = new Map(), errors = {}, edits = {};
   const lookup = (id) => {
     const part = parts.get(id);
     if (!part) throw new Error('Select an available earlier solid.');
@@ -245,6 +301,17 @@ export async function buildExactCad(input, action = 'build') {
           const pivot = centre(item.shape);
           update(item, move(item.shape.clone().rotate(angle, pivot, axis), shift));
         }
+        if (kind === 'mirror') {
+          const item = lookup(input.target), axis = 'XYZ'.indexOf(input.axis), offset = number(input.offset);
+          if (axis < 0 || Math.abs(offset) > 2500) throw new Error('Choose a mirror plane within 2,500 mm of the origin.');
+          const shape = item.shape.clone().mirror(['YZ', 'XZ', 'XY'][axis], axes[axis].map((n) => n * offset));
+          parts.set(id, { id, name, material: item.material, shape });
+        }
+        if (kind === 'forceback') {
+          const item = lookup(input.target), { shape, distance, clearance } = retreatFace(item, parts, input, number);
+          update(item, shape);
+          edits[id] = { distance, clearance };
+        }
       } catch (error) {
         errors[id] = typeof error?.message === 'string' ? error.message : 'OpenCascade could not complete this operation. Reduce the amount or review adjoining geometry.';
       }
@@ -278,7 +345,7 @@ export async function buildExactCad(input, action = 'build') {
     if (result.reduce((count, part) => count + part.triangles.length, 0) > 1_800_000) {
       throw new Error('This assembly exceeds the viewport tessellation limit. Suppress some imported solids or use a smaller subassembly.');
     }
-    return { parts: result, errors };
+    return { parts: result, errors, edits };
   } finally {
     for (const part of parts.values()) part.shape.delete();
   }

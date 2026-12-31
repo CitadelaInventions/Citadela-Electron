@@ -84,9 +84,13 @@ try {
   await canvas.getByText('Validated draft').waitFor();
   async function saveTo(leaf, savedStatus, changeName = true) {
     const picker = page.locator('.citadela-file-manager');
-    await picker.getByLabel('Folder path').fill(profile);
+    const folder = picker.getByLabel('Folder path');
+    const accept = picker.locator('[data-accept]');
+    await accept.and(picker.locator('button:enabled')).waitFor();
+    await folder.fill(profile);
     await picker.getByRole('button', { name: 'Go', exact: true }).click();
-    await picker.locator('[data-accept]').waitFor();
+    await accept.and(picker.locator('button:enabled')).waitFor();
+    assert.equal(path.resolve(await folder.inputValue()).toLowerCase(), path.resolve(profile).toLowerCase());
     if (changeName) await picker.getByLabel('File name').fill(leaf);
     await picker.getByRole('button', { name: 'Save', exact: true }).click();
     await picker.waitFor({ state: 'hidden' });

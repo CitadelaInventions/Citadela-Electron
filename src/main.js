@@ -585,6 +585,7 @@ function switchView(next) {
   document.querySelector('.topbar').dataset.workspace = next;
   if (next !== 'model' && next !== 'aero') modelStudio?.hide();
   if (next !== 'assembly') assemblyStudio?.hide();
+  if (next !== 'engineering') engineeringStudio?.hide();
   if (next !== 'browser') browserStudio?.hide();
   for (const [view, lab] of physicsLabs) if (view !== next) lab.hide();
   if (Object.hasOwn(additionalViews, next)) showStudio(next);

@@ -9,6 +9,7 @@ import { assemblyStep, createAssemblySimulation, initializeAssemblyPhysics, part
 import { detectAssemblyBores } from './assemblyBores.js';
 import { fastenerAsset, seatFastener } from './assemblyFasteners.js';
 import { installAssemblyHardwareCatalog } from './assemblyHardwareCatalog.js';
+import { contactForceText } from './assemblyContactOverlay.js';
 import { createAssemblyScene } from './assemblyScene.js';
 import { installAssemblyWheel } from './assemblyWheel.js';
 import './assemblyStudio.css';
@@ -55,7 +56,7 @@ export function createAssemblyStudio(panel, providers) {
       <div class="assembly-tools">
         ${button('run', 'Run', 'pcb-route-tool')}${button('step', 'Step')}${button('reset', 'Reset')}
         <i></i>${button('select', 'Select')}${button('translate', 'Move')}${button('rotate', 'Rotate')}
-        ${button('fit', 'Fit')}${button('wheel', 'Tool wheel')}
+        ${button('fit', 'Fit')}${button('contacts', 'Contacts')}${button('wheel', 'Tool wheel')}
       </div>
       <div class="assembly-empty"><strong>Build your machine</strong><span>Select project sources, add fasteners, or load an example.</span></div>
       <div class="assembly-hud"><span data-clock>0.00 s</span><span data-contact>0 contacts</span><span data-mode>Editing</span></div>
@@ -93,6 +94,7 @@ export function createAssemblyStudio(panel, providers) {
           <label>Ground plane<input type="checkbox" name="floor"></label>
         </fieldset>
         <fieldset class="assembly-inputs" hidden><legend>Live inputs</legend><div></div></fieldset>
+        <fieldset class="assembly-contact-reading" hidden><legend>Contact forces</legend><div></div></fieldset>
         <details class="assembly-serial" hidden><summary>Arduino serial</summary><pre></pre></details>
       </div>
     </aside>`;
@@ -103,10 +105,12 @@ export function createAssemblyStudio(panel, providers) {
   let state = normalizeAssembly(null), selected, pending, target, targetPoint, tool = 'translate', clipboard, scene, wheel, runtime, running = false;
   let assets = new Map(), entries = new Map(), mechanism = new Map(), visible = false, firstFit = true;
   let revision = 0, busy = false, previousFrame, accumulator = 0, readFrame = 0, drag;
-  let loading = Promise.resolve(), obstructionName;
+  let loading = Promise.resolve(), obstructionName, showContacts = true;
   const inputs = new Map(), undo = [], redo = [];
   const active = () => state.parts.find(({ id }) => id === selected);
   const byId = (id) => state.parts.find((part) => part.id === id);
+  const chooseScenePart = () => scene.choose(selected, tool, Boolean(runtime), runtime?.canMove(selected) &&
+    [...mountedSet(selected)].every((id) => runtime.canMove(id)));
   const action = (id) => find(`[data-assembly="${id}"]`);
   const circuit = () => state.demo ? assemblyDemoCircuit(state.example) : providers.circuit();
   const sourceName = (part) => assemblySources[part.source] ?? (part.source === 'hardware' ? 'Fastener' : 'Example');
@@ -163,6 +167,18 @@ export function createAssemblyStudio(panel, providers) {
     const interference = runtime?.obstruction;
     find('[data-mode]').textContent = interference ? 'Jammed' : running ? 'Running' : runtime ? 'Paused' : 'Editing';
     view.toggleAttribute('data-jammed', Boolean(interference));
+    const readings = find('.assembly-contact-reading'), allContacts = showContacts && runtime?.contactDetails || [];
+    const relevant = allContacts.filter(({ part, obstacle }) => !selected || part === selected || obstacle === selected ||
+      jam?.part === part);
+    readings.hidden = !allContacts.length;
+    readings.querySelector('div').replaceChildren(...[...(relevant.length ? relevant : allContacts)]
+      .sort((a, b) => Number(b.estimated) - Number(a.estimated) || (b.force ?? 0) - (a.force ?? 0)).slice(0, 6).map((contact) => {
+      const row = document.createElement('p');
+      const location = contact.point.map((value) => value.toFixed(2)).join(', ');
+      row.textContent = `${byId(contact.part)?.name ?? contact.part} · ${byId(contact.obstacle)?.name ?? 'Ground'} · ${contactForceText(contact.force)}${contact.estimated ? ' estimated' : ''}`;
+      row.title = location + ' mm (X, Y, Z)';
+      return row;
+    }));
     if (interference?.name !== obstructionName) {
       obstructionName = interference?.name;
       if (obstructionName) status('Drive stalled by ' + obstructionName);
@@ -251,7 +267,7 @@ export function createAssemblyStudio(panel, providers) {
       return asset ? [[part.id, { asset, bounds: asset.bounds }]] : [];
     }));
     scene.rebuild(state.parts, entries, circuit(), state.floor);
-    scene.choose(selected, tool, Boolean(runtime));
+    chooseScenePart();
     paintList(); paintInspector(); showInputs();
   }
   function rememberAssets(list) {
@@ -329,6 +345,7 @@ export function createAssemblyStudio(panel, providers) {
     save();
   }
   function stopRuntime() {
+    if (drag?.live) finishDrag();
     running = false; runtime?.destroy(); runtime = null; previousFrame = undefined; accumulator = 0;
     obstructionName = undefined;
     scene.choose(selected, tool, false);
@@ -353,7 +370,7 @@ export function createAssemblyStudio(panel, providers) {
       return;
     }
     pending = null; target = undefined; targetPoint = undefined; selected = id;
-    scene.joint(); scene.showShaft(); scene.showBores(); scene.choose(selected, tool, Boolean(runtime));
+    scene.joint(); scene.showShaft(); scene.showBores(); chooseScenePart();
     paintList(); paintInspector();
   }
   function connect(b, point = targetPoint, boreId) {
@@ -427,20 +444,39 @@ export function createAssemblyStudio(panel, providers) {
     return answered;
   }
   function beginDrag(id) {
-    if (runtime || busy || !id) return;
+    if (busy || !id) return;
     const part = byId(id);
     if (!part) return;
+    const group = mountedSet(id);
+    if (runtime && ![...group].every((member) => runtime.canMove(member))) return;
+    const originals = new Map(state.parts.map((item) => [item.id, structuredClone(item)]));
+    if (runtime) {
+      for (const member of group) {
+        const pose = runtime.pose(member);
+        if (pose) writeAssemblyPose(originals.get(member), pose.position, pose.rotation);
+      }
+      runtime.beginMove(group);
+    }
     checkpoint();
-    drag = { id, origin: new Vector3(...part.position), inverse: partQuaternion(part).invert(), group: mountedSet(id),
-      originals: new Map(state.parts.map((item) => [item.id, structuredClone(item)])) };
+    const original = originals.get(id);
+    drag = { id, origin: new Vector3(...original.position), inverse: partQuaternion(original).invert(), group, originals, live: Boolean(runtime) };
   }
   function applyDrag(id, position, rotation) {
     if (drag?.id !== id) return;
     moveAssemblyGroup(state, drag.group, drag.origin, position.clone().sub(drag.origin),
       rotation.clone().multiply(drag.inverse), drag.originals);
-    for (const member of drag.group) if (member !== id) scene.setPose(member, byId(member));
+    for (const member of drag.group) {
+      const part = byId(member);
+      if (drag.live) runtime.move(member, new Vector3(...part.position), partQuaternion(part));
+      if (member !== id) scene.setPose(member, part);
+    }
+    if (drag.live && !running) scene.update(runtime, showContacts);
   }
-  function finishDrag() { if (drag) { state = normalizeAssembly(state); save(); drag = undefined; } }
+  function finishDrag() {
+    if (!drag) return;
+    if (drag.live) runtime?.endMove();
+    state = normalizeAssembly(state); save(); drag = undefined;
+  }
 
   async function createRuntime(ticket) {
     const local = structuredClone(circuit());
@@ -483,7 +519,7 @@ export function createAssemblyStudio(panel, providers) {
       while (accumulator >= assemblyStep && steps < 5 && performance.now() - started < 12) {
         runtime.step(); accumulator -= assemblyStep; steps++;
       }
-      if (steps) scene.update(runtime);
+      if (steps) scene.update(runtime, showContacts);
     } catch (error) {
       pause(); status('Simulation paused: ' + error.message);
       return false;
@@ -503,9 +539,9 @@ export function createAssemblyStudio(panel, providers) {
         if (ticket !== revision) { prepared?.destroy(); return; }
         runtime = prepared;
       }
-      if (single) { runtime.step(); scene.update(runtime); }
+      if (single) { runtime.step(); scene.update(runtime, showContacts); }
       else running = visible;
-      scene.choose(selected, tool, true);
+      chooseScenePart();
       const warnings = [...runtime.diagnostics, ...runtime.warnings].slice(0, 3);
       status(warnings.length ? warnings.join(' · ') : single ? 'Advanced one simulation step' : 'Simulation running');
       scene.invalidate();
@@ -574,11 +610,16 @@ export function createAssemblyStudio(panel, providers) {
     if (id === 'wheel') { wheel.open(); return; }
     if (id === 'fit') { scene.fit(); return; }
     if (id === 'fit-part') { scene.fit(selected); return; }
+    if (id === 'contacts') {
+      showContacts = !showContacts;
+      action(id).setAttribute('aria-pressed', String(showContacts));
+      if (runtime) scene.update(runtime, showContacts);
+      refreshReadings(); return;
+    }
     if (id === 'run' || id === 'step') { await run(id === 'step'); return; }
     if (busy) return;
     if (['translate', 'rotate', 'select'].includes(id)) {
-      if (runtime) { stopRuntime(); rebuild(); }
-      tool = id; scene.choose(selected, tool, false); paintInspector(); return;
+      tool = id; chooseScenePart(); paintInspector(); return;
     }
     if (id === 'reset') { stopRuntime(); rebuild(); status('Reset to the assembled pose'); return; }
     if (id === 'import') {
@@ -654,6 +695,7 @@ export function createAssemblyStudio(panel, providers) {
   scene = createAssemblyScene(view, { frame, pick, wheel: openWheel,
     dragStart: beginDrag, drag: applyDrag, dragEnd: finishDrag,
   });
+  action('contacts').setAttribute('aria-pressed', String(showContacts));
   const hardwareCatalog = installAssemblyHardwareCatalog(panel, placeHardware);
   const invoke = (id) => { void perform(id).catch((error) => status(error.message)); };
   wheel = installAssemblyWheel(panel, scene.canvas, invoke, (id) => {
@@ -688,6 +730,18 @@ export function createAssemblyStudio(panel, providers) {
   find('.assembly-find input').addEventListener('input', paintList);
   scene.canvas.addEventListener('keydown', (event) => {
     const key = event.key.toLowerCase(), control = event.ctrlKey || event.metaKey;
+    const direction = { arrowleft: [-1, 0, 0], arrowright: [1, 0, 0], arrowup: [0, 0, -1], arrowdown: [0, 0, 1],
+      pageup: [0, 1, 0], pagedown: [0, -1, 0] }[key];
+    if (!control && direction && runtime?.canMove(selected) && tool === 'translate') {
+      event.preventDefault();
+      beginDrag(selected);
+      if (drag?.live) {
+        const pose = runtime.pose(selected);
+        applyDrag(selected, pose.position.addScaledVector(new Vector3(...direction), event.shiftKey ? 10 : 1), pose.rotation);
+        finishDrag();
+      }
+      return;
+    }
     if (key === 'escape') {
       pending = null; target = undefined; targetPoint = undefined; wheel.close(); scene.joint(); scene.showShaft(); scene.showBores();
       status('Selection tool ready'); return;

@@ -4,7 +4,7 @@ import { addAssemblyJoint, assemblyFile, normalizeAssembly } from '../src/assemb
 import { createAssemblySimulation, initializeAssemblyPhysics } from '../src/assemblyPhysics.js';
 import { readProject, writeProject } from '../src/projectStudio.js';
 import { strFromU8 } from 'fflate';
-import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Mesh, Path, Shape, Vector3 } from 'three';
+import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Mesh, Path, Quaternion, Shape, Vector3 } from 'three';
 import { collisionMesh, meshesInterfere } from '../src/assemblyCollision.js';
 import { detectAssemblyBores } from '../src/assemblyBores.js';
 
@@ -97,5 +97,13 @@ assert.ok(sawRotation, 'The gears move until the driven blade reaches the stop.'
 assert.equal(jammed.obstruction?.obstacle, 'stop');
 assert.equal(jammed.rpm('input'), 0);
 assert.ok(jammed.readout('Motor').current > .95 && jammed.readout('Motor').backEmf < .01, 'The obstructed motor draws stall current.');
+const contact = jammed.contactDetails.find(({ obstacle, estimated }) => obstacle === 'stop' && estimated);
+assert.ok(contact?.point.every(Number.isFinite) && contact.force > 0, 'A stalled contact supplies a location and estimated force.');
+const elapsed = jammed.time;
+jammed.beginMove(['stop']);
+jammed.move('stop', new Vector3(53, 140, 9), new Quaternion());
+jammed.endMove();
+for (let index = 0; index < 70; index++) jammed.step();
+assert.ok(jammed.time > elapsed && !jammed.obstruction && jammed.rpm('input') > 40, 'Moving a stop clears a stall without restarting the solver.');
 jammed.destroy(); physics.destroy();
 console.log('Assembly archive, AVR drive, physical joints, exact bore fit, mesh contacts and motor stall passed.');

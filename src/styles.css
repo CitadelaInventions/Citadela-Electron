@@ -1766,6 +1766,13 @@ dialog[open]::backdrop { opacity: 1; }
 .engineering-feature[data-error] span:last-child, .engineering-error { color: #983b2d; }
 .engineering-main { display: grid; grid-template-rows: auto minmax(0,1fr) auto; min-height: 0; min-width: 0; }
 .engineering-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px; background: #f3fbf9; border-bottom: 1px solid var(--line); }
+.engineering-tool-settings { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 6px 8px; border: 1px solid #cce4dc; border-radius: 9px; background: #f8fffb;
+  animation: citadela-control-in 165ms ease both; }
+.engineering-tool-settings[hidden] { display: none; }
+.engineering-tool-settings label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #295e55; }
+.engineering-tool-settings select { max-width: 140px; border-radius: 6px; border: 1px solid #bed9d3; padding: 3px 4px; background: white; }
+.engineering-side-measure { color: #f6fdfb; background: #196356; white-space: nowrap; }
 .engineering-stage { position: relative; min-height: 0; overflow: hidden; background: #e7f2ef; }
 .engineering-stage > :is(.engineering-solid, .engineering-plan) { position: absolute; inset: 0; width: 100%; height: 100%; }
 .engineering-solid canvas { width: 100%; height: 100%; display: block; touch-action: none; }

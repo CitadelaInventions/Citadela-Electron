@@ -240,7 +240,8 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
   const servoAngles = Object.fromEntries([...plans.values()].filter(({ definition }) => definition.actuator.type === 'servo')
     .map(({ definition }) => [definition.circuitId, 90]));
   let analysis = electrical ? analyzeCircuit(circuit, 0, { servoAngles }, {}, { sampleOnly: true }) : null;
-  let time = 0, contacts = 0;
+  let time = 0, contacts = 0, contactDetails = [];
+  const liveMoves = new Map();
   const electricalReadings = () => analysis?.componentReadouts ?? {};
   function updateCircuit(dt) {
     if (!electrical) return;
@@ -311,7 +312,8 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
       const { fraction, hit } = sweptAssemblyInterference(pairs, relevant, model.floor, ignored);
       if (hit) {
         plan.jam = { ...hit, direction: Math.sign(delta),
-          fixed: stationary.has(plan.id) && (hit.obstacle === 'floor' || stationary.has(hit.obstacle)) };
+          fixed: stationary.has(plan.id) && !liveMoves.has(plan.id) &&
+            (hit.obstacle === 'floor' || stationary.has(hit.obstacle) && !liveMoves.has(hit.obstacle)) };
         delta *= fraction;
         moving = simulate(delta); poses = planPoses(plan, delta, moving);
       } else if (Math.abs(delta) > .00001) plan.jam = null;
@@ -327,10 +329,23 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
     return poses;
   }
 
+  function contactMomentArm(node, point, normal) {
+    let shaft = node;
+    while (shaft.mode === 'follow' && movers.has(shaft.parent)) shaft = movers.get(shaft.parent);
+    const pose = bodyPose(bodies.get(shaft.id));
+    if (shaft.initial?.kind === 'rack') {
+      const direction = xAxis.clone().applyQuaternion(pose.rotation);
+      return Math.abs(direction.dot(normal) * mm * shaft.ratio);
+    }
+    const axis = shaft.axis.clone().applyQuaternion(pose.rotation);
+    const pivot = shaft.pivot.clone().applyQuaternion(pose.rotation).add(pose.position);
+    return Math.abs(point.clone().sub(pivot).cross(normal).dot(axis) * shaft.ratio);
+  }
+
   function step(dt = assemblyStep) {
     updateCircuit(dt);
     const obstacles = [...meshes].flatMap(([id, mesh]) => {
-      if (!stationary.has(id) && !movers.has(id)) return [];
+      if (!stationary.has(id) && !movers.has(id) && !liveMoves.has(id)) return [];
       const pose = bodyPose(bodies.get(id));
       pose.position.multiplyScalar(1 / mm);
       return [collisionObstacle(id, parts.get(id).name, mesh, pose)];
@@ -343,22 +358,39 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
     world.step(undefined, hooks);
     const drag = new Map();
     contacts = 0;
+    const details = [];
     for (const [id, collider] of colliders) {
-      const node = movers.get(id), rotation = threeRotation(bodies.get(id).rotation());
+      const node = movers.get(id);
       world.contactPairsWith(collider, (peer) => world.contactPair(collider, peer, (manifold, flipped) => {
-        if (collider.handle > peer.handle) contacts += manifold.numContacts();
-        if (!node?.ratio) return;
-        const axis = node.axis.clone().applyQuaternion(rotation), normal = threeVector(manifold.normal());
+        const firstPair = collider.handle > peer.handle;
+        if (firstPair) contacts += manifold.numContacts();
+        const normal = threeVector(manifold.normal()).multiplyScalar(flipped ? -1 : 1);
         for (let i = 0; i < manifold.numContacts(); i++) {
           const local = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
           if (!local) continue;
-          const lever = threeVector(local).applyQuaternion(rotation);
-          const torque = Math.abs(lever.cross(normal).dot(axis) * manifold.contactImpulse(i) / dt * node.ratio);
-          drag.set(node.plan.id, (drag.get(node.plan.id) ?? 0) + torque);
+          const force = Math.abs(manifold.contactImpulse(i) / dt);
+          if (force < 1e-6) continue;
+          const point = threeVector(local).applyQuaternion(threeRotation(collider.rotation())).add(collider.translation());
+          if (firstPair) details.push({ part: id, obstacle: colliderIds.get(peer.handle) ?? 'floor',
+            point: point.clone().multiplyScalar(1 / mm).toArray(), normal: normal.toArray(), force, estimated: false });
+          if (node?.ratio) {
+            const torque = force * contactMomentArm(node, point, normal);
+            drag.set(node.plan.id, (drag.get(node.plan.id) ?? 0) + torque);
+          }
         }
       }));
     }
-    for (const plan of plans.values()) plan.reaction = .86 * (plan.reaction ?? 0) + .14 * Math.min(1, drag.get(plan.id) ?? 0);
+    for (const plan of plans.values()) {
+      plan.reaction = .86 * (plan.reaction ?? 0) + .14 * Math.min(1, drag.get(plan.id) ?? 0);
+      const jam = plan.jam, node = jam && movers.get(jam.part);
+      if (jam?.point && node) {
+        const arm = contactMomentArm(node, new Vector3(...jam.point).multiplyScalar(mm), new Vector3(...jam.normal));
+        const torque = electricalReadings()[plan.definition.circuitId]?.torque;
+        const force = arm > .00001 && Number.isFinite(torque) ? Math.abs(torque) / arm : null;
+        details.push({ ...jam, force, estimated: true });
+      }
+    }
+    contactDetails = details;
     time += dt;
   }
   return {
@@ -369,7 +401,8 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
       return { position: threeVector(body.translation()).multiplyScalar(1 / mm), rotation: threeRotation(body.rotation()) };
     },
     get time() { return time; },
-    get contacts() { return contacts; },
+    get contacts() { return contacts + [...plans.values()].filter((plan) => plan.jam).length; },
+    get contactDetails() { return contactDetails; },
     get warnings() { return (analysis?.warnings ?? []).filter(Boolean); },
     wire(id) { return analysis?.wireCurrents?.[id] ?? 0; },
     part(id) { return circuitParts.get(id); },
@@ -385,6 +418,34 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
       return node ? node.plan.rpm * node.ratio : plans.get(id)?.rpm ?? 0;
     },
     isDriven: (id) => movers.has(id) || plans.has(id),
+    canMove: (id) => bodies.has(id) && !movers.has(id) && !plans.has(id),
+    beginMove(ids) {
+      for (const id of ids) {
+        const body = bodies.get(id);
+        if (!body || movers.has(id) || plans.has(id)) continue;
+        liveMoves.set(id, body.bodyType());
+        if (body.isDynamic()) body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+      }
+    },
+    move(id, position, rotation) {
+      const body = bodies.get(id);
+      if (!body || !liveMoves.has(id)) return;
+      body.setTranslation(position.clone().multiplyScalar(mm), true);
+      body.setRotation(rotation, true);
+      if (body.isKinematic()) {
+        body.setNextKinematicTranslation(body.translation());
+        body.setNextKinematicRotation(rotation);
+      }
+      world.propagateModifiedBodyPositionsToColliders();
+      for (const plan of plans.values()) if (plan.jam?.obstacle === id) plan.jam.fixed = false;
+    },
+    endMove() {
+      for (const [id, type] of liveMoves) {
+        const body = bodies.get(id);
+        if (body.bodyType() !== type) body.setBodyType(type, true);
+      }
+      liveMoves.clear();
+    },
     jam(id) { return (movers.get(id)?.plan ?? plans.get(id))?.jam; },
     get obstruction() { return [...plans.values()].find((plan) => plan.jam)?.jam; },
     shaftAngle(id) { return plans.get(id)?.angle; },

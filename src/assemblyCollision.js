@@ -90,7 +90,30 @@ function crossesFloor(mesh, world, bounds) {
   return false;
 }
 
-export function sweptAssemblyInterference(drivers, obstacles, floor, ignored) {
+function contactAt(mesh, world, candidate, candidateWorld) {
+  if (!candidate.mesh) {
+    const coordinates = mesh.geometry.attributes.position, lowest = new Vector3(0, Infinity, 0);
+    for (let i = 0; i < coordinates.count; i++) {
+      facePoint.fromBufferAttribute(coordinates, i).applyMatrix4(world);
+      if (facePoint.y < lowest.y) lowest.copy(facePoint);
+    }
+    lowest.y = 0;
+    return { point: lowest.toArray(), normal: [0, 1, 0] };
+  }
+  const a = {}, b = {};
+  const transform = world.clone().invert().multiply(candidateWorld);
+  if (!mesh.bvh.closestPointToGeometry(candidate.mesh.geometry, transform, a, b)) return {};
+  const first = a.point.applyMatrix4(world), second = b.point.applyMatrix4(candidateWorld);
+  let normal = first.clone().sub(second);
+  if (normal.lengthSq() < 1e-10) {
+    const { geometry } = candidate.mesh, index = b.faceIndex * 3;
+    const vertices = [0, 1, 2].map((i) => new Vector3().fromBufferAttribute(geometry.attributes.position, geometry.index.getX(index + i)));
+    normal = vertices[1].sub(vertices[0]).cross(vertices[2].sub(vertices[0])).transformDirection(candidateWorld);
+  }
+  return { point: first.lerp(second, .5).toArray(), normal: normal.normalize().toArray() };
+}
+
+export function sweptAssemblyInterference(drivers, obstacles, floor, ignored, details = true) {
   let stop = 1, hit;
   const position = new Vector3(), rotation = new Quaternion(), world = new Matrix4();
   const peerPosition = new Vector3(), peerRotation = new Quaternion(), peerWorld = new Matrix4();
@@ -134,7 +157,16 @@ export function sweptAssemblyInterference(drivers, obstacles, floor, ignored) {
         else lower = mid;
       }
       stop = lower;
-      hit = { part: id, obstacle: contact.id, name: contact.name };
+      position.lerpVectors(from.position, to.position, lower);
+      rotation.slerpQuaternions(from.rotation, to.rotation, lower);
+      world.compose(position, rotation, one);
+      let frame = contact.world;
+      if (contact.motion) {
+        peerPosition.lerpVectors(contact.motion.from.position, contact.motion.to.position, lower);
+        peerRotation.slerpQuaternions(contact.motion.from.rotation, contact.motion.to.rotation, lower);
+        frame = peerWorld.compose(peerPosition, peerRotation, one);
+      }
+      hit = { part: id, obstacle: contact.id, name: contact.name, ...(details ? contactAt(mesh, world, contact, frame) : {}) };
       break;
     }
   }

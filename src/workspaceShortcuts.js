@@ -49,6 +49,8 @@ export const shortcuts = {
     ['Change the tooth count', 'Wheel', 'Roll the mouse wheel over a gear to change its tooth count.', 'Tooth count changed'],
   ],
   engineering: [
+    ['Move a complete solid', 'Tab + click', 'Hold Tab and left-click the solid. Use the arrow keys for the X and Y axes and Page Up or Page Down for Z. Hold Shift for larger steps.', 'Solid selected'],
+    ['Read a side length', 'Alt + hover', 'Hold Alt as you hover over a face or edge to show its dimensions.', 'Side measured'],
     ['Open the face wheel', 'Shift + F10', 'Focus the 3D canvas and point at a face. Shift+F10 opens the face wheel. Use arrows to choose and Enter to activate.', 'Face wheel opened'],
     ['Cancel a shape edit', 'Esc', 'Press Escape while dragging or while a face tool is active to discard the preview.', 'Original solid restored'],
   ],

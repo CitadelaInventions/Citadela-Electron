@@ -9,7 +9,8 @@ const captions = { face: 'Push/Pull', fillet: 'Round edge', chamfer: 'Bevel edge
 const measure = (value) => String(Math.round(value * 1000) / 1000);
 const clamp = THREE.MathUtils.clamp;
 
-export function createEngineeringGestures({ canvas, stage, scene, group, camera, orbit, render, available, commit, preview, report, guide }) {
+export function createEngineeringGestures({ canvas, stage, scene, group, camera, orbit, render, available, blocked = () => false,
+  commit, preview, report, guide }) {
   const ray = new THREE.Raycaster();
   const highlight = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({
     color: '#18ab94', transparent: true, opacity: .31, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
@@ -242,7 +243,7 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     border.visible = true;
   }
   function begin(event) {
-    if (event.button !== 0 || !available()) return;
+    if (event.button !== 0 || !available() || blocked()) return;
     if (context) { dismiss(); return; }
     if (event.shiftKey && !arm) return;
     const tool = arm?.tool || mode;
@@ -292,6 +293,7 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     }
     if (context) return;
     if (!drag) {
+      if (blocked() || event.altKey) { show(null); render(); return; }
       if (arm && !edgeTools.includes(arm.tool)) return;
       const former = hovered;
       const isEdge = edgeTools.includes(arm?.tool || mode);
@@ -394,12 +396,12 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
   stage.addEventListener('contextmenu', (event) => event.preventDefault(), listen);
   canvas.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    if (drag || context || press?.moved || performance.now() - draggedAt < 160 || !available()) return;
+    if (drag || context || press?.moved || performance.now() - draggedAt < 160 || !available() || blocked()) return;
     const selected = pick(event);
     if (selected) open(event, selected);
   }, { ...listen, capture: true });
   canvas.addEventListener('pointerdown', (event) => {
-    if (event.button === 2) press = { x: event.clientX, y: event.clientY, moved: false };
+    if (event.button === 2 && !blocked()) press = { x: event.clientX, y: event.clientY, moved: false };
     else begin(event);
   }, { ...listen, capture: true });
   canvas.addEventListener('pointermove', update, listen);
@@ -430,7 +432,7 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
     }
   }, listen);
   function openFocused() {
-    if (!available()) return false;
+    if (!available() || blocked()) return false;
     const area = canvas.getBoundingClientRect();
     const candidates = [[.5,.5], [.45,.5], [.55,.5], [.5,.43], [.5,.57], [.4,.47], [.6,.47],
       [.35,.55], [.65,.55], [.55,.65]];
@@ -446,6 +448,7 @@ export function createEngineeringGestures({ canvas, stage, scene, group, camera,
   }
   return {
     cancel,
+    pickAt: pick,
     openFocused,
     setMode(tool) { cancel(); mode = tool; },
     setShape(value) { shape = value; sync(); },

@@ -4,14 +4,16 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { saveCitadelaBlob } from './fileManager.js';
 import { createEngineeringGestures } from './engineeringGestures.js';
+import { createEngineeringBodyTools } from './engineeringBodyTools.js';
 import { grabCanvas } from './workspaceMedia.js';
 import { meshGeometry } from './solidImport.js';
 import { buildEngineering, engineeringExample, engineeringInterferences, engineeringMaterials, engineeringStorage,
-  evaluateDimension, featureDefaults, normalizeEngineering, sketchDxf } from './engineeringModel.js';
+  evaluateDimension, featureDefaults, normalizeEngineering, resolveDimensions, sketchDxf } from './engineeringModel.js';
 
 const fmt = (n) => Number(n.toFixed(3));
 const names = { sketch: 'Sketch', extrude: 'Extrude', revolve: 'Revolve', pattern: 'Pattern', mate: 'Mate',
-  step: 'STEP assembly', fillet: 'Fillet', chamfer: 'Chamfer', face: 'Push/Pull', surface: 'Face profile', pose: 'Body transform' };
+  step: 'STEP assembly', fillet: 'Fillet', chamfer: 'Chamfer', face: 'Push/Pull', surface: 'Face profile', pose: 'Body transform',
+  mirror: 'Mirror', forceback: 'Forceback Colission' };
 const dimensionRanges = { width: [.1, 2000], height: [.1, 2000], x: [-2000, 2000], y: [-2000, 2000],
   z: [-2000, 2000], offset: [-3000, 3000], count: [1, 16, 1], sides: [3, 32, 1] };
 const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (c) =>
@@ -35,10 +37,26 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       <button class="pcb-tool" data-eng="face" aria-pressed="true">Push/Pull</button>
       <button class="pcb-tool" data-eng="wheel" title="Open tools for a visible face">Face tools</button>
       <button class="pcb-tool" data-eng="orbit" aria-pressed="false">Orbit</button>
+      <button class="pcb-tool" data-eng="forceback">Forceback Colission</button>
+      <button class="pcb-tool" data-eng="mirror" aria-expanded="false">Mirror</button>
+      <button class="pcb-tool" data-eng="physics" aria-pressed="false">Force Physics</button>
       <button class="pcb-tool" data-eng="undo">Undo</button><button class="pcb-tool" data-eng="redo">Redo</button>
       <button class="pcb-tool" data-eng="more" aria-controls="engineeringAdvanced" aria-expanded="false">Advanced</button>
       <div id="engineeringAdvanced" class="studio-actions" hidden>${['sketch', 'revolve', 'pattern', 'mate', 'fillet', 'chamfer'].map((id) =>
-        `<button class="pcb-tool" data-eng="${id}">${names[id]}</button>`).join('')}</div></div>
+        `<button class="pcb-tool" data-eng="${id}">${names[id]}</button>`).join('')}</div>
+      <div class="engineering-tool-settings" data-mirror-settings hidden>
+        <label>Mirror plane <select name="mirror-axis"><option value="X">YZ plane</option><option value="Y">XZ plane</option><option value="Z">XY plane</option></select></label>
+        <label>Plane offset <input name="mirror-offset" aria-label="Mirror plane offset" type="range" min="-250" max="250" step=".5" value="0"></label>
+        <label><input name="mirror-new" type="checkbox"> Mirror new solids</label>
+        <button class="pcb-tool" data-eng="mirror-selected">Mirror selected solid</button>
+      </div>
+      <div class="engineering-tool-settings" data-physics-settings hidden>
+        <label>Movement <select name="physics-axis"><option value="X">Slide X</option><option value="Y">Slide Y</option>
+          <option value="Z">Slide Z</option><option value="free">Free body</option></select></label>
+        <label><input name="physics-gravity" type="checkbox" checked> Gravity</label>
+        <button class="pcb-tool pcb-route-tool" data-eng="physics-apply">Apply pose</button>
+        <button class="pcb-tool" data-eng="physics-reset">Reset movement</button>
+      </div></div>
       <div class="engineering-stage">
         <div class="engineering-solid" aria-label="Engineering solid preview"></div>
         <svg class="engineering-plan" role="img" aria-label="Dimensioned profile" hidden></svg>
@@ -57,6 +75,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
             <button type="button" class="engineering-starter" data-eng="start-outline"><strong>Blank outline</strong><span>Start on the sketch grid.</span></button>
             <button type="button" class="engineering-starter" data-eng="start-example"><strong>Mounting plate</strong><span>Practice on a solid with four drilled holes.</span></button>
             <button type="button" class="engineering-starter" data-eng="start-ring"><strong>Spacer ring</strong><span>Shape a round part with a center bore.</span></button>
+            <button type="button" class="engineering-starter" data-eng="start-rail"><strong>Sliding rail</strong><span>Test a fitted slider with Force Physics.</span></button>
           </section>
         </div>
         <div class="engineering-sketch-tools studio-actions" hidden>
@@ -116,6 +135,15 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   grid.position.z = -.1;
   const references = new THREE.Group();
   scene.add(lamp, fill, grid, group, references);
+  const mirrorPlane = new THREE.Group();
+  const planeSurface = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ color: '#318ab5', side: THREE.DoubleSide, transparent: true, opacity: .14, depthWrite: false }));
+  const planeGuide = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-.5, 0, .001), new THREE.Vector3(.5, 0, .001),
+    new THREE.Vector3(0, -.5, .001), new THREE.Vector3(0, .5, .001),
+  ]), new THREE.LineDashedMaterial({ color: '#12658c', dashSize: .065, gapSize: .034, depthTest: false }));
+  planeGuide.computeLineDistances(); planeGuide.renderOrder = 7; mirrorPlane.add(planeSurface, planeGuide);
+  mirrorPlane.visible = false; scene.add(mirrorPlane);
 
   let exactParts = [], exactVersion = 0, pendingCad = false, edgeMode = 'face', activeTool, freeVertices = [], freeHover, vertexDrag, profileDrag;
   let documentModel, selected, built, sketchMode = !renderer, drawTool, drawing, planScale = 1;
@@ -130,18 +158,34 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   const config = () => documentModel.configurations.find(({ name }) => name === documentModel.active);
   const render = () => { if (!panel.hidden && !solid.hidden && solid.clientWidth > 1) renderer?.render(scene, camera); };
   orbit?.addEventListener('change', render);
-  let gestures;
+  let gestures, bodyTools;
   if (renderer) {
     orbit.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
     gestures = createEngineeringGestures({
       canvas: renderer.domElement, stage: find('.engineering-stage'), scene, group, camera, orbit, render,
       available: () => !panel.hidden && !sketchMode && !pendingCad && exactParts.length > 0,
+      blocked: () => Boolean(bodyTools?.blocksFace),
       commit: commitGesture,
       preview: previewGesture,
       report: (message) => { status.textContent = message; },
       guide: (tool) => {
         activeTool = tool;
         updateGuide();
+      },
+    });
+    bodyTools = createEngineeringBodyTools({
+      canvas: renderer.domElement, stage: find('.engineering-stage'), scene, group, camera, orbit, gestures, render,
+      available: () => !panel.hidden && !sketchMode && !pendingCad && exactParts.length > 0,
+      commit: commitGesture,
+      selected(id) {
+        selected = documentModel.features.find((item) => item.id === id || id.startsWith(item.id + ':'))?.id ?? selected;
+        history(); inspector();
+      },
+      report: (message) => { status.textContent = message; },
+      physicsChanged(active, loading) {
+        button('physics').setAttribute('aria-pressed', String(active));
+        find('[data-physics-settings]').hidden = !active;
+        button('physics-apply').disabled = loading;
       },
     });
   }
@@ -155,8 +199,28 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   observer.observe(solid);
 
   const snapshot = () => structuredClone(documentModel);
+  const mirrorSettings = () => ({ axis: find('[name=mirror-axis]').value, offset: find('[name=mirror-offset]').value });
+  const physicsSettings = () => ({ axis: find('[name=physics-axis]').value, gravity: find('[name=physics-gravity]').checked });
+  function showMirrorPlane() {
+    const active = feature(), settings = find('[data-mirror-settings]');
+    mirrorPlane.visible = !sketchMode && (!settings.hidden || active?.kind === 'mirror' || find('[name=mirror-new]').checked);
+    if (!mirrorPlane.visible) return;
+    const { axis, offset } = settings.hidden && active?.kind === 'mirror' ? active.input : mirrorSettings();
+    const index = 'XYZ'.indexOf(axis);
+    if (index < 0) { mirrorPlane.visible = false; return; }
+    const bounds = new THREE.Box3().setFromObject(group), center = bounds.getCenter(new THREE.Vector3());
+    const span = Math.max(50, bounds.getSize(new THREE.Vector3()).length() * 1.18);
+    let distance = Number(offset) || 0;
+    if (!settings.hidden || active?.kind === 'mirror') {
+      try { distance = resolveDimensions(documentModel).number(offset); } catch { /* The dimension inspector reports invalid expressions. */ }
+    }
+    mirrorPlane.position.copy(center.setComponent(index, distance));
+    mirrorPlane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3().setComponent(index, 1));
+    mirrorPlane.scale.set(span, span, 1);
+  }
   function persist() { try { localStorage.setItem(engineeringStorage, JSON.stringify(documentModel)); } catch {} }
   function restore(value, fit = true) {
+    bodyTools?.hide();
     documentModel = normalizeEngineering(value);
     selected = documentModel.features.find(({ id }) => id === selected)?.id ?? documentModel.features.find(({ kind }) => kind === 'sketch')?.id;
     drawReferences(); refresh();
@@ -199,6 +263,8 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     }
     button('step-export').disabled = !window.engineeringCAD || pendingCad || !exactParts.length;
     button('wheel').disabled = !renderer || pendingCad || !exactParts.length;
+    button('forceback').disabled = !renderer || !window.engineeringCAD || pendingCad || !exactParts.length;
+    button('physics').disabled = !renderer || pendingCad || !exactParts.length;
     button('orbit').setAttribute('aria-pressed', String(!edgeMode && !sketchMode));
     button('extrude').disabled = !built?.sketches.size;
     button('height-extrude').disabled = pendingCad || !selectedSketch();
@@ -240,7 +306,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
         if (kind === 'sketch') return other.kind === 'sketch' ? [[other.id, other.name]] : [];
         if (other.kind === 'step') return exactParts.filter((part) => part.id === other.id || part.id.startsWith(other.id + ':'))
           .map(({ id, name }) => [id, name]);
-        return ['extrude', 'revolve'].includes(other.kind) && other.input.operation === 'new' ? [[other.id, other.name]] : [];
+        return other.kind === 'mirror' || ['extrude', 'revolve'].includes(other.kind) && other.input.operation === 'new' ? [[other.id, other.name]] : [];
       })];
       let inputs = field('feature-name', 'Feature name', item.name);
       if (item.kind === 'sketch') {
@@ -289,6 +355,11 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       } else if (item.kind === 'pose') {
         for (const axis of ['x', 'y', 'z']) inputs += field(axis, axis.toUpperCase() + ' offset', input[axis], null, 'mm');
         inputs += field('angle', 'Angle', input.angle, null, '°');
+      } else if (item.kind === 'mirror') {
+        inputs += field('target', 'Source solid', input.target, picks('body')) + field('axis', 'Plane normal', input.axis, ['X', 'Y', 'Z']);
+        inputs += field('offset', 'Plane offset', input.offset, null, 'mm');
+      } else if (item.kind === 'forceback') {
+        inputs += field('clearance', 'Clearance', input.clearance, null, 'mm') + field('maximum', 'Maximum travel', input.maximum, null, 'mm');
       } else {
         inputs += field('type', 'Joint', input.type, [['fixed', 'Fixed offset'], ['hinge', 'Z hinge']]);
         inputs += field('body', 'Body', input.body, picks('body')) + field('reference', 'Reference', input.reference, picks('body'));
@@ -416,11 +487,13 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     render();
   }
   function syncSketchMode() {
+    if (sketchMode && bodyTools?.running) bodyTools.stop();
     solid.hidden = sketchMode; plan.toggleAttribute('hidden', !sketchMode);
     button('view').textContent = sketchMode ? '3D assembly' : 'Sketch view';
     button('view').setAttribute('aria-pressed', String(sketchMode));
     find('.engineering-sketch-tools').hidden = !sketchMode;
     updateGuide();
+    showMirrorPlane();
     button('draw').setAttribute('aria-pressed', String(sketchMode));
     updateCadTools();
   }
@@ -471,6 +544,12 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       outline.userData.part = part; group.add(outline);
     }
     history(); inspector(); updateGuide();
+    bodyTools?.refresh();
+    if (!bodyTools?.selected) {
+      const current = feature();
+      bodyTools?.select(current?.kind === 'mirror' ? selected : current?.input.target || selected, false);
+    }
+    showMirrorPlane();
     if (wasEmpty && exactParts.length) fitView();
     else render();
     status.textContent = built.errors.size ? built.errors.size + ' features need attention. Select a marked step.'
@@ -490,6 +569,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   }
 
   function refresh(exact) {
+    if (bodyTools?.running) bodyTools.stop();
     if (exact) {
       built?.dispose();
       built = buildEngineering(documentModel);
@@ -514,10 +594,10 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     void rebuildExact();
   }
   async function commitGesture(kind, input, label) {
-    if (pendingCad || !window.engineeringCAD) return;
+    if (pendingCad || !window.engineeringCAD) return false;
     if (documentModel.features.length >= 100) {
       status.textContent = 'The model has reached 100 features.';
-      return;
+      return false;
     }
     const before = snapshot(), candidate = snapshot();
     const id = crypto.randomUUID();
@@ -528,7 +608,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     status.textContent = 'Applying ' + label + '…';
     try {
       const result = await window.engineeringCAD.run(candidate, 'build');
-      if (version !== exactVersion) return;
+      if (version !== exactVersion) return false;
       if (result.errors[id]) throw new Error(result.errors[id]);
       documentModel = candidate;
       selected = id;
@@ -537,8 +617,14 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       redo.length = 0;
       refresh(result);
       persist();
+      if (result.edits?.[id]) {
+        const { distance, clearance } = result.edits[id];
+        status.textContent = `Face retracted ${fmt(distance)} mm · ${fmt(clearance)} mm clearance`;
+      }
+      return true;
     } catch (error) {
       if (version === exactVersion) status.textContent = label + ' could not be applied. ' + error.message;
+      return false;
     } finally {
       if (version === exactVersion) { pendingCad = false; updateCadTools(); }
     }
@@ -564,9 +650,15 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     if (kind === 'pattern') { values.source = bodyIds.at(-1) ?? ''; values.target = bodyIds.find((candidate) => candidate !== values.source) ?? ''; }
     if (kind === 'mate') { values.body = bodyIds.at(-1) ?? ''; values.reference = bodyIds.find((candidate) => candidate !== values.body) ?? ''; }
     Object.assign(values, input);
+    const makeMirror = ['extrude', 'revolve'].includes(kind) && values.operation === 'new' && find('[name=mirror-new]').checked;
+    if (makeMirror && documentModel.features.length >= 99) throw new Error('Mirroring a new solid requires two feature slots.');
     change(() => {
       documentModel.features.push({ id, kind, name: names[kind] + ' ' + (documentModel.features.filter((item) => item.kind === kind).length + 1), input: values });
       selected = id;
+      if (makeMirror) {
+        selected = crypto.randomUUID();
+        documentModel.features.push({ id: selected, kind: 'mirror', name: 'Mirrored solid', input: { ...mirrorSettings(), target: id } });
+      }
       if (source) (documentModel.stepFiles ??= {})[id] = source;
     });
   }
@@ -597,6 +689,10 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   });
   panel.addEventListener('change', (event) => {
     const input = event.target, current = feature();
+    if (['physics-axis', 'physics-gravity'].includes(input.name) && bodyTools?.running) {
+      void bodyTools.start(physicsSettings()); return;
+    }
+    if (['mirror-axis', 'mirror-new'].includes(input.name)) { showMirrorPlane(); render(); return; }
     if (input === heading) change(() => { documentModel.title = heading.value.trim() || 'Untitled model'; });
     else if (input === configSelect) change(() => { documentModel.active = input.value; });
     else if (input.dataset.engVar) change(() => {
@@ -612,11 +708,15 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       else current.input[key] = input.value.slice(0, 200);
     });
   });
+  find('[name=mirror-offset]').addEventListener('input', () => { showMirrorPlane(); render(); });
   panel.addEventListener('click', async (event) => {
     const target = event.target.closest('[data-feature], [data-eng]');
     if (!target) return;
     if (target.dataset.feature) {
       selected = target.dataset.feature; history(); inspector();
+      const current = feature(), body = current?.kind === 'mirror' ? selected : current?.input.target || current?.input.body || selected;
+      if (!bodyTools?.running) bodyTools?.select(body, false);
+      showMirrorPlane(); render();
       if (sketchMode) setDrawTool(null);
       updateGuide();
       if (sketchMode) fitView();
@@ -624,6 +724,38 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     }
     const action = target.dataset.eng, item = feature(), index = documentModel.features.indexOf(item);
     try {
+      if (action === 'forceback') {
+        bodyTools?.stop(); sketchMode = false; syncSketchMode();
+        bodyTools?.startRetreat(); return;
+      }
+      if (action === 'mirror') {
+        const settings = find('[data-mirror-settings]');
+        if (settings.hidden) {
+          if (item?.kind === 'mirror') {
+            find('[name=mirror-axis]').value = item.input.axis;
+            find('[name=mirror-offset]').value = Number(item.input.offset) || 0;
+          }
+          sketchMode = false; syncSketchMode();
+        }
+        settings.hidden = !settings.hidden;
+        button('mirror').setAttribute('aria-expanded', String(!settings.hidden));
+        showMirrorPlane(); render(); return;
+      }
+      if (action === 'mirror-selected') {
+        bodyTools?.stop();
+        const id = bodyTools?.selected ?? (item?.kind === 'mirror' ? selected : item?.input.target || item?.input.body || selected);
+        const target = exactParts.find((part) => part.id === id) ?? (exactParts.length === 1 ? exactParts[0] : null);
+        if (!target) throw new Error('Hold Tab and click the solid you want to mirror.');
+        await commitGesture('mirror', { ...mirrorSettings(), target: target.id }, 'Mirror');
+        return;
+      }
+      if (action === 'physics' || action === 'physics-reset') {
+        if (action === 'physics' && bodyTools?.running) { bodyTools.stop(); status.textContent = 'Force Physics stopped.'; return; }
+        sketchMode = false; syncSketchMode();
+        await bodyTools?.start(physicsSettings());
+        return;
+      }
+      if (action === 'physics-apply') { bodyTools?.apply(); return; }
       if (action === 'cancel-tool') { gestures?.cancel(); return; }
       if (action === 'profile-rectangle' || action === 'profile-circle') {
         gestures?.setShape(action.slice('profile-'.length)); return;
@@ -689,7 +821,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
         return;
       }
       if (action === 'close-starters') { starters.hidden = true; button('blank').focus(); return; }
-      if (['start-outline', 'start-example', 'start-ring'].includes(action)) {
+      if (['start-outline', 'start-example', 'start-ring', 'start-rail'].includes(action)) {
         starters.hidden = true;
         const blank = action === 'start-outline';
         sketchMode = blank || !renderer;
@@ -710,7 +842,23 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
               feature('hole', 'extrude', 'Through bore', { sketch: 'bore', depth: '-8', target: 'body', operation: 'cut' }),
             ];
           }
-          selected = documentModel.features[0]?.id;
+          if (action === 'start-rail') {
+            documentModel.title = 'Sliding rail';
+            const step = (id, kind, name, input) => ({ id, kind, name, input: { ...featureDefaults[kind], ...input } });
+            documentModel.features = [
+              step('track-base', 'sketch', 'Track base profile', { width: '80', height: '18' }),
+              step('track', 'extrude', 'Track', { sketch: 'track-base', depth: '2' }),
+              step('track-left', 'sketch', 'Left side', { width: '80', height: '3', y: '6.5', offset: '2' }),
+              step('left-rail', 'extrude', 'Left guide wall', { sketch: 'track-left', operation: 'join', target: 'track', depth: '9' }),
+              step('track-right', 'sketch', 'Right side', { width: '80', height: '3', y: '-6.5', offset: '2' }),
+              step('right-rail', 'extrude', 'Right guide wall', { sketch: 'track-right', operation: 'join', target: 'track', depth: '9' }),
+              step('stop-sketch', 'sketch', 'End wall profile', { width: '3', height: '10', x: '35', offset: '2' }),
+              step('stop', 'extrude', 'End wall', { sketch: 'stop-sketch', operation: 'join', target: 'track', depth: '9' }),
+              step('slider-sketch', 'sketch', 'Slider profile', { width: '20', height: '9.8', x: '-16', offset: '2.2' }),
+              step('slider', 'extrude', 'Curtain slider', { sketch: 'slider-sketch', depth: '7', material: 'ABS' }),
+            ];
+          }
+          selected = action === 'start-rail' ? 'slider' : documentModel.features[0]?.id;
         });
         setDrawTool(blank ? 'rectangle' : null);
         syncSketchMode(); fitView();
@@ -931,7 +1079,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   }
   try { restore(initial ?? JSON.parse(localStorage.getItem(engineeringStorage)) ?? engineeringExample()); }
   catch { restore(engineeringExample()); }
-  return { snapshot, show: () => { syncSketchMode(); render(); },
+  return { snapshot, show: () => { syncSketchMode(); render(); }, hide: () => { gestures?.cancel(); bodyTools?.hide(); },
     openCaptureView() { if (renderer && sketchMode) { sketchMode = false; syncSketchMode(); fitView(); } },
     capture() {
       if (!renderer) return null;

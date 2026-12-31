@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.79.0",
+  "version": "0.80.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "3D Assembly Core follows Documentation. Mesh collisions preserve holes and cutouts, and obstructions stall connected gears and feed back into the motor current.",
-    "Mate shafts to circular bores and couple highlighted PCB motor and servo shafts to moving parts.",
-    "Use the metric fastener catalog to mount boards and solids. Try the gear jam bench or the motorized PCB mounting example."
+    "Move obstructions while Assembly runs and watch the drive recover. Contact markers show where surfaces touch and report forces in newtons.",
+    "In Engineering, Tab-click a whole solid, move it with the keyboard, and hold Alt to measure a side. Forceback Colission retracts a selected flat face to clear another solid.",
+    "Mirror a solid or mirror new solids across a visible plane. Force Physics adds guided travel, free-body gravity, and a fitted sliding rail example."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

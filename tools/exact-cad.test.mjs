@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 import { engineeringExample, featureDefaults } from '../src/engineeringModel.js';
 import { snapSketch, solveSketchPath } from '../src/sketchConstraints.js';
+import { BoxGeometry, Vector3 } from 'three';
+import { createEngineeringPhysics } from '../src/engineeringPhysics.js';
 
 const sketch = [[0, 0], [9, 1], [10, 10], [0, 10]];
 const constrained = solveSketchPath(sketch, [{ type: 'horizontal', a: 0 }, { type: 'length', a: 0, value: '12' }], Number);
@@ -29,6 +31,38 @@ const withOperation = (kind, input) => ({
 try {
   const box = (await run(base)).parts[0];
   const face = box.faces.find(({ pick }) => pick?.normal[2] > .99).pick;
+  const reflected = await run(withOperation('mirror', { target: 'body', axis: 'X', offset: '32' }));
+  assert.deepEqual(reflected.errors, {});
+  assert.ok(Math.abs(reflected.parts[1].center[0] + box.center[0] - 64) < .001);
+  assert.ok(Math.abs(reflected.parts[1].volume - box.volume) < .01);
+  const wall = { ...base, features: [...base.features,
+    { id: 'wall-outline', kind: 'sketch', name: 'Wall', input: { ...featureDefaults.sketch, width: '12', height: '10', offset: '7' } },
+    { id: 'wall', kind: 'extrude', name: 'Wall', input: { ...featureDefaults.extrude, sketch: 'wall-outline', depth: '5' } },
+    { id: 'retreat', kind: 'forceback', name: 'Forceback Colission', input: { ...featureDefaults.forceback, target: 'body', selector: JSON.stringify(face) } },
+  ] };
+  const cleared = await run(wall);
+  assert.deepEqual(cleared.errors, {});
+  assert.ok(Math.abs(cleared.edits.retreat.distance - 1.1) < .005);
+  assert.deepEqual((await run(wall, 'interference')).collisions, []);
+  const track = [
+    { id: 'slider', name: 'Slider', geometry: new BoxGeometry(12, 9.8, 5).translate(-12, 0, 5) },
+    { id: 'left', name: 'Left guide', geometry: new BoxGeometry(62, 3, 10).translate(0, -6.5, 5) },
+    { id: 'right', name: 'Right guide', geometry: new BoxGeometry(62, 3, 10).translate(0, 6.5, 5) },
+    { id: 'stop', name: 'End stop', geometry: new BoxGeometry(4, 10, 10).translate(25, 0, 5) },
+  ];
+  const motion = await createEngineeringPhysics(track, 'slider', { axis: 'X', gravity: true });
+  motion.begin(); motion.move(new Vector3(80, 5, 10)); motion.end();
+  const slide = motion.current().displacement;
+  assert.equal(motion.stoppedBy, 'End stop');
+  assert.ok(slide.x >= 28 && slide.x <= 29.1 && Math.abs(slide.y) + Math.abs(slide.z) < .001);
+  motion.destroy();
+  const fallingBox = new BoxGeometry(6, 6, 6).translate(0, 0, 33);
+  const fall = await createEngineeringPhysics([{ id: 'free', name: 'Block', geometry: fallingBox }], 'free', { axis: 'free', gravity: true });
+  for (let i = 0; i < 80; i++) fall.step(1 / 120);
+  assert.ok(fall.current().displacement.z < -27 && fall.current().displacement.z > -33);
+  fall.destroy();
+  for (const { geometry } of track) geometry.dispose();
+  fallingBox.dispose();
   for (const [amount, multiplier] of [['2', 1.25], ['-2', .75]]) {
     const changed = await run(withOperation('face', { target: 'body', amount, selector: JSON.stringify(face) }));
     assert.deepEqual(changed.errors, {});

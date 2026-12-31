@@ -4,6 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { motionEnabled } from './interfaceMotion.js';
 import { grabCanvas } from './workspaceMedia.js';
 import { partQuaternion } from './assemblyPhysics.js';
+import { createAssemblyContactOverlay } from './assemblyContactOverlay.js';
 
 const rendererOptions = { antialias: true, alpha: false, powerPreference: 'high-performance' };
 const idleWire = new THREE.Color('#446e66'), poweredWire = new THREE.Color('#16ad92');
@@ -43,8 +44,9 @@ export function createAssemblyScene(host, actions) {
   obstruction.visible = false; obstruction.material.depthTest = false; obstruction.renderOrder = 9;
   const markers = new THREE.Group(), openings = new THREE.Group();
   scene.add(obstruction, markers, openings);
+  const contactOverlay = createAssemblyContactOverlay(host, scene, camera);
   const objectsById = new Map(), ray = new THREE.Raycaster(), cursor = new THREE.Vector2();
-  let visibility = false, pointer, selected, editing = 'translate', simulated = false, frame, cameraGoal, jointVector;
+  let visibility = false, pointer, selected, editing = 'translate', simulated = false, editableDuringRun = false, frame, cameraGoal, jointVector;
   let connections = [];
   const locations = new Map();
   function invalidate() {
@@ -60,6 +62,7 @@ export function createAssemblyScene(host, actions) {
     }
     const moving = orbit.update();
     if (selectionBox.visible) selectionBox.update();
+    contactOverlay.render();
     renderer.render(scene, camera);
     if (running || moving || cameraGoal) invalidate();
   }
@@ -123,6 +126,7 @@ export function createAssemblyScene(host, actions) {
       for (const material of node.material ? [].concat(node.material) : []) material.dispose();
     });
     objects.clear(); objectsById.clear(); selectionBox.visible = false; obstruction.visible = false;
+    contactOverlay.update([]);
     clearMarkers(markers); clearMarkers(openings);
   }
   function rebuild(parts, entries, circuit, showFloor) {
@@ -187,12 +191,12 @@ export function createAssemblyScene(host, actions) {
       wire.line.material.opacity = .54 + .38 * load;
     }
   }
-  function choose(id, mode = editing, running = simulated) {
-    selected = id; editing = mode; simulated = running;
+  function choose(id, mode = editing, running = simulated, liveEditable = editableDuringRun) {
+    selected = id; editing = mode; simulated = running; editableDuringRun = liveEditable;
     const root = objectsById.get(id)?.root;
     selectionBox.visible = Boolean(root);
     if (root) selectionBox.setFromObject(root);
-    if (root && !running && mode !== 'select') {
+    if (root && (!running || liveEditable) && mode !== 'select') {
       transform.setMode(mode);
       transform.attach(root);
     } else transform.detach();
@@ -235,10 +239,10 @@ export function createAssemblyScene(host, actions) {
     show() { visibility = true; resize(); },
     hide() { visibility = false; if (frame) cancelAnimationFrame(frame); frame = null; },
     setPose(id, part) { const root = objectsById.get(id)?.root; if (root) setPose(root, part); },
-    update(runtime) {
+    update(runtime, showContacts = true) {
       for (const [id, { root, moving, packages, circuitId }] of objectsById) {
         const pose = runtime.pose(id);
-        if (pose) { root.position.copy(pose.position); root.quaternion.copy(pose.rotation); }
+        if (pose && !(transform.dragging && root === transform.object)) { root.position.copy(pose.position); root.quaternion.copy(pose.rotation); }
         const signals = circuitId && runtime.readout(circuitId);
         const shaftAngle = runtime.shaftAngle(id);
         if (moving.rotor) moving.rotor.rotation.x = shaftAngle ?? signals?.angleRadians ?? 0;
@@ -251,6 +255,7 @@ export function createAssemblyScene(host, actions) {
       const blocked = runtime.obstruction && objectsById.get(runtime.obstruction.obstacle)?.root;
       obstruction.visible = Boolean(blocked);
       if (blocked) obstruction.setFromObject(blocked);
+      contactOverlay.update(showContacts ? runtime.contactDetails : []);
       updateWires(runtime); invalidate();
     },
     joint(from, to) {

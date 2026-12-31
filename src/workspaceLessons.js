@@ -73,6 +73,11 @@ const lessons = {
     ['Transfer the gears', 'Send gears to 3D Modeling', 'Send solid gears with their shaft bores and dimensions to 3D Modeling. Use Send gears to CNC Designer for 1:1 cutting profiles.'],
   ]],
   engineering: ['Engineering', [
+    ['Select a whole solid', 'Tab + click', 'Hold Tab and left-click a solid. Use arrows to move it in X or Y and Page Up or Page Down for Z. Hold Shift for 10 mm steps.'],
+    ['Measure a side', 'Alt + hover', 'Hold Alt over a solid in 3D. A nearby edge shows its length. A flat face shows both dimensions.'],
+    ['Retract a face', 'Forceback Colission', 'Select a flat face to retract it until it clears the neighboring solid. The 0.10 mm clearance is editable in the feature history.'],
+    ['Mirror a solid', 'Mirror', 'Choose the mirror plane and its offset. Apply it to the selected solid or enable Mirror new solids. The dashed guide marks the reflection plane.'],
+    ['Test a fitted slider', 'Force Physics', 'Open the Sliding rail example from New. Use Slide X and drag the slider along the rail until it reaches the end wall. Apply pose saves the position. Free body mode adds gravity and solid contacts.'],
     ['Draw an outline', 'Draw outline', 'Choose New for a blank outline or a practice model. Drag a rectangle or circle on the grid. Drag its center to move it or pull a handle to resize it. Close a freeform outline by clicking its first point.'],
     ['Give the sketch height', 'Solid height', 'Drag the height slider, then choose Make solid at this height. In 3D, scroll to zoom, right-drag to orbit, and use Fit to center the model.'],
     ['Shape a face', 'Right-click a face', 'Choose Push/Pull, Add pad, Cut pocket, Round edge, or Bevel edge from the tool wheel. For pads and pockets, drag the profile first, then drag up to give it depth. For a round or bevel, hover an edge and drag up.'],
@@ -95,7 +100,7 @@ const lessons = {
     ['Mount a drive', 'Couple shaft', 'Right-click a motor or PCB-mounted servo to highlight its shaft. Choose Couple shaft, then click a bore opening. The bore and shaft axes line up. Use Couple at pivot for a solid with no hole.'],
     ['Join and mount parts', 'Join parts', 'Glue and Weld hold pieces together. Hinge lets them turn around the chosen axis. Anchor a housing or fixture, then use the move or rotate handles to position it.'],
     ['Run the machine', 'Run', 'Include Citadela IDE to compile the active Arduino Uno or Nano C++ sketch. Run the simulation and use Live inputs to operate switches and sensors. Select a motor or gear to read RPM, current, and torque. Try the output brake to see its effect on the motor.'],
-    ['Inspect an interference', 'Gear jam bench', 'Load the Gear jam bench. Run it while watching the motor RPM and current. The stop blocks the impeller, the gear train stalls, and the obstruction is outlined. Move the stop and rerun to see the drive clear.'],
+    ['Inspect an interference', 'Gear jam bench', 'Run the Gear jam bench and select the highlighted stop. Use Move to drag it clear while the simulation runs. Contacts marks the touching points and shows force in newtons. A stalled drive shows an estimated contact force.'],
     ['Fasten a PCB', 'Fastener catalog', 'Choose a screw or bolt diameter and length. Select Fasten and click the PCB mounting hole. Use Fasten again and select the backing part within reach of the bolt. The PCB motor example has four installed bolts.'],
   ]],
   aero: ['Aerodynamics', [

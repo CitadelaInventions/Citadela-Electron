@@ -103,6 +103,14 @@ try {
   await waitForText(workspace.locator('[data-mode]'), /^Jammed$/, 160000);
   assert.match(await status.textContent(), /Adjustable stop/);
   assert.match(await workspace.locator('[data-readings]').textContent(), /0\.0 RPM.*Jammed/);
+  await workspace.locator('.assembly-contact-reading').filter({ hasText: /estimated/ }).waitFor();
+  const jamTime = Number.parseFloat(await workspace.locator('[data-clock]').textContent());
+  await parts.getByRole('button', { name: /Adjustable stop/ }).click();
+  for (let index = 0; index < 6; index++) await workspace.locator('.assembly-view canvas').press('Shift+PageUp');
+  await waitForText(workspace.locator('[data-mode]'), /^Running$/);
+  assert.ok(Number.parseFloat(await workspace.locator('[data-clock]').textContent()) >= jamTime);
+  await parts.getByRole('button', { name: /Motor · DC motor/ }).click();
+  await waitForMotor();
   await tool('reset').click();
   await tool('clear-demo').click();
   await examples.selectOption('pcb');
