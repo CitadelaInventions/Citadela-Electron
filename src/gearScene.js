@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surfaceMaterial } from './surfaceMaterials.js';
-import { circleOutline, pitchRadius, stagesOf } from './gearTrain.js';
+import { carrierExtent, circleOutline, contactAt, floorPitch, gearContactPitch, gearFloor, gearHeight, pitchRadius, stagesOf } from './gearTrain.js';
 
 export const gearSurfaces = { Steel: 'turned-3', Aluminium: 'brushed-1', Nylon: 'plastic-2' };
 const stressContacts = 6;
@@ -98,6 +98,28 @@ function wheelGeometry(gear, outline) {
 }
 
 export function gearGeometry(gear, outline) {
+  if (gear.kind === 'carrier') {
+    const plate = wheelGeometry(gear, outline);
+    const bridge = wheelGeometry({ ...gear, width: Math.max(1, gear.module * .8) }, () =>
+      circleOutline(1, 180).map(({ x, y }) => {
+        const face = Math.atan2(y, x);
+        const arm = Math.max(0, (Math.cos(face * 3) - .947) / .053) ** .42;
+        const radius = gear.module * 3.8 + (gear.orbitRadius + gear.module * 1.15 - gear.module * 3.8) * arm;
+        return { x: x * radius, y: y * radius };
+      })).translate(0, gear.width + gear.pinHeight - gear.module * .2, 0);
+    const parts = [plate, bridge];
+    for (let i = 0; i < 3; i++) {
+      const bearing = i * Math.PI * 2 / 3;
+      const shaft = new THREE.CylinderGeometry(gear.module * .8, gear.module * .85, gear.pinHeight, 24);
+      const pin = shaft.toNonIndexed();
+      shaft.dispose();
+      pin.translate(gear.orbitRadius * Math.cos(bearing), gear.width + gear.pinHeight * .5, gear.orbitRadius * Math.sin(bearing));
+      parts.push(pin);
+    }
+    const geometry = mergeGeometries(parts);
+    parts.forEach((part) => part.dispose());
+    return geometry;
+  }
   const stages = stagesOf(gear);
   if (gear.kind !== 'double' && stages.length === 1) return wheelGeometry(gear, outline);
   if (gear.kind === 'double') {
@@ -119,7 +141,7 @@ export function gearGeometry(gear, outline) {
 }
 
 function wheelPose(gear, object) {
-  object.position.set(gear.x + (gear.travel ?? 0), gear.elevation ?? 0, gear.y);
+  object.position.set(gear.x + (gear.travel ?? 0), gearHeight(gear) - (gear.kind === 'carrier' ? gear.width : 0), gear.y);
   object.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), gear.tilt ?? 0);
   object.rotateY(gear.kind === 'rack' ? 0 : -gear.angle);
 }
@@ -141,14 +163,14 @@ export function gearModelAssets(gears, outline) {
       wheelPose(gear, pose);
       const turn = center.applyQuaternion(pose.quaternion).add(pose.position);
       const angles = new THREE.Euler().setFromQuaternion(pose.quaternion).toArray().slice(0, 3).map(THREE.MathUtils.radToDeg);
-      return { shape: 'Imported mesh', name: `Gear ${index + 1} · ${gear.teeth} teeth`, mesh, size: size.toArray(),
+      return { shape: 'Imported mesh', name: gear.kind === 'carrier' ? 'Planet carrier' : `Gear ${index + 1} · ${gear.teeth} teeth`, mesh, size: size.toArray(),
         position: [turn.x - x, turn.y, turn.z - y],
         angles, texture: gearSurfaces[gear.material] };
     } finally { geometry.dispose(); }
   });
 }
 
-export function createGearScene(host, outline, contactLines, actions) {
+export function createGearScene(host, outline, actions) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
   renderer.domElement.tabIndex = 0;
@@ -172,7 +194,10 @@ export function createGearScene(host, outline, contactLines, actions) {
   grid.position.set(105, -.7, 68);
   scene.add(grid);
   const objects = new Map();
-  let frame, goal, targetId, gesture, lastWheel = 0, renderWidth, renderHeight;
+  let frame, goal, targetId, gesture, contextStart, lastWheel = 0, renderWidth, renderHeight, activeFloor = 0;
+  let activeContacts = [];
+  const shafts = new Map(), shaftShape = new THREE.CylinderGeometry(1, 1, 1, 20);
+  const shaftMaterial = new THREE.MeshStandardMaterial({ color: '#71978e', roughness: .36, metalness: .4 });
   const render = () => { if (!host.hidden && host.clientWidth > 1) renderer.render(scene, camera); };
   function resize() {
     if (host.hidden || host.clientWidth < 2 || host.clientHeight < 2) return;
@@ -201,6 +226,12 @@ export function createGearScene(host, outline, contactLines, actions) {
     else frame = requestAnimationFrame(animate);
   }
   renderer.domElement.addEventListener('keydown', (event) => {
+    if (event.key.toLowerCase() === 'm' || event.key === 'F10' && event.shiftKey) {
+      event.preventDefault(); actions.menu(); return;
+    }
+    if (['PageUp', 'PageDown'].includes(event.key)) {
+      event.preventDefault(); actions.floor(event.key === 'PageUp' ? 1 : -1); return;
+    }
     const shift = { ArrowLeft: [-.19, 0], ArrowRight: [.19, 0], ArrowUp: [0, -.16], ArrowDown: [0, .16] }[event.key];
     if (!shift) return;
     event.preventDefault();
@@ -220,13 +251,19 @@ export function createGearScene(host, outline, contactLines, actions) {
     ray.setFromCamera(new THREE.Vector2((event.clientX - box.x) / box.width * 2 - 1, 1 - (event.clientY - box.y) / box.height * 2), camera);
     return ray.ray;
   };
-  const gearAt = () => ray.intersectObjects([...objects.values()].map(({ mesh }) => mesh), false)[0]?.object.userData.gear;
+  const gearAt = () => ray.intersectObjects([...objects.values()].map(({ mesh }) => mesh)
+    .filter(({ userData }) => gearFloor(userData.gear) === activeFloor), false)[0]?.object.userData.gear;
   const planePoint = (height) => ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -height), new THREE.Vector3());
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  canvas.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    if (!contextStart || contextStart.moved || Math.hypot(event.clientX - contextStart.x, event.clientY - contextStart.y) > 5) return;
+    actions.menu(event, contextStart.gear?.id);
+  });
   canvas.addEventListener('pointerdown', (event) => {
     if (![0, 2].includes(event.button) || event.altKey || gesture) return;
     against(event);
-    const gear = gearAt(), point = gear && planePoint(gear.width + (gear.elevation ?? 0));
+    const gear = gearAt(), point = gear && planePoint(gear.width + gearHeight(gear));
+    if (event.button === 2) contextStart = { x: event.clientX, y: event.clientY, gear };
     if (!point) return;
     event.preventDefault(); event.stopImmediatePropagation();
     canvas.focus({ preventScroll: true });
@@ -241,9 +278,13 @@ export function createGearScene(host, outline, contactLines, actions) {
       canvas.style.cursor = gearAt() ? 'grab' : '';
       return;
     }
-    const { gear, point, mode } = gesture, next = planePoint(gear.width + (gear.elevation ?? 0));
+    const { gear, point, mode } = gesture, next = planePoint(gear.width + gearHeight(gear));
     if (!next) return;
-    if (mode === 'move') actions.move(gear, next.x - point.x, next.z - point.z);
+    if (mode === 'move') {
+      if (!contextStart.moved && Math.hypot(event.clientX - contextStart.x, event.clientY - contextStart.y) <= 5) return;
+      contextStart.moved = true;
+      actions.move(gear, next.x - point.x, next.z - point.z);
+    }
     else {
       const theta = Math.atan2(next.z - gear.y, next.x - gear.x) - Math.atan2(point.z - gear.y, point.x - gear.x);
       actions.rotate(gear, gear.kind === 'rack' ? next.x - point.x : Math.atan2(Math.sin(theta), Math.cos(theta)));
@@ -277,6 +318,7 @@ export function createGearScene(host, outline, contactLines, actions) {
   function build(gear) {
     const geometry = gearGeometry(gear, outline);
     const solid = new THREE.Mesh(geometry, surfaceMaterial(gearSurfaces[gear.material]));
+    if (gear.kind === 'carrier') solid.material.color.set('#4f9184');
     solid.material.emissive.set('#1a7d6a');
     const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(outline(gear).map(({ x, y }) =>
       new THREE.Vector3(x, gear.width + .12, y))), new THREE.LineBasicMaterial({ color: '#117665', transparent: true }));
@@ -288,19 +330,51 @@ export function createGearScene(host, outline, contactLines, actions) {
     return solid;
   }
 
-  function update(gears, selected, contacts, stressOnly = false) {
-    const ids = new Set(gears.map(({ id }) => id));
+  function setHeat(gears) {
+    const positions = new Map(gears.map((gear) => [gear.id, gear]));
     const contactSpots = new Map();
-    for (const pair of contacts) {
-      for (const { gear, pitch, spread } of contactLines(pair).segments) {
+    for (const pair of activeContacts) {
+      const pitch = gearContactPitch(contactAt(pair, positions));
+      for (const gear of [pair.a, pair.b]) {
         const spots = contactSpots.get(gear.id) ?? [];
+        const spread = gear.module * (1.6 + Math.min(1.6, pair.contact / 550));
         if (spots.length < stressContacts) spots.push([pitch.x, pitch.y, pair.contact, spread * 1.25]);
         contactSpots.set(gear.id, spots);
       }
     }
+    for (const gear of gears) {
+      const heat = objects.get(gear.id)?.mesh.children[1];
+      if (!heat) continue;
+      const spots = heat.material.uniforms.spots.value, active = contactSpots.get(gear.id) ?? [];
+      heat.visible = gearFloor(gear) === activeFloor && active.some((spot) => spot[2] > 0);
+      heat.material.uniforms.width.value = gear.width;
+      for (let index = 0; index < stressContacts; index++) spots[index].set(...(active[index] ?? [0, 0, 0, 0]));
+    }
+  }
+  function updateShafts(links) {
+    const present = new Set();
+    for (const { first, second } of links) {
+      const id = [first.id, second.id].sort().join('/');
+      present.add(id);
+      if (!shafts.has(id)) { const mesh = new THREE.Mesh(shaftShape, shaftMaterial); shafts.set(id, mesh); scene.add(mesh); }
+      const mesh = shafts.get(id);
+      const a = gearHeight(first) + first.width * .5, b = gearHeight(second) + second.width * .5;
+      const size = Math.max(.6, Math.min(first.bore || first.module * 1.5, second.bore || second.module * 1.5) * .46);
+      mesh.position.set(first.x, (a + b) / 2, first.y);
+      mesh.scale.set(size, Math.max(.1, Math.abs(a - b)), size);
+    }
+    for (const [id, mesh] of shafts) if (!present.has(id)) { scene.remove(mesh); shafts.delete(id); }
+  }
+  function update(gears, selected, contacts, { stressOnly = false, floor = 0, links = [] } = {}) {
+    const ids = new Set(gears.map(({ id }) => id));
+    activeFloor = floor;
+    const carrierDepth = gears.reduce((depth, gear) => gear.kind === 'carrier' && gearFloor(gear) === floor
+      ? Math.max(depth, gear.width) : depth, 0);
+    grid.position.y = floor * floorPitch - carrierDepth - .7;
+    activeContacts = contacts;
     for (const [id, entry] of objects) if (!ids.has(id)) { clearEntry(entry.mesh); objects.delete(id); }
     for (const gear of gears) {
-      const key = [gear.kind, gear.teeth, gear.secondary, gear.starts, gear.hand, gear.module, gear.width, gear.bore, gear.material].join('/');
+      const key = [gear.kind, gear.teeth, gear.secondary, gear.starts, gear.hand, gear.module, gear.width, gear.bore, gear.material, gear.orbitRadius, gear.pinHeight].join('/');
       let entry = objects.get(gear.id);
       if (entry?.key !== key) {
         if (entry) clearEntry(entry.mesh);
@@ -310,26 +384,26 @@ export function createGearScene(host, outline, contactLines, actions) {
       wheelPose(gear, entry.mesh);
       entry.mesh.userData.gear = gear;
       entry.mesh.material.emissiveIntensity = gear.id === selected ? .25 : 0;
-      const ghost = stressOnly && gear.id === selected;
+      const otherFloor = gearFloor(gear) !== floor;
+      const ghost = otherFloor || stressOnly && gear.id === selected;
       if (entry.mesh.material.transparent !== ghost) entry.mesh.material.needsUpdate = true;
       entry.mesh.material.transparent = ghost;
-      entry.mesh.material.opacity = ghost ? .13 : 1;
+      entry.mesh.material.opacity = otherFloor ? .26 : ghost ? .13 : 1;
       entry.mesh.material.depthWrite = !ghost;
       entry.mesh.children[0].visible = gear.id === selected && !ghost;
-      const heat = entry.mesh.children[1], spots = heat.material.uniforms.spots.value;
-      const active = contactSpots.get(gear.id) ?? [];
-      heat.visible = active.some((spot) => spot[2] > 0);
-      heat.material.uniforms.width.value = gear.width;
-      for (let index = 0; index < stressContacts; index++) spots[index].set(...(active[index] ?? [0, 0, 0, 0]));
     }
-    const center = gears.find(({ id }) => id === selected) ?? gears[0];
-    if (center && !gesture) {
-      const position = new THREE.Vector3(center.x, (center.elevation ?? 0) + center.width * .42, center.y);
+    setHeat(gears);
+    updateShafts(links);
+    const center = gears.find(({ id }) => id === selected) ?? gears.find((gear) => gearFloor(gear) === floor);
+    if (!gesture) {
+      const position = center ? new THREE.Vector3(center.x, gearHeight(center) + center.width * .42, center.y) :
+        new THREE.Vector3(orbit.target.x || 105, floor * floorPitch, orbit.target.z || 68);
       if (targetId === undefined) {
-        const span = Math.max(50, ...gears.map((gear) => Math.hypot(gear.x - center.x, gear.y - center.y) + gear.teeth * gear.module / 2));
+        const span = Math.max(50, ...gears.map((gear) => Math.hypot(gear.x - position.x, gear.y - position.z) +
+          (gear.kind === 'carrier' ? carrierExtent(gear) : pitchRadius(gear))));
         camera.position.copy(position).add(new THREE.Vector3(.92, 1.2, 1.6).multiplyScalar(span));
       } else camera.position.add(position.clone().sub(orbit.target));
-      targetId = center.id;
+      targetId = center?.id ?? 'floor';
       orbit.target.copy(position);
     }
     orbit.update();
@@ -342,6 +416,7 @@ export function createGearScene(host, outline, contactLines, actions) {
         const mesh = objects.get(gear.id)?.mesh;
         if (mesh) wheelPose(gear, mesh);
       }
+      setHeat(gears);
       render();
     },
     fit() { targetId = undefined; },

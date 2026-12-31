@@ -41,6 +41,8 @@ export const shortcuts = {
     ['Activate a camera command', 'Tab', 'Tab to Detect board or Use outline on the command bar. Press Enter to activate it.', 'Focused action activated'],
   ],
   mechanical: [
+    ['Open the gear wheel', 'M', 'With the gear canvas focused, press M or right-click. Use arrow keys to browse a wheel and Enter to choose.', 'Gear wheel opened'],
+    ['Change floors', 'Page Up / Down', 'Focus the 2D or 3D canvas and press Page Up or Page Down to change floors. Use Move up or Move down on the wheel to move the selection.', 'Floor changed'],
     ['Turn the handwheel', 'Arrow keys', 'Focus the Rotation knob and use the arrow keys to turn the source gear. Hold Shift for larger steps. You can also drag around the knob.', 'Gear train turned'],
     ['Orbit the 3D gears', 'Arrow keys', 'In 3D preview, focus the gear canvas and use the arrow keys to circle the assembly.', 'Gear camera orbited'],
     ['Move a gear in 3D', 'Right drag', 'Right-drag a gear to move it on the workplane. Left-drag to turn the gear train.', 'Gear moved'],

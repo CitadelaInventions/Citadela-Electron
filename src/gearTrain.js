@@ -7,14 +7,18 @@ export const gearTypes = {
   crown: 'Crown / face gear', crossed: 'Crossed helical gear',
 };
 export const pitchRadius = ({ teeth, module }) => teeth * module / 2;
+export const floorPitch = 28;
+export const maxGearFloor = 63;
+export const gearFloor = (gear) => gear.floor ?? 0;
+export const gearHeight = (gear) => gearFloor(gear) * floorPitch + (gear.elevation ?? 0);
 const bevels = new Set(['bevel', 'spiral', 'zerol', 'miter', 'spiral-miter']);
 const spiralTypes = new Set(['spiral', 'spiral-miter']), miterTypes = new Set(['miter', 'spiral-miter']);
 const special = new Set([...bevels, 'worm', 'worm-wheel', 'crown', 'crossed']);
-export const straightProfiles = new Set(['spur', 'idler', 'internal', 'compound', 'rack']);
+export const straightProfiles = new Set(['spur', 'idler', 'internal', 'compound', 'rack', 'carrier']);
 const styleOf = (gear) => gear.kind ?? 'spur';
 
 export function stagesOf(gear) {
-  const first = { ...gear, stage: 0, elevation: gear.elevation ?? 0 };
+  const first = { ...gear, stage: 0, elevation: gearHeight(gear) };
   if (gear.kind !== 'compound') return [first];
   return [first, { ...first, teeth: gear.secondary, kind: 'spur', stage: 1, elevation: first.elevation + gear.width + gear.module }];
 }
@@ -26,9 +30,26 @@ export function circleOutline(radius, count = 96) {
     return { x: radius * Math.cos(theta), y: radius * Math.sin(theta) };
   });
 }
+export function carrierExtent(gear) { return gear.orbitRadius + gear.module * 2.8; }
+export function gearContactPitch({ a, b, mode }) {
+  const rack = a.kind === 'rack' ? a : b.kind === 'rack' ? b : null;
+  if (rack) return { x: (rack === a ? b : a).x, y: rack.y };
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const sign = mode === 'internal' && a.kind !== 'internal' ? -1 : 1;
+  const share = sign * pitchRadius(a) / (Math.hypot(dx, dy) || 1);
+  return { x: a.x + dx * share, y: a.y + dy * share };
+}
+export function contactAt(pair, positions) {
+  const pose = (gear) => {
+    const current = positions.get(gear.id);
+    return current ? { ...gear, x: current.x, y: current.y, angle: current.angle, travel: current.travel } : gear;
+  };
+  return { ...pair, a: pose(pair.a), b: pose(pair.b) };
+}
 
 export function gearDriveKind(a, b) {
   const first = styleOf(a), second = styleOf(b);
+  if (first === 'carrier' || second === 'carrier') return null;
   if (first === 'rack' || second === 'rack') {
     const other = first === 'rack' ? second : first;
     return ['spur', 'idler', 'compound'].includes(other) ? 'rack' : null;
@@ -61,6 +82,7 @@ export function gearSpacing(a, b, mode) {
 }
 
 function twoStageMesh(a, b, fixture) {
+  if (gearFloor(a) !== gearFloor(b)) return null;
   if (Math.abs(a.module - b.module) > .001) return null;
   const mode = gearDriveKind(a, b);
   if (!mode) return null;
@@ -103,6 +125,13 @@ export function gearConnections(gears, attachments = []) {
     const first = entry.index < candidate.index ? entry.gear : candidate.gear;
     const second = first === entry.gear ? candidate.gear : entry.gear;
     const fixture = links.get([first.id, second.id].sort().join('\u0000'));
+    if (fixture?.kind === 'shaft') {
+      if (first.kind !== 'rack' && second.kind !== 'rack' && !first.tilt && !second.tilt &&
+          gearFloor(first) !== gearFloor(second) && Math.hypot(first.x - second.x, first.y - second.y) < .02) {
+        result.push({ mode: 'shaft', ratio: 1, first, second, a: stages.get(first)[0], b: stages.get(second)[0] });
+      }
+      continue;
+    }
     for (const a of stages.get(first)) for (const b of stages.get(second)) {
       if (fixture && ((fixture.a === first.id ? fixture.stageA : fixture.stageB) !== a.stage ||
           (fixture.a === first.id ? fixture.stageB : fixture.stageA) !== b.stage)) continue;
@@ -143,6 +172,22 @@ export function turnDrive(gears, drive, delta) {
     const step = (drive.speeds.get(gear.id) ?? 0) * delta * fraction;
     if (gear.kind === 'rack') gear.travel = (gear.travel ?? 0) + step;
     else gear.angle = (gear.angle + step) % (2 * Math.PI);
+  }
+  if (drive.orbits?.length && delta && fraction) {
+    const members = new Map(gears.map((gear) => [gear.id, gear]));
+    for (const { carrier, planets } of drive.orbits) {
+      const step = (drive.speeds.get(carrier) ?? 0) * delta * fraction;
+      const axle = members.get(carrier);
+      if (!axle || !step) continue;
+      const sin = Math.sin(step), cos = Math.cos(step);
+      for (const id of planets) {
+        const gear = members.get(id);
+        if (!gear) continue;
+        const x = gear.x - axle.x, y = gear.y - axle.y;
+        gear.x = axle.x + x * cos - y * sin;
+        gear.y = axle.y + x * sin + y * cos;
+      }
+    }
   }
   return fraction < 1;
 }

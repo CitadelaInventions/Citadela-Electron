@@ -63,8 +63,10 @@ const lessons = {
   ]],
   mechanical: ['Mechanical', [
     ['Design the gear', 'Add gear', 'Pick a gear type from the catalog. Set the module, tooth count, face width, and shaft bore. A compound gear has a second set of teeth on the same shaft.'],
-    ['Build a train', 'Mesh with selected', 'Add the next gear against the selection, or choose two existing gears to mesh. For a compound gear, choose which stage to mesh. Planetary set adds a sun, a ring, and three planets on fixed shafts.'],
+    ['Build a train', 'Mesh with selected', 'Add the next gear against the selection, or choose two existing gears to mesh. A compound gear lets you choose which stage to mesh.'],
     ['Drive the train', 'Run motor', 'Set a source gear, enter its RPM, and run the motor. Turn the handwheel to move the train by hand. A negative RPM runs the source in reverse.'],
+    ['Drive a planetary set', 'Planetary roles', 'Add a Planetary set, then pick the fixed member, input, and output. Hold the ring fixed to see the planets orbit with the carrier. Gear speeds shows the spin of each member viewed from above.'],
+    ['Build on another floor', 'Gear floors', 'Open the gear wheel and choose Floors. Floor up and Floor down change the active floor. Move up and Move down relocate the selected gear or planetary set. Link shafts couples two gears on separate floors.'],
     ['Check contact', 'Stress overlay', 'Choose material and enter torque, RPM, and friction. The overlay follows the working tooth flanks. In 3D, left-drag a gear to turn it, right-drag to move it, and drag empty space or use arrow keys to orbit.'],
     ['Transfer the gears', 'Send gears to 3D Modeling', 'Send solid gears with their shaft bores and dimensions to 3D Modeling. Use Send gears to CNC Designer for 1:1 cutting profiles.'],
   ]],

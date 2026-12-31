@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.75.0",
+  "version": "0.76.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Workflow returns disconnected guests to a lobby with nearby hosts, nickname, and PIN rejoin.",
-    "Liquidity Through-flow draws up to 500,000 GPU particles at a fixed size, with continuous advection and staggered inlets.",
-    "Mechanical supports motor and handwheel drive, compound shafts, an expanded gear catalog, and linked gear trains."
+    "Planetary gears orbit with the carrier and support selectable fixed, input, and output members.",
+    "Mechanical shows speed and direction for each gear, supports multiple floors, and can link shafts across floors.",
+    "The animated gear wheel opens in 2D and 3D for planetary roles, floors, and gear edits."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

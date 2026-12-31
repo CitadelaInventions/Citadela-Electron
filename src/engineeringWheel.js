@@ -26,7 +26,7 @@ export function createEngineeringWheel(stage, choose, dismiss) {
   return createToolWheel(stage, { label: 'Face tools', entries: tools, choose, dismiss });
 }
 
-export function createToolWheel(stage, { label, entries, choose, dismiss, boundsTarget = stage }) {
+export function createToolWheel(stage, { label, entries, choose, dismiss, boundsTarget = stage, enabled = () => true }) {
   const menu = document.createElement('div');
   menu.className = 'engineering-wheel';
   menu.hidden = true;
@@ -43,7 +43,7 @@ export function createToolWheel(stage, { label, entries, choose, dismiss, bounds
       svg('path', { class: 'engineering-wheel-icon', d: icon, transform: 'translate(' + (x - 11) + ' ' + (y - 11) + ') scale(.92)' }), caption);
     button.addEventListener('click', () => { if (button.getAttribute('aria-disabled') !== 'true') choose(tool); });
     ring.append(button);
-    return { button, planar };
+    return { button, planar, tool };
   });
   const center = svg('g', { role: 'menuitem', tabindex: '-1', 'aria-label': 'Close ' + label.toLowerCase() });
   center.append(svg('circle', { cx: 150, cy: 150, r: 36 }), svg('path', { d: 'M144 144l12 12m0-12-12 12' }));
@@ -81,7 +81,7 @@ export function createToolWheel(stage, { label, entries, choose, dismiss, bounds
       menu.style.width = size + 'px';
       menu.style.left = rect.x - parent.x + Math.max(radius + 8, Math.min(rect.width - radius - 8, clientX - rect.x)) + 'px';
       menu.style.top = rect.y - parent.y + Math.max(radius + 8, Math.min(rect.height - radius - 8, clientY - rect.y)) + 'px';
-      for (const { button, planar } of items) button.setAttribute('aria-disabled', String(Boolean(planar && !flat)));
+      for (const { button, planar, tool } of items) button.setAttribute('aria-disabled', String(Boolean(planar && !flat || !enabled(tool))));
       clearTimeout(closing);
       menu.classList.remove('is-opening', 'is-closing');
       menu.inert = false;

@@ -22,3 +22,29 @@
 }
 #mechanicalViewport .studio-tools label[hidden] { display: none; }
 .mechanical-turning .gear-contact-stress { display: none; }
+.mechanical-levels { display: flex; align-items: center; gap: 5px; margin-bottom: 8px; }
+.mechanical-levels output { font-size: 13px; font-weight: 750; padding-inline: 3px; white-space: nowrap; }
+.mechanical-levels button { min-height: 27px; padding: 3px 7px; }
+.mechanical-levels [data-action=wheel] { margin-inline-start: auto; }
+.mechanical-roles, .mechanical-rates {
+  margin: 0 0 9px; padding: 6px 8px; border: 1px solid #cfe4df; border-radius: 10px; background: #f0f8f5;
+}
+.mechanical-roles { display: grid; gap: 5px; min-inline-size: 0; }
+.mechanical-roles[hidden] { display: none; }
+.mechanical-roles legend, .mechanical-rates h3 { margin: 0; padding: 0; color: #295e53; font-size: 12px; font-weight: 740; }
+.mechanical-roles label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(75px, 1fr); align-items: center; gap: 5px; font-size: 11px; }
+.mechanical-roles select {
+  min-width: 0; width: 100%; padding: 3px 4px; border: 1px solid #b6d9cd; border-radius: 6px;
+  background: #fbfffd; color: #295e53; font: inherit;
+}
+.mechanical-rates > div { max-height: 149px; overflow: auto; display: grid; gap: 2px; margin-top: 5px; }
+.mechanical-rpm-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: 4px 5px;
+  width: 100%; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #254f45;
+  font: inherit; font-size: 11px; text-align: left; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease;
+}
+.mechanical-rpm-row:is(:hover, :focus-visible, [aria-current=true]) { border-color: #b6d9cd; background: #fafffd; }
+.mechanical-rpm-row strong { text-align: right; white-space: nowrap; font-size: 10px; font-variant-numeric: tabular-nums; }
+.mechanical-carrier-arms { pointer-events: none; stroke: #327067; stroke-width: .8; fill: #bce3d6; }
+.mechanical-carrier-arms path { stroke-dasharray: 2 1; }
+#mechanicalViewport .studio-canvas:focus-visible { outline: 2px solid #347a72; outline-offset: -2px; }

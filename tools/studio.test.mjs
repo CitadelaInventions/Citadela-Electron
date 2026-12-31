@@ -6,6 +6,7 @@ import { compileShapeProgram, forkProgram } from '../src/shapeProgram.js';
 import shapeStreaming from '../electron/shapeStreaming.cjs';
 import { gearContactOutlines, gearContacts, gearManufacturingProfiles, gearOutline } from '../src/mechanicalStudio.js';
 import { driveRatios, gearConnections, gearTypes, turnDrive } from '../src/gearTrain.js';
+import { assignPlanetaryRole, buildGearDrive, findLegacyPlanetarySets, planetaryMembers, planetaryRatios } from '../src/planetaryDrive.js';
 import { gearGeometry } from '../src/gearScene.js';
 import { DEFAULT_STOCK, planCncDesign } from '../src/cncDesignModel.js';
 import { moistAir, resizePosition } from '../src/modelStudio.js';
@@ -131,6 +132,40 @@ assert.equal(driveRatios(gearConnections(worm, [{ a: 'worm', b: 'wheel', stageA:
 const rack = [wheel('pinion', 0, 20), wheel('rack', 0, 14, 'rack', { y: 20, travel: 0 })];
 turnDrive(rack, driveRatios(gearConnections(rack), 'pinion'), .5);
 assert.equal(rack[1].travel, -10);
+for (const fixed of planetaryMembers) for (const input of planetaryMembers.filter((name) => name !== fixed)) {
+  const rates = planetaryRatios(24, 60, 18, fixed, input);
+  assert.equal(rates[fixed], 0);
+  assert.equal(rates[input], 1);
+  assert.ok(Math.abs((rates.sun - rates.carrier) * 24 + (rates.ring - rates.carrier) * 60) < 1e-10);
+  assert.ok(Math.abs((rates.planet - rates.carrier) * 18 + (rates.sun - rates.carrier) * 24) < 1e-10);
+}
+const planetSet = { sun: 'sun', ring: 'ring', carrier: 'carrier', planets: ['p0', 'p1', 'p2'],
+  fixed: 'ring', input: 'sun', output: 'carrier' };
+const satellites = planetSet.planets.map((id, i) => {
+  const phase = i * Math.PI * 2 / 3;
+  return wheel(id, 42 * Math.cos(phase), 18, 'idler', { y: 42 * Math.sin(phase) });
+});
+const legacy = [wheel('sun', 0, 24), wheel('ring', 0, 60, 'internal'), ...satellites];
+assert.equal(findLegacyPlanetarySets(legacy).length, 1);
+const parts = [...legacy, wheel('carrier', 0, 24, 'carrier', { orbitRadius: 42, pinHeight: 12 }), wheel('shaftOutput', 0, 24, 'spur', { floor: 1 })];
+const shafts = [{ a: 'carrier', b: 'shaftOutput', kind: 'shaft' }];
+const planetaryPlan = buildGearDrive(parts, shafts, [planetSet], 'sun');
+assert.equal(planetaryPlan.locked, false);
+assert.ok(Math.abs(planetaryPlan.speeds.get('shaftOutput') - 2 / 7) < 1e-10);
+turnDrive(parts, planetaryPlan, Math.PI / 2);
+assert.ok(Math.abs(satellites[0].x - 42 * Math.cos(Math.PI / 7)) < 1e-9);
+assert.ok(Math.abs(satellites[0].y - 42 * Math.sin(Math.PI / 7)) < 1e-9);
+assert.equal(legacy[1].angle, 0, 'The ring stays fixed');
+assignPlanetaryRole(planetSet, 'fixed', 'carrier');
+assert.equal(planetSet.output, 'ring');
+const where = [satellites[0].x, satellites[0].y, satellites[0].angle];
+turnDrive(parts, buildGearDrive(parts, [], [planetSet], 'sun'), .4);
+assert.deepEqual([satellites[0].x, satellites[0].y], where.slice(0, 2));
+assert.notEqual(satellites[0].angle, where[2]);
+assert.equal(gearConnections([wheel('a', 0, 24), wheel('b', 40, 16, 'spur', { floor: 1 })]).length, 0);
+const carrierGeometry = gearGeometry(parts[5], gearOutline);
+assert.ok(carrierGeometry.attributes.position.array.every(Number.isFinite));
+carrierGeometry.dispose();
 assert.equal(driveRatios([{ first: { id: 'a' }, second: { id: 'b' }, ratio: -1 },
   { first: { id: 'b' }, second: { id: 'c' }, ratio: -1 }, { first: { id: 'c' }, second: { id: 'a' }, ratio: -1 }], 'a').locked, true);
 for (const kind of Object.keys(gearTypes)) {
