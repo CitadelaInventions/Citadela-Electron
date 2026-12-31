@@ -109,7 +109,8 @@ try {
   }
   await page.locator('#projectTab').click();
   const project = page.locator('#projectViewport'), preview = project.getByLabel('Project preview stack');
-  assert.equal(await preview.locator('[data-preview]').count(), 18);
+  assert.equal(await preview.locator('[data-preview]').count(), 19);
+  assert.equal(await preview.locator('[data-preview=assembly]').count(), 1);
   await preview.locator('[data-preview=preview]').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.querySelector('[data-preview=preview] img')?.naturalWidth >= 500);
   await project.getByRole('button', { name: 'ide/Sketch.ino', exact: true }).click({ button: 'right' });

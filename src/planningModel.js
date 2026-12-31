@@ -4,7 +4,7 @@ export const planningTabs = {
   liquidity: 'Liquidity', heat: 'Heat dissipation',
   schematic: 'Schematic', preview: '3D View', pcb: 'PCB', ide: 'Citadela IDE', designer: 'CNC Designer',
   cnc: 'CNC Machine', plotter: 'Plotter Scribble', optical: 'Optical Inspection', mechanical: 'Mechanical',
-  engineering: 'Engineering', model: '3D Modeling', aero: 'Aerodynamics', project: 'Project',
+  engineering: 'Engineering', model: '3D Modeling', assembly: '3D Assembly Core', aero: 'Aerodynamics', project: 'Project',
 };
 export const planningStatuses = { todo: 'Not started', pending: 'Pending development', done: 'Completed' };
 export const planningKinds = { task: 'Task', note: 'Note', text: 'Text', image: 'Image', shape: 'Shape', section: 'Section' };

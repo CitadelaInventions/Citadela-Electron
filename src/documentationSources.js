@@ -9,12 +9,13 @@ export const docSources = {
   ide: { label: 'Code blocks' }, planning: { label: 'Planning notes' }, browser: { label: 'Browser links' },
   pcb: { label: 'PCB' }, fr4: { label: 'Bare FR-4' }, aero: { label: 'Airflow image', view: true },
   files: { label: 'File tree' }, plotter: { label: 'Plotter' }, mechanical: { label: 'Mechanical' },
+  assembly: { label: '3D Assembly Core', view: true },
 };
 
 export const projectPreviews = [
   ['planning', 'Planning'], ['documentation', 'Documentation'], ['schematic', 'Schematic'], ['preview', '3D Physics'],
   ['pcb', 'PCB'], ['ide', 'Citadela IDE'], ['engineering', 'Engineering'], ['mechanical', 'Mechanical'],
-  ['model', '3D Modeling'], ['aero', 'Aerodynamics'], ['liquidity', 'Liquidity'], ['heat', 'Heat dissipation'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'],
+  ['model', '3D Modeling'], ['assembly', '3D Assembly Core'], ['aero', 'Aerodynamics'], ['liquidity', 'Liquidity'], ['heat', 'Heat dissipation'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'],
   ['optical', 'Optical Inspection'], ['plotter', 'Plotter Scribble'], ['browser', 'Browser'], ['files', 'Project files'],
 ];
 
@@ -81,6 +82,7 @@ export async function collectWorkspace(source, { circuit, schematic, files, brow
     case 'pcb': case 'fr4': return picture(pcbDocumentImage(circuit, source === 'fr4'), source === 'fr4' ? 'PCB · bare FR-4' : 'PCB layout', 'PCB');
     case 'ide': return codeBlocks(files);
     case 'mechanical': return picture(mechanicalDocumentImage(json(files, 'mechanical/gear-train.json')?.gears), 'Gear train', 'Mechanical');
+    case 'assembly': return picture(capture3d(source, preview), 'Assembled machine', '3D Assembly Core');
     case 'plotter': return picture(toolpathDocumentImage(json(files, 'plotter/paper.json')?.strokes ?? []), 'Plotter drawing', 'Plotter Scribble');
     case 'designer': return picture(cncArtwork(json(files, 'cnc/design.json')), 'CNC design', 'CNC Designer');
     case 'cnc': {

@@ -57,6 +57,12 @@ export const shortcuts = {
     ['Add or remove from selection', 'Ctrl + click', 'Hold Ctrl and click an object to toggle its membership in the selection.', 'Selection updated'],
     ['Open the morph wheel', 'M', 'With the modeling canvas focused, press M or right-click a body. Use the arrow keys to move around the wheel and Enter to choose.', 'Sculpt wheel opened'],
   ],
+  assembly: [
+    ['Open machine tools', 'M', 'Focus the assembly canvas and press M or right-click. Choose Join parts or Edit parts for more tools.', 'Assembly wheel opened'],
+    ['Position a part', 'T / R', 'Select a part and press T to move it or R to rotate it. Drag the handles in the viewport.', 'Transform handle active'],
+    ['Join two parts', 'Shift + Click', 'Select the first part, then Shift-click the second part. Choose a joint from the wheel or Properties.', 'Joint targets selected'],
+    ['Run or pause', 'Space', 'With the assembly canvas focused, press Space to run or pause. Press F to fit all parts.', 'Simulation paused'],
+  ],
   aero: [
     ['Freeze the particles', 'Space', 'Press Space while the wind tunnel is active to pause. Press it again to resume. Sliders and text fields keep their normal controls.', 'Particles paused'],
     ['Fire the particle ray', 'Hold left', 'Enable Particle Ray and hold the left mouse button on the model. Move over its surface to aim as you fire.', 'Continuous particle ray'],

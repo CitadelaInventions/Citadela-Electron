@@ -1,0 +1,107 @@
+#assemblyViewport {
+  --assembly-browser: 248px;
+  --assembly-properties: 288px;
+  display: grid;
+  grid-template-columns: var(--assembly-browser) minmax(0, 1fr) var(--assembly-properties);
+  min-width: 0;
+  min-height: 0;
+  gap: 0;
+  transition: grid-template-columns 190ms cubic-bezier(.2, .75, .28, 1);
+}
+#assemblyViewport[hidden] { display: none; }
+#assemblyViewport:has(> .assembly-browser[data-collapsed]) { --assembly-browser: 0px; }
+#assemblyViewport:has(> .assembly-properties[data-collapsed]) { --assembly-properties: 0px; }
+#assemblyViewport:has(.assembly-browser:not([data-collapsed])) { --assembly-browser: var(--user-left-width, 248px); }
+#assemblyViewport:has(.assembly-properties:not([data-collapsed])) { --assembly-properties: var(--user-right-width, 288px); }
+.assembly-browser, .assembly-properties {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  box-sizing: border-box; padding: 14px; gap: 11px; border: 1px solid #d5e6e2; border-radius: 17px;
+  background: #fcfffe; color: #223b37; margin: 8px;
+}
+.workspace [data-workspace-panel]:is(.assembly-browser, .assembly-properties) { overflow: hidden; }
+.assembly-browser[data-collapsed] { translate: -10px 0; }
+.assembly-browser h2, .assembly-properties h2 {
+  margin: 0; color: #173d36; font-size: 19px; line-height: 1.2; letter-spacing: -.025em;
+}
+.assembly-detail { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.assembly-detail p { color: #58726a; font-size: 12px; line-height: 1.45; }
+.assembly-imports, .assembly-detail fieldset, .assembly-serial {
+  min-width: 0; margin: 0 0 10px; padding: 8px; border: 1px solid #d6e8e1; border-radius: 11px;
+  background: #f3faf7;
+}
+.assembly-imports { margin: 0; }
+.assembly-imports summary, .assembly-detail legend, .assembly-serial summary {
+  font-size: 12px; font-weight: 750; color: #2a5b51; cursor: default;
+}
+.assembly-imports summary, .assembly-serial summary { cursor: pointer; }
+.assembly-source-list { display: grid; grid-template-columns: 1fr; gap: 2px; margin: 6px 0 9px; }
+.assembly-source-list label, .assembly-detail label {
+  min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 25px;
+  font-size: 11px;
+}
+.assembly-source-list label { justify-content: flex-start; min-height: 23px; cursor: pointer; }
+.assembly-browser input, .assembly-properties input { accent-color: #207d6c; }
+.assembly-source-list input { margin-inline: 3px; }
+.assembly-imports button, .assembly-browser-footer button { width: 100%; }
+.assembly-find { display: grid; gap: 5px; font-size: 12px; font-weight: 750; color: #2a5b51; }
+.assembly-find input, .assembly-detail select, .assembly-detail input[type=number] {
+  min-width: 0; padding: 4px 6px; background: #fcfffe; border: 1px solid #bcd9d0; border-radius: 7px;
+  font: inherit; color: #254f46;
+}
+.assembly-detail input[type=range], .assembly-detail input[type=number] { width: 45%; min-width: 50px; }
+.assembly-parts { display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 0; overflow-y: auto; }
+.assembly-row, .assembly-joints > div {
+  display: grid; flex: 0 0 auto; gap: 2px; text-align: left; min-width: 0;
+  background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 5px 7px;
+  font: inherit; font-size: 12px; color: #214e45;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.assembly-row { cursor: pointer; }
+.assembly-row:hover, .assembly-joints > div:hover { background: #edf8f4; }
+.assembly-row[aria-current=true] { border-color: #a4d5c8; background: #dff3ea; color: #155347; }
+.assembly-row span, .assembly-row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assembly-row small, .assembly-selection > small { color: #5b7a70; font-size: 10px; }
+.assembly-view { grid-column: 2; grid-row: 1; position: relative; overflow: hidden; min-width: 0; min-height: 0; }
+.assembly-browser { grid-column: 1; grid-row: 1; }
+.assembly-properties { grid-column: 3; grid-row: 1; }
+.assembly-view canvas { width: 100%; height: 100%; display: block; touch-action: none; outline-offset: -2px; }
+.assembly-tools, .assembly-hud {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; position: absolute; z-index: 1;
+  background: #fcfffeed; border: 1px solid #cfe4dc; border-radius: 12px; padding: 5px; box-shadow: 0 3px 14px #214c4415;
+}
+.assembly-tools { inset: 12px auto auto 12px; max-width: calc(100% - 24px); }
+.assembly-tools i { margin-inline: 1px; align-self: stretch; width: 1px; background: #d6e8df; }
+.assembly-tools [aria-pressed=true] { background: #d9eee8; border-color: #a3d2c5; }
+.assembly-hud {
+  inset: auto auto 12px 12px; padding: 6px 9px; gap: 10px; pointer-events: none;
+  color: #285d51; font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.assembly-hud span:first-child { font-weight: 750; }
+.assembly-status {
+  position: absolute; z-index: 1; inset: auto 12px 12px auto; max-width: min(60%, 540px); color: #1b5449;
+  font-size: 11px; line-height: 1.35; background: #f6fdfaf2; border: 1px solid #cee5db;
+  border-radius: 9px; padding: 6px 9px; pointer-events: none;
+}
+.assembly-empty {
+  display: flex; flex-direction: column; gap: 7px; padding: 20px; position: absolute;
+  top: 44%; left: 50%; translate: -50% -50%; width: min(290px, 85%); text-align: center;
+  background: #f9fffcf0; border: 1px solid #cde5dd; border-radius: 16px; box-shadow: 0 6px 24px #26534814; pointer-events: none;
+}
+.assembly-empty strong { font-size: 20px; letter-spacing: -.025em; color: #1d5e52; }
+.assembly-empty span { color: #55766c; font-size: 12px; }
+.assembly-selection > strong, .assembly-selection > small, .assembly-selection > output { display: block; margin-bottom: 5px; }
+.assembly-selection > strong { font-size: 14px; color: #1b5b4e; }
+.assembly-selection > output { font-size: 11px; color: #21564a; font-variant-numeric: tabular-nums; min-height: 16px; }
+.assembly-part-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; }
+.assembly-core .pcb-tool { font-size: 11px; min-height: 25px; padding: 3px 7px; }
+.assembly-joints > div { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 2px 3px; font-size: 10px; }
+.assembly-joints > div .pcb-tool { padding: 1px 5px; min-height: 18px; }
+.assembly-serial pre { margin: 8px 0 0; font-size: 10px; white-space: pre-wrap; max-height: 110px; overflow: auto; }
+.assembly-core [hidden] { display: none; }
+@media (max-width: 1100px) {
+  #assemblyViewport:has(.assembly-browser:not([data-collapsed])) { --assembly-browser: var(--user-left-width, 193px); }
+  #assemblyViewport:has(.assembly-properties:not([data-collapsed])) { --assembly-properties: var(--user-right-width, 221px); }
+  .assembly-browser, .assembly-properties { padding: 10px; margin: 5px; }
+}
+#assemblyViewport[data-resizing-sidebar], [data-interface-motion=reduced] #assemblyViewport { transition: none; }
+@media (prefers-reduced-motion: reduce) { #assemblyViewport, .assembly-row { transition: none; } }

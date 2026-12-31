@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.77.0",
+  "version": "0.78.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Drag Mechanical floors vertically in 3D and their shafts follow. Hide, show, and isolate floors through the gear wheel.",
-    "Compound gears put their smaller stage on a separate upper floor. Change gear types and keep compatible meshes.",
-    "Use the gear wheel to orient shafts and add a right-angle miter drive between the Y and X axes."
+    "Build working machines in 3D Assembly Core with parts from 3D View, PCB, Engineering, Mechanical, 3D Modeling, and Arduino firmware from Citadela IDE.",
+    "Mount motors, gears, and loads with configurable joints, shaft coupling, gravity, rigid-body contact, and adjustable motor load.",
+    "Run the Arduino gear-drive example, explore live electrical and mechanical readings, and save machine assemblies in CI2E projects."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -38,6 +38,7 @@
     "@tracespace/parser": "5.0.0-alpha.0",
     "@tracespace/plotter": "5.0.0-alpha.0",
     "avr8js": "0.21.1",
+    "cannon-es": "0.20.0",
     "clipper-lib": "6.4.2",
     "codemirror": "6.0.2",
     "docx": "9.5.1",

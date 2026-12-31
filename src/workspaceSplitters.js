@@ -1,5 +1,5 @@
 const widthsKey = 'citadela-workspace-sidebar-widths';
-const leftPanels = '#workspaceComponents, .planning-sidebar, .engineering-history, .project-area, .workflow-chat > nav, .browser-side';
+const leftPanels = '#workspaceComponents, .planning-sidebar, .engineering-history, .project-area, .workflow-chat > nav, .browser-side, .assembly-browser';
 const widthProperty = (side) => `--user-${side}-width`;
 
 export function installWorkspaceSplitters(workspace) {

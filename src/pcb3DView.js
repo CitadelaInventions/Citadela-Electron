@@ -148,6 +148,46 @@ function silkscreenText(label, z) {
   return mesh;
 }
 
+export function createAssemblyPcb(document) {
+  const pcb = normalizePcbRouting(document), footprints = getPcbFootprints(document, pcb);
+  const thickness = pcb.options.boardThickness;
+  const group = new THREE.Group();
+  const bores = [
+    ...footprints.flatMap(({ pads }) => pads.filter(({ drill }) => drill > 0).map((pad) =>
+      ({ x: pad.drillGeometry?.x ?? pad.x, y: pad.drillGeometry?.y ?? pad.y, radius: pad.drill / 2 }))),
+    ...pcb.vias.map(({ x, y, drill }) => ({ x, y, radius: drill / 2 })),
+    ...pcb.holes.map(({ x, y, diameter }) => ({ x, y, radius: diameter / 2 })),
+  ];
+  const substrate = new THREE.Mesh(new THREE.ExtrudeGeometry(boardShape(pcb.board, bores, pcb.native?.cutouts),
+    { depth: thickness, bevelEnabled: false, curveSegments: 16 }),
+  new THREE.MeshStandardMaterial({ color: workspaceColor('pcb-mask', pcb.options.solderMaskColor), roughness: .48 }));
+  substrate.position.z = -thickness;
+  group.add(substrate);
+  const copper = workspaceColor('pcb-copper', COPPER), tin = new THREE.MeshStandardMaterial({ color: copper, metalness: .7, roughness: .3 });
+  for (const trace of pcb.traces) for (let index = 1; index < trace.points.length; index++) {
+    const strip = copperSegment(trace.points[index - 1], trace.points[index], trace.width, copper,
+      trace.layer === 'B.Cu' ? -thickness - .055 : .055);
+    if (strip) group.add(strip);
+  }
+  for (const pad of [...footprints.flatMap(({ pads }) => pads), ...pcb.vias]) {
+    const mesh = copperRing(pad.x, pad.y, (pad.diameter ?? 2.2) / 2, Math.max(.01, (pad.drill ?? .8) / 2), .06, tin);
+    group.add(mesh);
+  }
+  for (const footprint of footprints) {
+    const part = document.components.find(({ id }) => id === footprint.componentId);
+    if (part) group.add(createPcbComponentModel(part, footprint, thickness));
+    else {
+      const shell = new THREE.Mesh(new THREE.BoxGeometry(footprint.width * .74, footprint.height * .68, 1.8),
+        new THREE.MeshStandardMaterial({ color: '#334651' }));
+      shell.position.set(footprint.x, footprint.y, .95);
+      shell.rotation.z = footprint.rotation * Math.PI / 180; group.add(shell);
+    }
+  }
+  for (const label of pcb.texts) group.add(silkscreenText(label, label.layer === 'B.SilkS' ? -thickness - .08 : .08));
+  group.rotation.x = -Math.PI / 2;
+  return group;
+}
+
 /** PCB placement preview using the app's existing component exterior models. */
 export function createPcb3DView(container, { getDocument, onSelect = () => {}, onChange = () => {} }) {
   if (!container || typeof getDocument !== 'function') {

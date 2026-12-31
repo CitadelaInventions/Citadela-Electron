@@ -4,13 +4,14 @@ import { planningStatuses, reminderStamp } from './planningModel.js';
 
 const views = [['planning', 'Planning'], ['documentation', 'Documentation'], ['schematic', 'Schematic'], ['preview', '3D Physics'],
   ['pcb', 'PCB'], ['ide', 'Citadela IDE'], ['engineering', 'Engineering'], ['mechanical', 'Mechanical'], ['model', '3D Modeling'],
-  ['aero', 'Aerodynamics'], ['liquidity', 'Liquidity'], ['heat', 'Heat dissipation'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'], ['optical', 'Optical Inspection'],
+  ['assembly', '3D Assembly Core'], ['aero', 'Aerodynamics'], ['liquidity', 'Liquidity'], ['heat', 'Heat dissipation'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'], ['optical', 'Optical Inspection'],
   ['plotter', 'Plotter Scribble'], ['project', 'Project'], ['browser', 'Browser']];
 const surfaces = {
   planning: ['#planningViewport .planning-canvas', true], schematic: ['#schematicViewport svg', true], preview: ['#viewport canvas', true],
   pcb: ['#pcb3dViewport:not([hidden]) canvas, #pcbViewport svg', true], engineering: ['#engineeringViewport .engineering-stage', true],
   mechanical: ['#mechanicalViewport .gear-3d-host:not([hidden]) canvas, #mechanicalViewport svg.studio-canvas', true],
   model: ['#modelViewport canvas.studio-canvas', true], aero: ['#aeroViewport canvas.studio-canvas', true],
+  assembly: ['#assemblyViewport .assembly-view canvas', true],
   liquidity: ['#liquidityViewport canvas.lab-canvas', true], heat: ['#heatViewport canvas.lab-canvas', true],
   designer: ['#cncDesignPerspective:not([hidden]) canvas, #cncDesignPlan:not([hidden])', true],
   cnc: ['#cncViewport', false], optical: ['#opticalPlan', false], plotter: ['#plotterViewport .plotter-paper', true],
@@ -42,6 +43,9 @@ const controls = {
     ['#modelViewport [data-model=sculpt-apply]', 'Apply sculpt'], ['#modelViewport [data-model=sculpt-cancel]', 'Clear sculpt preview']],
   aero: [['#aeroViewport [data-wind]', 'Pause or resume'], ['#aeroViewport [name=speed]', 'Air speed'],
     ['#aeroViewport [name=humidity]', 'Humidity'], ['#aeroViewport [name=tracers]', 'Particles'], ['#aeroViewport [data-wind-sample]', 'Record paths']],
+  assembly: [['#assemblyViewport [data-assembly=run]', 'Run or pause'], ['#assemblyViewport [data-assembly=step]', 'Step'],
+    ['#assemblyViewport [data-assembly=reset]', 'Reset machine'], ['#assemblyViewport [data-assembly=fit]', 'Fit assembly'],
+    ['#assemblyViewport [name=gravity]', 'Gravity'], ['#assemblyViewport [name=brake]', 'Brake']],
   liquidity: [['#liquidityViewport [name=mode]', 'Mode'], ['#liquidityViewport [name=model]', 'Model'], ['#liquidityViewport [name=level]', 'Water level'],
     ['#liquidityViewport [name=inlet]', 'Inlet speed'], ['#liquidityViewport [name=particles]', 'Inlet particles'],
     ['#liquidityViewport [name=yaw]', 'Yaw'], ['#liquidityViewport [name=pitch]', 'Pitch'],

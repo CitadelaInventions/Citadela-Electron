@@ -25,6 +25,9 @@ const controls = {
   model: [inPane('model', '[data-model="catalog"]', 'Shape catalog'), inPane('model', '[data-model="import"]', 'Import model'),
     inPane('model', '[data-model="translate"]'), inPane('model', '[data-model="scale"]'),
     inPane('model', '[data-model="rotate"]'), inPane('model', '[data-model="export"]')],
+  assembly: [inPane('assembly', '[data-assembly="import"]', 'Import parts'),
+    inPane('assembly', '[data-assembly="run"]'), inPane('assembly', '[data-assembly="reset"]'),
+    inPane('assembly', '[data-assembly="fit"]', 'Fit assembly')],
   aero: [inPane('aero', '[data-wind]'), inPane('aero', '[name="tracers"]', 'Particles')],
   liquidity: [inPane('liquidity', '[data-lab=pause]'), inPane('liquidity', '[data-lab=reset]'), inPane('liquidity', '[data-lab=fit]')],
   heat: [inPane('heat', '[data-lab=pause]'), inPane('heat', '[data-lab=reset]'), inPane('heat', '[data-lab=fit]')],
@@ -32,7 +35,7 @@ const controls = {
     inPane('project', '[data-project="attach"]')],
 };
 const labels = { planning: 'Planning', documentation: 'Documentation', preview: 'Physics', ide: 'IDE', designer: 'CNC Designer', cnc: 'CNC', plotter: 'Plotter', optical: 'Optical',
-  mechanical: 'Mechanical', engineering: 'Engineering', model: '3D Modeling', aero: 'Aerodynamics', liquidity: 'Liquidity', heat: 'Heat dissipation', project: 'Project' };
+  mechanical: 'Mechanical', engineering: 'Engineering', model: '3D Modeling', assembly: '3D Assembly Core', aero: 'Aerodynamics', liquidity: 'Liquidity', heat: 'Heat dissipation', project: 'Project' };
 
 export function createContextToolbar(bar, circuit) {
   const observers = [];

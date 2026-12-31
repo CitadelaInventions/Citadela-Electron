@@ -4,12 +4,12 @@ const path = require('node:path');
 
 const rooms = Object.freeze({ general: 'Project', planning: 'Planning', documentation: 'Documentation',
   schematic: 'Schematic', preview: '3D Preview', pcb: 'PCB', ide: 'Citadela IDE', engineering: 'Engineering',
-  mechanical: 'Mechanical', model: '3D Modeling', aero: 'Aerodynamics', liquidity: 'Liquidity',
+  mechanical: 'Mechanical', model: '3D Modeling', assembly: '3D Assembly Core', aero: 'Aerodynamics', liquidity: 'Liquidity',
   heat: 'Heat dissipation', designer: 'CNC Designer', cnc: 'CNC', optical: 'Optical Inspection',
   plotter: 'Plotter Scribble', project: 'Project files', browser: 'Browser', chat: 'Project Chat' });
 const roots = { planning: 'planning', documentation: 'documentation', circuits: 'schematic', simulation: 'preview',
   pcb: 'pcb', ide: 'ide', engineering: 'engineering', mechanical: 'mechanical', modeling: 'model', aerodynamics: 'aero',
-  liquidity: 'liquidity', thermal: 'heat', plotter: 'plotter' };
+  assembly: 'assembly', liquidity: 'liquidity', thermal: 'heat', plotter: 'plotter' };
 const fileRoom = (name) => {
   const [folder, file] = name.split('/');
   if (folder === 'cnc') return file === 'design.json' ? 'designer' : 'cnc';

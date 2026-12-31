@@ -14,6 +14,7 @@ const panels = {
   engineering: [['Features', '.engineering-history'], ['Properties', '.engineering-inspector']],
   mechanical: [['Gear controls', '#mechanicalViewport > .studio-tools']],
   model: [['Model tools', '#modelViewport > .studio-tools']],
+  assembly: [['Assembly browser', '#assemblyViewport > .assembly-browser'], ['Properties', '#assemblyViewport > .assembly-properties']],
   aero: [['Wind tunnel', '#aeroViewport > .studio-tools']],
   liquidity: [['Fluid controls', '#liquidityViewport > .studio-tools']],
   heat: [['Thermal controls', '#heatViewport > .studio-tools']],

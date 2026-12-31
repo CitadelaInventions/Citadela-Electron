@@ -1171,7 +1171,8 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
   });
   try { load(initial); } catch { load(); }
   return { snapshot, portable, load, addAssets(items) { placeAssets(prepareAssets(items)); },
-    simulationModels() { return { selected, revision: modelRevision, bodies: bodies.map(({ id, name, shape }) => ({ id, name: name ?? shape })) }; },
+    simulationModels() { return { selected, revision: modelRevision, bodies: bodies.map(({ id, name, shape, position, angles, texture, color }) =>
+      ({ id, name: name ?? shape, shape, position: [...position], angles: [...angles], texture, color })) }; },
     simulationMesh(id) {
       const body = bodies.find((item) => item.id === id);
       if (!body) return null;

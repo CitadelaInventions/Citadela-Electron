@@ -90,6 +90,13 @@ const lessons = {
     ['Generate a model', 'AI Shape Builder', 'Describe your model to a local Ollama model. Review the generated shape program, change dimensions in the code, and validate the 3D preview before adding it.'],
     ['Export geometry', 'Export mesh', 'Review the model scale and pick a mesh format. The editable solid geometry is also stored with the project.'],
   ]],
+  assembly: ['3D Assembly Core', [
+    ['Import the workspaces', 'Import or refresh', 'Tick the project sources you want to assemble, then import. Open a source tab to make design changes and refresh the assembly when ready. Save the project as CI2E to keep the assembly and its source files together.'],
+    ['Mount a drive', 'Couple shaft', 'Select a motor from 3D View, open the animated wheel, and choose Join parts then Couple shaft. Choose the input gear. Connect an output gear to an impeller, arm, or another solid the same way.'],
+    ['Join and mount parts', 'Join parts', 'Glue and Weld hold pieces together. Hinge lets them turn around the chosen axis. Anchor a housing or fixture, then use the move or rotate handles to position it.'],
+    ['Run the machine', 'Run', 'Include Citadela IDE to compile the active Arduino Uno or Nano C++ sketch. Run the simulation and use Live inputs to operate switches and sensors. Select a motor or gear to read RPM, current, and torque. Try the output brake to see its effect on the motor.'],
+    ['Try a complete machine', 'Load Arduino drive example', 'Load the example in an empty assembly. Run it and toggle Run switch under Live inputs. The example uses an Arduino, a MOSFET driver, a DC motor, a gear reduction, and an impeller.'],
+  ]],
   aero: ['Aerodynamics', [
     ['Bring in the model', '3D Modeling', 'Add solids in 3D Modeling and then open Aerodynamics. The tunnel uses those solids and their current transformations.'],
     ['Set airflow conditions', 'Airspeed', 'Change airspeed, yaw and pitch. Use temperature, pressure and humidity to change air density.'],
@@ -162,7 +169,7 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
   const stepsFor = () => mode === 'navigation' ? navigationSteps(current) : lessons[current]?.[1] ?? [];
   const pause = panel.querySelector('[data-lesson="play"]');
   const order = ['planning', 'documentation', 'schematic', 'preview', 'pcb', 'ide', 'engineering',
-    'mechanical', 'model', 'aero', 'liquidity', 'heat', 'designer', 'cnc', 'optical', 'plotter', 'project', 'chat', 'browser'];
+    'mechanical', 'model', 'assembly', 'aero', 'liquidity', 'heat', 'designer', 'cnc', 'optical', 'plotter', 'project', 'chat', 'browser'];
   for (const [id, title] of [['circuit', 'Circuit parts'], ...order.map((id) => [id, lessons[id][0]])]) {
     const tab = document.createElement('button');
     tab.type = 'button'; tab.id = `tutorial-tab-${id}`; tab.dataset.topic = id; tab.textContent = title;

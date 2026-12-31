@@ -26,7 +26,8 @@ import { createEspSketchRuntime, parseEspSketch } from './espSketch.js';
 import { createEspFirmwareBench } from './espFirmwareBench.js';
 import { createPlotterStudio } from './plotterStudio.js';
 import { plotterStorage } from './plotterModel.js';
-import { engineeringStorage, normalizeEngineering } from './engineeringModel.js';
+import { engineeringExample, engineeringStorage, normalizeEngineering } from './engineeringModel.js';
+import { assemblyFile, assemblyStorage } from './assemblyModel.js';
 import { createMechanicalStudio } from './mechanicalStudio.js';
 import { createProjectStudio, downloadFile, writeProject } from './projectStudio.js';
 import { installProjectHome } from './projectHome.js';
@@ -293,12 +294,13 @@ let scene, schematic, pcbView, pcb3DView, cnc, cncDesigner, optical, analysis, e
 let activeTab = 'preview';
 const contextToolbar = createContextToolbar($('contextToolbar'), $('circuitToolbar'));
 const additionalViews = { planning: 'Project planning', documentation: 'Documentation', plotter: 'Plotter Scribble', mechanical: 'Mechanical simulation', engineering: 'Engineering CAD',
-  model: '3D Modeling', aero: 'Aerodynamics', liquidity: 'Liquidity', heat: 'Heat dissipation', project: 'Project files', chat: 'Project Chat', browser: 'Browser' };
+  model: '3D Modeling', assembly: '3D Assembly Core', aero: 'Aerodynamics', liquidity: 'Liquidity', heat: 'Heat dissipation', project: 'Project files', chat: 'Project Chat', browser: 'Browser' };
 let plotterStudio;
 let mechanicalStudio, modelStudio, loadingModel, projectStudio, planningStudio, accountStudio, engineeringStudio, loadingEngineering, engineeringDraft, browserStudio;
 let documentationStudio, documentationDraft, captureRequest;
 let phoneAccess, workflow;
 let modelDraft;
+let assemblyStudio, loadingAssembly, assemblyDraft;
 const physicsLabs = new Map(), labLoads = new Map();
 let labDrafts = {};
 let pcbSelectedId = null;
@@ -582,6 +584,7 @@ function switchView(next) {
   for (const name of Object.keys(additionalViews)) $(`${name}Viewport`).hidden = next !== name;
   document.querySelector('.topbar').dataset.workspace = next;
   if (next !== 'model' && next !== 'aero') modelStudio?.hide();
+  if (next !== 'assembly') assemblyStudio?.hide();
   if (next !== 'browser') browserStudio?.hide();
   for (const [view, lab] of physicsLabs) if (view !== next) lab.hide();
   if (Object.hasOwn(additionalViews, next)) showStudio(next);
@@ -620,7 +623,7 @@ function getProjectStudio() {
   const keys = { plan: 'planning/board.json', documentation: 'documentation/document.json', circuit: 'circuits/schematic.json', board: 'pcb/board.json', simulation: 'simulation/3d-view.json',
     ide: 'ide/settings.json', cpp: 'ide/Sketch.ino', py: 'ide/main.py', gears: 'mechanical/gear-train.json',
     plotter: 'plotter/paper.json', engineering: 'engineering/model.cieng', model: 'modeling/solids.json', aero: 'aerodynamics/wind-tunnel.json', design: 'cnc/design.json',
-    liquidity: 'liquidity/settings.json', heat: 'thermal/settings.json', job: 'cnc/program.json', gcode: 'cnc/program.nc' };
+    assembly: assemblyFile, liquidity: 'liquidity/settings.json', heat: 'thermal/settings.json', job: 'cnc/program.json', gcode: 'cnc/program.nc' };
   projectStudio = createProjectStudio($('projectViewport'), {
     accounts: getAccounts(),
     beforeReplace() {
@@ -650,6 +653,7 @@ function getProjectStudio() {
         [keys.plotter]: json(plotterStudio?.snapshot() ?? storedStudio(plotterStorage)),
         [keys.engineering]: json(engineeringStudio?.snapshot() ?? engineeringDraft ?? storedStudio(engineeringStorage)),
         [keys.model]: json(bodies ?? []), [keys.aero]: json(air), [keys.design]: json(cncDesigner?.snapshot()),
+        [keys.assembly]: json(assemblyStudio?.snapshot() ?? (assemblyDraft === undefined ? storedStudio(assemblyStorage) : assemblyDraft)),
         [keys.liquidity]: json(physicsLabs.get('liquidity')?.snapshot() ?? labDrafts.liquidity),
         [keys.heat]: json(physicsLabs.get('heat')?.snapshot() ?? labDrafts.heat),
         ...(job && { [keys.job]: json({ file: job.file, start: job.start }), [keys.gcode]: job.text }) };
@@ -700,6 +704,10 @@ function getProjectStudio() {
         if (modelStudio) modelStudio.load(modelDraft);
         else void writeSolidWorkspace(modelDraft).catch(() => {});
         if (needs('model')) physicsLabs.get(activeTab)?.refreshModel();
+      }
+      if (needs('assembly')) {
+        assemblyDraft = parse(keys.assembly);
+        assemblyStudio?.load(assemblyDraft);
       }
       if (needs('liquidity')) { labDrafts.liquidity = parse(keys.liquidity); physicsLabs.get('liquidity')?.load(labDrafts.liquidity); }
       if (needs('heat')) { labDrafts.heat = parse(keys.heat); physicsLabs.get('heat')?.load(labDrafts.heat); }
@@ -758,8 +766,30 @@ function getEngineeringStudio() {
   return loadingEngineering;
 }
 
+function getAssemblyStudio() {
+  if (assemblyStudio) return Promise.resolve(assemblyStudio);
+  loadingAssembly ??= import('./assemblyStudio.js').then(({ createAssemblyStudio }) => {
+    assemblyStudio = createAssemblyStudio($('assemblyViewport'), {
+      circuit: () => doc,
+      mechanical: () => getMechanicalStudio().snapshot(),
+      model: getModelStudio,
+      engineering: () => engineeringStudio?.snapshot() ?? engineeringDraft ?? storedStudio(engineeringStorage) ?? engineeringExample(),
+      exact: window.engineeringCAD ? (model) => window.engineeringCAD.run(model, 'build') : null,
+      sketch: () => ide?.snapshot(),
+      compile: window.citadelaIde?.command ? (fqbn, source) => window.citadelaIde.command('compile', { fqbn, source }) : null,
+    });
+    assemblyStudio.load(assemblyDraft === undefined ? storedStudio(assemblyStorage) : assemblyDraft);
+    return assemblyStudio;
+  }).catch((error) => { loadingAssembly = null; throw error; });
+  return loadingAssembly;
+}
+
 async function documentationMediaFor(view, preview) {
   if (view === 'liquidity' || view === 'heat') return physicsLabs.get(view)?.capture() ?? null;
+  if (view === 'assembly') {
+    const saved = assemblyStudio?.snapshot() ?? (assemblyDraft === undefined ? storedStudio(assemblyStorage) : assemblyDraft);
+    return saved?.parts?.length ? (await getAssemblyStudio()).capture() : null;
+  }
   if (view === 'model' || view === 'aero') {
     const saved = modelStudio?.snapshot() ?? modelDraft ?? await readSolidWorkspace().catch(() => null);
     if (preview && !saved?.bodies?.length) return null;
@@ -829,6 +859,7 @@ async function importDocumentationSource(source) {
   }
   switchView(source);
   if (source === 'engineering') (await getEngineeringStudio()).openCaptureView();
+  else if (source === 'assembly') await getAssemblyStudio();
   else await getModelStudio();
   if (activeTab !== source) return [];
   $('docCaptureBar').hidden = false;
@@ -836,6 +867,9 @@ async function importDocumentationSource(source) {
 }
 
 function showStudio(view) {
+  if (view === 'assembly') void getAssemblyStudio().then((studio) => {
+    if (activeTab === view) { studio.show(); contextToolbar.show(view); phoneAccess?.sync(true); }
+  }).catch((error) => status(error.message, true));
   if (view === 'liquidity' || view === 'heat') void getPhysicalLab(view).then((lab) => {
     if (activeTab === view) { lab.show(); contextToolbar.show(view); phoneAccess?.sync(true); }
   }).catch((error) => status(error.message, true));
