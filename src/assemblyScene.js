@@ -39,6 +39,10 @@ export function createAssemblyScene(host, actions) {
   const selectionBox = new THREE.BoxHelper(undefined, '#0f8879');
   selectionBox.material.depthTest = false; selectionBox.renderOrder = 8; selectionBox.visible = false;
   scene.add(selectionBox);
+  const obstruction = new THREE.BoxHelper(undefined, '#e37742');
+  obstruction.visible = false; obstruction.material.depthTest = false; obstruction.renderOrder = 9;
+  const markers = new THREE.Group(), openings = new THREE.Group();
+  scene.add(obstruction, markers, openings);
   const objectsById = new Map(), ray = new THREE.Raycaster(), cursor = new THREE.Vector2();
   let visibility = false, pointer, selected, editing = 'translate', simulated = false, frame, cameraGoal, jointVector;
   let connections = [];
@@ -82,8 +86,9 @@ export function createAssemblyScene(host, actions) {
     const rect = canvas.getBoundingClientRect();
     cursor.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
     ray.setFromCamera(cursor, camera);
-    const first = ray.intersectObjects(objects.children, true).find(({ object }) => object.isMesh);
-    for (let node = first?.object; node; node = node.parent) if (node.userData.assemblyId) return node.userData.assemblyId;
+    const first = ray.intersectObjects([...objects.children, ...openings.children], true).find(({ object }) => object.isMesh);
+    if (first?.object.userData.boreId) return { id: first.object.userData.assemblyId, point: first.point, boreId: first.object.userData.boreId };
+    for (let node = first?.object; node; node = node.parent) if (node.userData.assemblyId) return { id: node.userData.assemblyId, point: first.point };
   }
   canvas.addEventListener('pointerdown', (event) => {
     pointer = { x: event.clientX, y: event.clientY, gizmo: Boolean(transform.axis) };
@@ -91,12 +96,14 @@ export function createAssemblyScene(host, actions) {
   });
   canvas.addEventListener('pointerup', (event) => {
     if (!pointer || pointer.gizmo || transform.dragging || Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 5) return;
-    if (event.button === 0) actions.pick(hit(event), event.shiftKey);
+    const selected = hit(event);
+    if (event.button === 0) actions.pick(selected?.id, event.shiftKey, selected?.point, selected?.boreId);
   });
   canvas.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     if (pointer && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 6) return;
-    actions.wheel(event, hit(event));
+    const selected = hit(event);
+    actions.wheel(event, selected?.id, selected?.point);
   });
 
   function setPose(object, part) {
@@ -115,7 +122,8 @@ export function createAssemblyScene(host, actions) {
     for (const root of objects.children) root.traverse((node) => {
       for (const material of node.material ? [].concat(node.material) : []) material.dispose();
     });
-    objects.clear(); objectsById.clear(); selectionBox.visible = false;
+    objects.clear(); objectsById.clear(); selectionBox.visible = false; obstruction.visible = false;
+    clearMarkers(markers); clearMarkers(openings);
   }
   function rebuild(parts, entries, circuit, showFloor) {
     clearObjects();
@@ -128,16 +136,21 @@ export function createAssemblyScene(host, actions) {
       root.userData.assemblyId = part.id;
       root.name = part.name;
       setPose(root, part);
-      const object = meshClone(definition.object), moving = {};
+      const object = meshClone(definition.object), moving = {}, packages = [];
       object.traverse((node) => {
         const role = node.userData.assemblyMotion;
-        if (role) moving[role] = node;
+        if (role) {
+          let container = node;
+          while (container && !container.userData.assemblyPackage) container = container.parent;
+          if (container && !part.duplicate) packages.push({ node, role, id: container.userData.assemblyPackage });
+          else moving[role] = node;
+        }
         if (part.transparent) for (const material of node.material ? [].concat(node.material) : []) {
           material.transparent = true; material.opacity = Math.min(material.opacity, .30); material.depthWrite = false;
         }
       });
       root.add(object); objects.add(root);
-      objectsById.set(part.id, { root, moving, circuitId: !part.duplicate && definition.circuitId });
+      objectsById.set(part.id, { root, moving, packages, circuitId: !part.duplicate && definition.circuitId });
       if (!part.duplicate && definition.circuitId) locations.set(definition.circuitId, { root, pins: definition.pinLocals });
     }
     for (const line of wires.children) { line.geometry.dispose(); line.material.dispose(); }
@@ -185,20 +198,59 @@ export function createAssemblyScene(host, actions) {
     } else transform.detach();
     invalidate();
   }
+  function clearMarkers(group) {
+    for (const mark of group.children) { mark.geometry.dispose(); mark.material.dispose(); }
+    group.clear();
+  }
+  function showShaft(shaft) {
+    clearMarkers(markers);
+    if (!shaft) { invalidate(); return; }
+    const line = new THREE.Mesh(new THREE.CylinderGeometry(shaft.radius * 1.23, shaft.radius * 1.23, shaft.reach + 1, 24),
+      new THREE.MeshBasicMaterial({ color: '#18bda4', opacity: .63, transparent: true, depthTest: false }));
+    line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shaft.axis);
+    line.position.copy(shaft.tip).addScaledVector(shaft.axis, -shaft.reach / 2);
+    line.renderOrder = 10; markers.add(line); invalidate();
+  }
+  function showBores(targets = []) {
+    clearMarkers(openings);
+    for (const [id, bores] of targets) {
+      const root = objectsById.get(id)?.root;
+      if (!root) continue;
+      for (const { id: boreId, mouth, axis, radius } of bores) {
+      const direction = new THREE.Vector3(...axis).applyQuaternion(root.quaternion);
+        const material = new THREE.MeshBasicMaterial({ color: '#099985', side: THREE.DoubleSide,
+          transparent: true, opacity: .46, depthWrite: false });
+        const surface = new THREE.Mesh(new THREE.CircleGeometry(radius * 1.06, 28), material);
+        surface.userData = { assemblyId: id, boreId };
+        surface.position.copy(root.localToWorld(new THREE.Vector3(...mouth))).addScaledVector(direction, .085);
+        surface.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction);
+        surface.renderOrder = 10; openings.add(surface);
+      }
+    }
+    invalidate();
+  }
   return {
-    canvas, rebuild, choose, invalidate,
+    canvas, rebuild, choose, invalidate, showShaft, showBores,
+    center: () => orbit.target.clone(),
     show() { visibility = true; resize(); },
     hide() { visibility = false; if (frame) cancelAnimationFrame(frame); frame = null; },
     setPose(id, part) { const root = objectsById.get(id)?.root; if (root) setPose(root, part); },
     update(runtime) {
-      for (const [id, { root, moving, circuitId }] of objectsById) {
+      for (const [id, { root, moving, packages, circuitId }] of objectsById) {
         const pose = runtime.pose(id);
         if (pose) { root.position.copy(pose.position); root.quaternion.copy(pose.rotation); }
         const signals = circuitId && runtime.readout(circuitId);
-        if (moving.rotor) moving.rotor.rotation.x = signals?.angleRadians ?? 0;
-        if (moving.horn) moving.horn.rotation.z = -(signals?.angleDegrees ?? 90) * Math.PI / 180 + Math.PI / 2;
+        const shaftAngle = runtime.shaftAngle(id);
+        if (moving.rotor) moving.rotor.rotation.x = shaftAngle ?? signals?.angleRadians ?? 0;
+        if (moving.horn) moving.horn.rotation.z = -(shaftAngle ?? ((signals?.angleDegrees ?? 90) - 90) * Math.PI / 180);
         if (moving.lamp?.material?.emissive) moving.lamp.material.emissiveIntensity = (signals?.brightness ?? 0) * 2.1;
+        for (const { id, role, node } of packages) if (role === 'lamp' && node.material?.emissive) {
+          node.material.emissiveIntensity = (runtime.readout(id)?.brightness ?? 0) * 2.1;
+        }
       }
+      const blocked = runtime.obstruction && objectsById.get(runtime.obstruction.obstacle)?.root;
+      obstruction.visible = Boolean(blocked);
+      if (blocked) obstruction.setFromObject(blocked);
       updateWires(runtime); invalidate();
     },
     joint(from, to) {

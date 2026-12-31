@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createComponent } from './componentCatalog.js';
-import { electricalAssemblyAssets, mechanicalAssemblyAssets } from './assemblyAssets.js';
+import { electricalAssemblyAssets, mechanicalAssemblyAssets, pcbAssemblyAssets } from './assemblyAssets.js';
+import { fastenerAsset } from './assemblyFasteners.js';
 import { assemblyPartKey } from './assemblyModel.js';
 
 export const assemblyDemoSketch = `const int motor = 9;
@@ -21,7 +22,9 @@ void loop() {
 }
 `;
 
-export function assemblyDemoCircuit() {
+export const assemblyExamples = { drive: 'Arduino gear drive', jam: 'Gear jam bench', pcb: 'PCB motor and fasteners' };
+
+export function assemblyDemoCircuit(example = 'drive') {
   const place = (type, x, y, id, params = {}) => {
     const part = createComponent(type, x, y, id);
     Object.assign(part.params, params);
@@ -47,7 +50,16 @@ export function assemblyDemoCircuit() {
     ['Uno', 'd2', 'Run switch', 'a'], ['Run switch', 'b', 'Ground', 'g'],
     ['Uno', 'd7', 'R1', 'a'], ['R1', 'b', 'Status', 'a'], ['Status', 'b', 'Ground', 'g'],
   ].map(([from, pin, to, target], index) => wire(from, pin, to, target, index));
-  return { version: 1, title: 'Arduino gear drive', components, wires };
+  const document = { version: 1, title: assemblyExamples[example], components, wires };
+  if (example === 'pcb') document.pcb = {
+    board: { width: 148, height: 100 },
+    placements: [
+      ['Uno', 51, 61], ['Battery', 27, 21], ['Motor', 136, 47], ['Driver', 105, 38], ['Flyback', 110, 63],
+      ['Run switch', 52, 16], ['Status', 85, 23], ['R1', 97, 23],
+    ].map(([componentId, x, y]) => ({ componentId, x, y, rotation: 0 })),
+    holes: [[8, 8], [140, 8], [8, 92], [140, 92]].map(([x, y], i) => ({ id: 'H' + (i + 1), x, y, diameter: 3.4, plated: false })),
+  };
+  return document;
 }
 
 export const assemblyDemoGears = {
@@ -63,15 +75,34 @@ function demoMesh(ref, name, geometry, material, position, extra) {
     position, rotation: [0, 0, 0], ...extra };
 }
 
-export function assemblyDemoAssets() {
+function boredDisc(radius, bore, depth) {
+  const shape = new THREE.Shape(), hole = new THREE.Path();
+  shape.absarc(0, 0, radius, 0, 2 * Math.PI, false);
+  hole.absarc(0, 0, bore, 0, 2 * Math.PI, true);
+  shape.holes.push(hole);
+  return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 22 }).rotateX(-Math.PI / 2);
+}
+const frontBore = (radius, depth) => [{ id: 'front', axis: [0, -1, 0], mouth: [0, 0, 0], radius, depth }];
+
+export function assemblyDemoAssets(example = 'drive') {
+  if (example === 'pcb') {
+    const pcb = pcbAssemblyAssets(assemblyDemoCircuit(example), 'demo');
+    for (const asset of pcb) asset.position[1] += 9;
+    const support = demoMesh('mounting-plate', 'Backing plate', new THREE.BoxGeometry(154, 7.4, 106),
+      new THREE.MeshStandardMaterial({ color: '#899ea3', metalness: .48, roughness: .48 }), [74, 3.7, -50], { anchored: true });
+    const wheel = demoMesh('pulley', 'Driven pulley', boredDisc(9.5, 1.17, 7),
+      new THREE.MeshStandardMaterial({ color: '#307b78', metalness: .45, roughness: .42 }), [153, 20, -47],
+      { mass: .021, bores: frontBore(1.17, 7) });
+    return [...pcb, support, wheel, fastenerAsset('socket:3:8')];
+  }
   const blade = new THREE.Shape();
   blade.moveTo(0, -2.8);
   blade.bezierCurveTo(10, -9, 25, -5, 32, 4);
   blade.bezierCurveTo(19, 9, 8, 7, 0, 3);
   blade.closePath();
-  const impeller = demoMesh('impeller', 'Impeller', new THREE.CylinderGeometry(8, 8, 6, 32),
+  const impeller = demoMesh('impeller', 'Impeller', boredDisc(8, 2.15, 6),
     new THREE.MeshStandardMaterial({ color: '#35a297', roughness: .36, metalness: .16 }), [0, 0, 0],
-    { anchored: false, mass: .04, collider: 'box' });
+    { anchored: false, mass: .04, bores: frontBore(2.15, 6) });
   for (let i = 0; i < 4; i++) {
     const geometry = new THREE.ExtrudeGeometry(blade, { depth: 2, bevelEnabled: false, curveSegments: 10 }).rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(geometry, impeller.object.material);
@@ -82,6 +113,8 @@ export function assemblyDemoAssets() {
     new THREE.MeshStandardMaterial({ color: '#8fa6ac', metalness: .48, roughness: .44 }),
     [-39, 2, -5], { anchored: true, mass: .61 });
   const electronics = electricalAssemblyAssets(assemblyDemoCircuit(), 'demo');
-  for (const part of electronics) part.position[1] = part.ref === 'Motor' ? 22 : 4;
-  return [base, ...electronics, ...mechanicalAssemblyAssets(assemblyDemoGears, 'demo'), impeller];
+  for (const part of electronics) part.position[1] = part.ref === 'Motor' ? 33 : 4;
+  const stop = example === 'jam' ? [demoMesh('stop', 'Adjustable stop', new THREE.BoxGeometry(5, 4, 5),
+    new THREE.MeshStandardMaterial({ color: '#d4844c', roughness: .39 }), [44, 44, -33], { anchored: true })] : [];
+  return [base, ...electronics, ...mechanicalAssemblyAssets(assemblyDemoGears, 'demo'), impeller, ...stop];
 }

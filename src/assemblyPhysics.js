@@ -1,40 +1,54 @@
-import * as CANNON from 'cannon-es';
+import RAPIER from '@dimforge/rapier3d-compat';
 import { Euler, Quaternion, Vector3 } from 'three';
 import { analyzeCircuit } from './circuitModel.js';
 import { createUnoFleet } from './unoRuntime.js';
 import { restoreFloorHeights } from './gearFloors.js';
 import { buildGearDrive } from './planetaryDrive.js';
-import { turnDrive } from './gearTrain.js';
+import { gearConnections, turnDrive } from './gearTrain.js';
+import { collisionMesh, collisionObstacle, collisionPair, isConvexAssemblyMesh,
+  movingCollisionObstacle, sweptAssemblyInterference } from './assemblyCollision.js';
 
 export const assemblyStep = 1 / 120;
 const mm = .001;
 const yAxis = new Vector3(0, 1, 0), xAxis = new Vector3(1, 0, 0), zAxis = new Vector3(0, 0, 1);
 export const assemblyAxes = { X: xAxis, Y: yAxis, Z: zAxis };
 export const partQuaternion = (part) => new Quaternion().setFromEuler(new Euler(...part.rotation.map((n) => n * Math.PI / 180)));
-const cannonVector = ({ x, y, z }) => new CANNON.Vec3(x, y, z);
-const cannonRotation = ({ x, y, z, w }) => new CANNON.Quaternion(x, y, z, w);
 const threeVector = ({ x, y, z }) => new Vector3(x, y, z);
-const threeRotation = ({ x, y, z, w }) => new Quaternion(x, y, z, w);
+const threeRotation = ({ x, y, z, w }) => new Quaternion(x, y, z, w).normalize();
 const radians = Math.PI / 180;
+let engineReady;
+export const initializeAssemblyPhysics = () => engineReady ??= RAPIER.init();
+const bodyPose = (body) => ({ position: threeVector(body.translation()), rotation: threeRotation(body.rotation()) });
 
-function bodyFor(part, bounds, driven) {
-  const position = new Vector3(...part.position).multiplyScalar(mm), rotation = partQuaternion(part);
-  const body = new CANNON.Body({
-    type: driven ? CANNON.Body.KINEMATIC : part.anchored ? CANNON.Body.STATIC : CANNON.Body.DYNAMIC,
-    mass: driven || part.anchored ? 0 : part.mass,
-    position: cannonVector(position), quaternion: cannonRotation(rotation),
-    material: new CANNON.Material({ friction: part.friction, restitution: .10 }),
-    linearDamping: .04, angularDamping: .07,
-  });
-  if (part.collider === 'none') return body;
-  const size = bounds.size.map((value) => Math.max(.001, value * mm));
-  const offset = new CANNON.Vec3(...bounds.center.map((value) => value * mm));
-  const [x, y, z] = size;
-  const shape = part.collider === 'sphere' ? new CANNON.Sphere(Math.max(x, y, z) / 2)
-    : part.collider === 'cylinder' ? new CANNON.Cylinder(Math.max(x, z) / 2, Math.max(x, z) / 2, y, 16)
-      : new CANNON.Box(new CANNON.Vec3(x / 2, y / 2, z / 2));
-  body.addShape(shape, offset);
-  return body;
+function bodyFor(world, part, entry, driven, fixed) {
+  const [x, y, z] = part.position.map((value) => value * mm);
+  const description = driven ? RAPIER.RigidBodyDesc.kinematicPositionBased()
+    : fixed ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic();
+  const body = world.createRigidBody(description.setTranslation(x, y, z).setRotation(partQuaternion(part))
+    .setLinearDamping(.04).setAngularDamping(.07).setCcdEnabled(!fixed && !driven));
+  if (part.collider === 'none') { if (body.isDynamic()) body.setAdditionalMass(part.mass, true); return { body }; }
+  const size = entry.bounds.size.map((value) => Math.max(.0005, value * mm));
+  const mesh = part.collider === 'mesh' ? collisionMesh(entry.asset) : null;
+  const [w, h, d] = size;
+  let shape;
+  if (mesh) {
+    const positions = Float32Array.from(mesh.geometry.attributes.position.array, (value) => value * mm);
+    if (!driven && !fixed && isConvexAssemblyMesh(mesh)) shape = RAPIER.ColliderDesc.convexHull(positions);
+    shape ??= RAPIER.ColliderDesc.trimesh(positions, Uint32Array.from(mesh.geometry.index.array),
+      RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED | RAPIER.TriMeshFlags.MERGE_DUPLICATE_VERTICES);
+  } else {
+    shape = part.collider === 'sphere' ? RAPIER.ColliderDesc.ball(Math.max(w, h, d) / 2)
+      : part.collider === 'cylinder' ? RAPIER.ColliderDesc.cylinder(h / 2, Math.max(w, d) / 2)
+        : RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2);
+    shape.setTranslation(...entry.bounds.center.map((value) => value * mm));
+  }
+  const collider = world.createCollider(shape.setFriction(part.friction).setRestitution(.10)
+    .setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS).setDensity(0), body);
+  if (!fixed && !driven) {
+    const inertia = new Vector3(h * h + d * d, w * w + d * d, w * w + h * h).multiplyScalar(part.mass / 12);
+    body.setAdditionalMassProperties(part.mass, new Vector3(...entry.bounds.center).multiplyScalar(mm), inertia, new Quaternion(), true);
+  }
+  return { body, collider, mesh };
 }
 
 function templates(parts, joints, assets, mechanics) {
@@ -44,14 +58,20 @@ function templates(parts, joints, assets, mechanics) {
     if (!outbound.has(link.a)) outbound.set(link.a, []);
     outbound.get(link.a).push(link);
   }
-  const original = new Map();
+  const original = new Map(), actuators = new Map();
   for (const [id, part] of parts) {
     const definition = assets.get(id);
     if (!part.duplicate && definition.gear) original.set(part.source + '/' + part.ref, id);
-    if (!part.duplicate && definition.actuator) plans.set(id, { id, definition, circuits: [], nodes: new Map(), rpm: 0, lock: false, angle: 0 });
+    if (!part.duplicate && definition.actuator) {
+      const current = actuators.get(definition.circuitId);
+      if (!current || outbound.has(id) && !outbound.has(current) || outbound.has(id) === outbound.has(current) && part.source === 'pcb') {
+        actuators.set(definition.circuitId, id);
+      }
+    }
   }
+  for (const id of actuators.values()) plans.set(id, { id, definition: assets.get(id), circuits: [], nodes: new Map(), rpm: 0, lock: false, angle: 0 });
   const diagnostics = [];
-  function add(plan, id, parent, ratio, depth = 0) {
+  function add(plan, id, parent, ratio, depth = 0, mount) {
     if (depth > parts.size || id === plan.id || !parts.has(id)) return;
     if (movers.has(id)) {
       if (movers.get(id).plan !== plan) diagnostics.push('A driven part has more than one actuator. Disconnect the extra drive.');
@@ -60,12 +80,12 @@ function templates(parts, joints, assets, mechanics) {
     if (assets.get(id).actuator) { diagnostics.push('Use the actuator housing as a joint or mount. Its shaft already belongs to the circuit.'); return; }
     const part = parts.get(id), definition = assets.get(id);
     const snapshot = !part.duplicate && definition.gear && mechanics.get(part.source);
-    const descriptor = { id, plan, parent, ratio };
+    const descriptor = { id, plan, parent, ratio, bore: mount };
     if (!snapshot) {
       descriptor.mode = parent === plan.id ? 'spin' : 'follow';
       plan.nodes.set(id, descriptor); movers.set(id, descriptor);
       if (part.anchored) plan.lock = true;
-      for (const edge of outbound.get(id) ?? []) add(plan, edge.b, id, ratio * (edge.reverse ? -1 : 1), depth + 1);
+      for (const edge of outbound.get(id) ?? []) add(plan, edge.b, id, ratio * (edge.reverse ? -1 : 1), depth + 1, edge.mount);
       return;
     }
     const gears = snapshot.gears.filter((gear) => original.has(part.source + '/' + gear.id));
@@ -80,16 +100,16 @@ function templates(parts, joints, assets, mechanics) {
       const initial = gears.find((gear) => gear.id === ref);
       if (!initial) continue;
       const child = { id: key, plan, parent: plan.id, ratio: ratio * multiplier, motion,
-        mode: 'gear', initial, moving: motion.gears.find((gear) => gear.id === ref) };
+        mode: 'gear', initial };
       if (parts.get(key).anchored && multiplier) plan.lock = true;
       plan.nodes.set(key, child); movers.set(key, child); connected.push(child);
     }
     for (const node of connected) for (const edge of outbound.get(node.id) ?? []) {
-      add(plan, edge.b, node.id, node.ratio * (edge.reverse ? -1 : 1), depth + 1);
+      add(plan, edge.b, node.id, node.ratio * (edge.reverse ? -1 : 1), depth + 1, edge.mount);
     }
   }
   for (const plan of plans.values()) {
-    for (const edge of outbound.get(plan.id) ?? []) add(plan, edge.b, plan.id, edge.reverse ? -1 : 1);
+    for (const edge of outbound.get(plan.id) ?? []) add(plan, edge.b, plan.id, edge.reverse ? -1 : 1, 0, edge.mount);
     if (plan.lock) diagnostics.push('An anchor or gear constraint locks the drive.');
   }
   const movingJoints = new Set([...movers].filter(([, node]) => node.parent !== node.plan.id || node.mode === 'spin').map(([id]) => id));
@@ -106,57 +126,87 @@ function mountingData(node, parts, definitions) {
   const offset = new Vector3(...part.position).sub(new Vector3(...parent.position)).applyQuaternion(inverse).multiplyScalar(mm);
   const relative = inverse.multiply(rotation);
   const sourcePose = node.mode === 'gear' ? partQuaternion(definitions.get(node.id)) : null;
-  return { offset, relative, layout: sourcePose && rotation.multiply(sourcePose.invert()) };
-}
-
-function rotationVelocity(previous, next, dt) {
-  const difference = next.clone().multiply(previous.clone().invert()).normalize();
-  if (difference.w < 0) difference.set(-difference.x, -difference.y, -difference.z, -difference.w);
-  const v = new Vector3(difference.x, difference.y, difference.z);
-  const length = v.length();
-  return length > 1e-8 ? v.multiplyScalar(2 * Math.atan2(length, difference.w) / (length * dt)) : v;
+  const axis = node.bore?.axis ? new Vector3(...node.bore.axis) : yAxis.clone();
+  if (axis.lengthSq() < 1e-8) axis.copy(yAxis);
+  axis.normalize();
+  const pivot = new Vector3(...(node.bore?.mouth ?? [0, 0, 0])).multiplyScalar(mm);
+  return { offset, relative, layout: sourcePose && rotation.multiply(sourcePose.invert()), parentRotation, axis, pivot };
 }
 
 export function createAssemblySimulation(model, entries, document, mechanics = new Map()) {
   const usable = model.parts.filter(({ id }) => entries.has(id));
-  const parts = new Map(usable.map((part) => [part.id, part]));
+  const parts = new Map(usable.map((part) => [part.id, { ...part }]));
   const definitions = new Map(usable.map(({ id }) => [id, entries.get(id).asset]));
   const { plans, movers, diagnostics } = templates(parts, model.joints, definitions, mechanics);
-  const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -model.gravity, 0), allowSleep: true });
-  world.solver.iterations = 18;
-  world.solver.tolerance = 1e-8;
-  world.broadphase = new CANNON.SAPBroadphase(world);
-  world.defaultContactMaterial.contactEquationStiffness = 5e6;
-  world.defaultContactMaterial.frictionEquationStiffness = 5e6;
-  if (model.floor) {
-    const floor = new CANNON.Body({ mass: 0, material: new CANNON.Material({ friction: .65, restitution: .05 }) });
-    floor.addShape(new CANNON.Plane());
-    floor.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
-    world.addBody(floor);
+  const joints = [...model.joints];
+  for (const [id, asset] of definitions) if (asset.mountTo && !parts.get(id).duplicate && parts.has(asset.mountTo)) {
+    joints.push({ a: asset.mountTo, b: id, kind: 'mount' });
   }
-  const bodies = new Map(), ids = new Map(), fixed = new Map();
-  for (const [id, part] of parts) {
-    const body = bodyFor(part, entries.get(id).bounds, movers.has(id));
-    world.addBody(body); bodies.set(id, body); ids.set(body, id);
+  const fixed = new Map(), ignored = new Set();
+  for (const joint of joints) {
+    ignored.add(collisionPair(joint.a, joint.b));
+    if (joint.kind === 'shaft' || joint.kind === 'hinge') continue;
+    for (const [a, b] of [[joint.a, joint.b], [joint.b, joint.a]]) {
+      if (!fixed.has(a)) fixed.set(a, []);
+      fixed.get(a).push(b);
+    }
   }
-  for (const joint of model.joints) {
-    const a = bodies.get(joint.a), b = bodies.get(joint.b);
-    if (!a || !b || joint.kind === 'shaft') continue;
-    if (joint.kind === 'glue' || joint.kind === 'weld') {
-      for (const [one, two] of [[joint.a, joint.b], [joint.b, joint.a]]) {
-        if (!fixed.has(one)) fixed.set(one, []);
-        fixed.get(one).push(two);
+  for (const [source, snapshot] of mechanics) {
+    const installed = new Map(usable.filter((part) => part.source === source && !part.duplicate).map((part) => [part.ref, part.id]));
+    for (const link of gearConnections(snapshot.gears, snapshot.attachments, restoreFloorHeights(snapshot.floorHeights))) {
+      if (installed.has(link.a.id) && installed.has(link.b.id)) ignored.add(collisionPair(installed.get(link.a.id), installed.get(link.b.id)));
+    }
+    for (const set of snapshot.planetary ?? []) for (const id of set.planets) {
+      for (const member of [set.carrier, set.sun, set.ring]) {
+        if (installed.has(id) && installed.has(member)) ignored.add(collisionPair(installed.get(id), installed.get(member)));
       }
-      const constraint = new CANNON.LockConstraint(a, b, { maxForce: joint.kind === 'glue' ? 100 : 6000 });
-      constraint.collideConnected = false;
-      world.addConstraint(constraint);
+    }
+  }
+  const stationary = new Set(usable.filter((part) => part.anchored && !movers.has(part.id)).map(({ id }) => id));
+  for (const id of stationary) for (const next of fixed.get(id) ?? []) {
+    if (!movers.has(next)) stationary.add(next);
+  }
+  for (const plan of plans.values()) {
+    for (const node of plan.nodes.values()) for (const id of fixed.get(node.id) ?? []) {
+      if (!parts.has(id)) continue;
+      if (id === plan.id || stationary.has(id)) { plan.lock = true; continue; }
+      if (movers.has(id) || plans.has(id)) continue;
+      const follower = { id, plan, parent: node.id, ratio: node.ratio, mode: 'follow' };
+      movers.set(id, follower); plan.nodes.set(id, follower);
+    }
+  }
+  const world = new RAPIER.World({ x: 0, y: -model.gravity, z: 0 });
+  world.lengthUnit = .025;
+  world.numSolverIterations = 10;
+  if (model.floor) world.createCollider(new RAPIER.ColliderDesc(new RAPIER.HalfSpace(yAxis)).setFriction(.65));
+  const bodies = new Map(), colliders = new Map(), colliderIds = new Map(), meshes = new Map();
+  for (const [id, part] of parts) {
+    const { body, collider, mesh } = bodyFor(world, part, entries.get(id), movers.has(id), stationary.has(id));
+    bodies.set(id, body);
+    if (collider) { colliders.set(id, collider); colliderIds.set(collider.handle, id); }
+    if (mesh) meshes.set(id, mesh);
+  }
+  const hooks = {
+    filterContactPair(a, b) { return ignored.has(collisionPair(colliderIds.get(a), colliderIds.get(b))) ? null : RAPIER.SolverFlags.COMPUTE_IMPULSE; },
+    filterIntersectionPair() { return true; },
+  };
+  for (const joint of joints) {
+    const a = bodies.get(joint.a), b = bodies.get(joint.b);
+    if (!a || !b || joint.kind === 'shaft' || !a.isDynamic() && !b.isDynamic()) continue;
+    const one = bodyPose(a), two = bodyPose(b);
+    const anchorAt = (pose, p) => p.clone().sub(pose.position).applyQuaternion(pose.rotation.clone().invert());
+    const base = anchorAt(one, two.position);
+    if (joint.kind === 'hinge') {
+      const axis = assemblyAxes[joint.axis].clone().applyQuaternion(one.rotation);
+      for (const sign of [-1, 1]) {
+        const p = two.position.clone().addScaledVector(axis, sign * .009);
+        const hinge = world.createImpulseJoint(RAPIER.JointData.spherical(anchorAt(one, p), anchorAt(two, p)), a, b, true);
+        hinge.setContactsEnabled(false);
+      }
     } else {
-      const position = b.position.clone(), axis = a.quaternion.vmult(cannonVector(assemblyAxes[joint.axis]));
-      const hinge = new CANNON.HingeConstraint(a, b, {
-        pivotA: a.pointToLocalFrame(position), pivotB: b.pointToLocalFrame(position),
-        axisA: a.vectorToLocalFrame(axis), axisB: b.vectorToLocalFrame(axis), collideConnected: false, maxForce: 1000,
-      });
-      world.addConstraint(hinge);
+      const frame = one.rotation.clone().invert().multiply(two.rotation);
+      const connection = world.createImpulseJoint(RAPIER.JointData.fixed(base, frame, new Vector3(), new Quaternion()), a, b, true);
+      connection.setContactsEnabled(false);
     }
   }
   for (const node of movers.values()) Object.assign(node, mountingData(node, parts, definitions));
@@ -178,7 +228,7 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
     for (const [id, node] of loads) {
       const part = parts.get(id), body = bodies.get(id);
       const [x, , z] = entries.get(id).bounds.size.map((value) => value * mm);
-      const offset = body.position.distanceTo(bodies.get(node.id).position);
+      const offset = threeVector(body.translation()).distanceTo(bodies.get(node.id).translation());
       plan.inertia += part.mass * ((x * x + z * z) / 12 + offset ** 2) * node.ratio ** 2;
     }
   }
@@ -187,7 +237,9 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
   const motorParams = new Map(circuit.components.map((part) => [part.id, { ...part.params }]));
   fleet.sync(circuit.components);
   const electrical = circuit.components.length > 0;
-  let analysis = electrical ? analyzeCircuit(circuit, 0, null, {}, { sampleOnly: true }) : null;
+  const servoAngles = Object.fromEntries([...plans.values()].filter(({ definition }) => definition.actuator.type === 'servo')
+    .map(({ definition }) => [definition.circuitId, 90]));
+  let analysis = electrical ? analyzeCircuit(circuit, 0, { servoAngles }, {}, { sampleOnly: true }) : null;
   let time = 0, contacts = 0;
   const electricalReadings = () => analysis?.componentReadouts ?? {};
   function updateCircuit(dt) {
@@ -198,7 +250,7 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
       const original = motorParams.get(id);
       const brake = parts.get(plan.id).brake + [...plan.loads].reduce((sum, [key, node]) =>
         sum + parts.get(key).brake * Math.abs(node.ratio), 0);
-      part.params.loadTorque = (original.loadTorque ?? .01) + brake + (plan.reaction ?? 0) + (plan.lock ? 10 : 0);
+      part.params.loadTorque = (original.loadTorque ?? .01) + brake + (plan.reaction ?? 0) + (plan.lock || plan.jam ? 10 : 0);
       part.params.inertia = (original.inertia ?? .005) + plan.inertia;
     }
     const elapsed = dt / 2;
@@ -208,59 +260,105 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
     }
   }
 
-  function drivenPoses(dt) {
+  function planPoses(plan, delta, moving) {
     const poses = new Map();
-    for (const plan of plans.values()) {
-      const readout = electricalReadings()[plan.definition.circuitId];
-      const servo = plan.definition.actuator.type === 'servo';
-      let speed = Number(readout?.rpm ?? 0) * Math.PI / 30;
-      if (servo) speed = ((readout?.angleDegrees ?? 90) - 90) * radians / dt - plan.angle / dt;
-      const delta = plan.lock ? 0 : speed * dt;
-      plan.rpm = plan.lock ? 0 : speed * 30 / Math.PI;
-      plan.angle = servo ? plan.angle + delta : (plan.angle + delta) % (2 * Math.PI);
-      for (const group of plan.circuits) turnDrive(group.gears, group.drive, -delta * group.ratio);
-      for (const node of plan.nodes.values()) {
-        const base = bodies.get(node.parent), parent = poses.get(node.parent) ??
-          { position: threeVector(base.position), rotation: threeRotation(base.quaternion) };
-        const position = node.offset.clone().applyQuaternion(parent.rotation).add(parent.position);
-        const rotation = parent.rotation.clone().multiply(node.relative);
-        if (node.mode === 'gear') {
-          const gear = node.moving, original = node.initial;
-          position.add(new Vector3(gear.x - original.x + (gear.travel ?? 0) - (original.travel ?? 0), 0,
-            gear.y - original.y).multiplyScalar(mm).applyQuaternion(node.layout));
-          rotation.multiply(new Quaternion().setFromAxisAngle(yAxis, original.angle - gear.angle));
-        } else if (node.mode === 'spin') rotation.multiply(new Quaternion().setFromAxisAngle(yAxis, plan.angle * node.ratio));
-        poses.set(node.id, { position, rotation });
+    for (const node of plan.nodes.values()) {
+      const parent = poses.get(node.parent) ?? bodyPose(bodies.get(node.parent));
+      const position = node.offset.clone().applyQuaternion(parent.rotation).add(parent.position);
+      const rotation = parent.rotation.clone().multiply(node.relative);
+      if (node.mode === 'gear') {
+        const gear = moving.get(node.motion).find(({ id }) => id === node.initial.id), original = node.initial;
+        const fromLayout = parent.rotation.clone().multiply(node.parentRotation.clone().invert()).multiply(node.layout);
+        position.add(new Vector3(gear.x - original.x + (gear.travel ?? 0) - (original.travel ?? 0), 0,
+          gear.y - original.y).multiplyScalar(mm).applyQuaternion(fromLayout));
+        rotation.multiply(new Quaternion().setFromAxisAngle(yAxis, original.angle - gear.angle));
+      } else if (node.mode === 'spin') {
+        const origin = node.pivot.clone().applyQuaternion(rotation);
+        rotation.multiply(new Quaternion().setFromAxisAngle(node.axis, (plan.angle + delta) * node.ratio));
+        position.add(origin).sub(node.pivot.clone().applyQuaternion(rotation));
       }
+      poses.set(node.id, { position, rotation });
     }
+    return poses;
+  }
+
+  function movePlan(plan, dt, obstacles) {
+    const readout = electricalReadings()[plan.definition.circuitId];
+    const servo = plan.definition.actuator.type === 'servo';
+    const speed = Number(readout?.rpm ?? 0) * Math.PI / 30;
+    let delta = servo ? ((readout?.angleDegrees ?? 90) - 90) * radians - plan.angle : speed * dt;
+    if (plan.jam && !servo && Math.abs(delta) < .001 && Math.abs(readout?.torque ?? 0) > .001) delta = Math.sign(readout.torque) * .001;
+    if (plan.jam?.fixed && Math.sign(delta) === plan.jam.direction) delta = 0;
+    if (plan.lock) delta = 0;
+    // Sample the trajectory before committing gear phases. This also keeps planetary orbits and rack motion coherent at a stall.
+    const simulate = (amount) => new Map(plan.circuits.map((group) => {
+      const gears = group.gears.map((gear) => ({ ...gear }));
+      turnDrive(gears, group.drive, -amount * group.ratio);
+      return [group, gears];
+    }));
+    let moving = simulate(delta), poses = planPoses(plan, delta, moving);
+    if (delta || poses.size) {
+      const pairs = [];
+      for (const [id, pose] of poses) {
+        const mesh = meshes.get(id);
+        if (!mesh) continue;
+        const from = bodyPose(bodies.get(id));
+        from.position.multiplyScalar(1 / mm);
+        pairs.push({ id, mesh, from, to: { rotation: pose.rotation, position: pose.position.clone().multiplyScalar(1 / mm) } });
+      }
+      const relevant = [...obstacles.filter(({ id }) => movers.get(id)?.plan !== plan),
+        ...pairs.map((motion) => movingCollisionObstacle(motion, parts.get(motion.id).name))];
+      const { fraction, hit } = sweptAssemblyInterference(pairs, relevant, model.floor, ignored);
+      if (hit) {
+        plan.jam = { ...hit, direction: Math.sign(delta),
+          fixed: stationary.has(plan.id) && (hit.obstacle === 'floor' || stationary.has(hit.obstacle)) };
+        delta *= fraction;
+        moving = simulate(delta); poses = planPoses(plan, delta, moving);
+      } else if (Math.abs(delta) > .00001) plan.jam = null;
+    }
+    plan.rpm = plan.lock || plan.jam ? 0 : delta / dt * 30 / Math.PI;
+    plan.angle = servo ? plan.angle + delta : (plan.angle + delta) % (2 * Math.PI);
+    if (plan.jam || plan.lock) {
+      const id = plan.definition.circuitId;
+      if (servo && analysis?.state.servoAngles) analysis.state.servoAngles[id] = plan.angle / radians + 90;
+      if (!servo && analysis?.state.motorSpeeds) analysis.state.motorSpeeds[id] = 0;
+    }
+    for (const [group, gears] of moving) group.gears = gears;
     return poses;
   }
 
   function step(dt = assemblyStep) {
     updateCircuit(dt);
-    const poses = drivenPoses(dt);
-    for (const [id, { position, rotation }] of poses) {
-      const body = bodies.get(id), next = cannonVector(position);
-      next.vsub(body.position, body.velocity);
-      body.velocity.scale(1 / dt, body.velocity);
-      body.angularVelocity.copy(cannonVector(rotationVelocity(threeRotation(body.quaternion), rotation, dt)));
-    }
-    world.step(dt);
-    for (const [id, { position, rotation }] of poses) {
+    const obstacles = [...meshes].flatMap(([id, mesh]) => {
+      if (!stationary.has(id) && !movers.has(id)) return [];
+      const pose = bodyPose(bodies.get(id));
+      pose.position.multiplyScalar(1 / mm);
+      return [collisionObstacle(id, parts.get(id).name, mesh, pose)];
+    });
+    for (const plan of plans.values()) for (const [id, { position, rotation }] of movePlan(plan, dt, obstacles)) {
       const body = bodies.get(id);
-      body.position.copy(cannonVector(position)); body.quaternion.copy(cannonRotation(rotation));
-      body.aabbNeedsUpdate = true;
+      body.setNextKinematicTranslation(position); body.setNextKinematicRotation(rotation);
     }
+    world.timestep = dt;
+    world.step(undefined, hooks);
     const drag = new Map();
-    for (const contact of world.contacts) for (const [body, lever] of [[contact.bi, contact.ri], [contact.bj, contact.rj]]) {
-      const id = ids.get(body), mover = movers.get(id);
-      if (!mover?.ratio || !contact.multiplier) continue;
-      const axis = body.quaternion.vmult(new CANNON.Vec3(0, 1, 0));
-      const torque = Math.abs(lever.cross(contact.ni).dot(axis) * contact.multiplier * mover.ratio);
-      drag.set(mover.plan.id, (drag.get(mover.plan.id) ?? 0) + torque);
+    contacts = 0;
+    for (const [id, collider] of colliders) {
+      const node = movers.get(id), rotation = threeRotation(bodies.get(id).rotation());
+      world.contactPairsWith(collider, (peer) => world.contactPair(collider, peer, (manifold, flipped) => {
+        if (collider.handle > peer.handle) contacts += manifold.numContacts();
+        if (!node?.ratio) return;
+        const axis = node.axis.clone().applyQuaternion(rotation), normal = threeVector(manifold.normal());
+        for (let i = 0; i < manifold.numContacts(); i++) {
+          const local = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
+          if (!local) continue;
+          const lever = threeVector(local).applyQuaternion(rotation);
+          const torque = Math.abs(lever.cross(normal).dot(axis) * manifold.contactImpulse(i) / dt * node.ratio);
+          drag.set(node.plan.id, (drag.get(node.plan.id) ?? 0) + torque);
+        }
+      }));
     }
     for (const plan of plans.values()) plan.reaction = .86 * (plan.reaction ?? 0) + .14 * Math.min(1, drag.get(plan.id) ?? 0);
-    contacts = world.contacts.length;
     time += dt;
   }
   return {
@@ -268,7 +366,7 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
     pose(id) {
       const body = bodies.get(id);
       if (!body) return null;
-      return { position: threeVector(body.position).multiplyScalar(1 / mm), rotation: threeRotation(body.quaternion) };
+      return { position: threeVector(body.translation()).multiplyScalar(1 / mm), rotation: threeRotation(body.rotation()) };
     },
     get time() { return time; },
     get contacts() { return contacts; },
@@ -280,13 +378,17 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
       if (part) part.params[parameter] = value;
     },
     brake(id, amount) { if (parts.has(id)) parts.get(id).brake = amount; },
-    gravity(value) { world.gravity.y = -value; for (const body of world.bodies) if (body.type === CANNON.Body.DYNAMIC) body.wakeUp(); },
+    gravity(value) { world.gravity.y = -value; for (const body of bodies.values()) if (body.isDynamic()) body.wakeUp(); },
     readout(id) { return electricalReadings()[id]; },
     rpm(id) {
       const node = movers.get(id);
       return node ? node.plan.rpm * node.ratio : plans.get(id)?.rpm ?? 0;
     },
     isDriven: (id) => movers.has(id) || plans.has(id),
+    jam(id) { return (movers.get(id)?.plan ?? plans.get(id))?.jam; },
+    get obstruction() { return [...plans.values()].find((plan) => plan.jam)?.jam; },
+    shaftAngle(id) { return plans.get(id)?.angle; },
+    destroy() { world.free(); },
     serial: (id) => fleet.get(id)?.serial() ?? '',
   };
 }

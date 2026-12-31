@@ -13,9 +13,9 @@ export const docSources = {
 };
 
 export const projectPreviews = [
-  ['planning', 'Planning'], ['documentation', 'Documentation'], ['schematic', 'Schematic'], ['preview', '3D Physics'],
+  ['planning', 'Planning'], ['documentation', 'Documentation'], ['assembly', '3D Assembly Core'], ['schematic', 'Schematic'], ['preview', '3D Physics'],
   ['pcb', 'PCB'], ['ide', 'Citadela IDE'], ['engineering', 'Engineering'], ['mechanical', 'Mechanical'],
-  ['model', '3D Modeling'], ['assembly', '3D Assembly Core'], ['aero', 'Aerodynamics'], ['liquidity', 'Liquidity'], ['heat', 'Heat dissipation'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'],
+  ['model', '3D Modeling'], ['aero', 'Aerodynamics'], ['liquidity', 'Liquidity'], ['heat', 'Heat dissipation'], ['designer', 'CNC Designer'], ['cnc', 'CNC Machine'],
   ['optical', 'Optical Inspection'], ['plotter', 'Plotter Scribble'], ['browser', 'Browser'], ['files', 'Project files'],
 ];
 

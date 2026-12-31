@@ -1,11 +1,14 @@
 import { Box3, Vector3 } from 'three';
 import { normalizeUnoFirmware } from './arduinoUno.js';
 import { collectAssemblyAssets, disposeAssemblyAssets } from './assemblyAssets.js';
-import { assemblyDemoAssets, assemblyDemoCircuit, assemblyDemoGears, assemblyDemoSketch } from './assemblyDemo.js';
+import { assemblyDemoAssets, assemblyDemoCircuit, assemblyDemoGears, assemblyDemoSketch, assemblyExamples } from './assemblyDemo.js';
 import { addAssemblyJoint, assemblyJointTypes, assemblyNumber, assemblyPartKey, assemblyPartLimit, assemblySources,
   assemblyStorage, normalizeAssembly, sketchSignature } from './assemblyModel.js';
-import { moveAssemblyGroup, snapAssemblyShaft } from './assemblyMount.js';
-import { assemblyStep, createAssemblySimulation, partQuaternion } from './assemblyPhysics.js';
+import { assemblyShaft, moveAssemblyGroup, snapAssemblyShaft, writeAssemblyPose } from './assemblyMount.js';
+import { assemblyStep, createAssemblySimulation, initializeAssemblyPhysics, partQuaternion } from './assemblyPhysics.js';
+import { detectAssemblyBores } from './assemblyBores.js';
+import { fastenerAsset, seatFastener } from './assemblyFasteners.js';
+import { installAssemblyHardwareCatalog } from './assemblyHardwareCatalog.js';
 import { createAssemblyScene } from './assemblyScene.js';
 import { installAssemblyWheel } from './assemblyWheel.js';
 import './assemblyStudio.css';
@@ -23,7 +26,7 @@ const inputType = {
 function instantiate(asset, position = asset.position) {
   return { id: assemblyPartKey(asset.source, asset.ref), ref: asset.ref, source: asset.source, name: asset.name,
     position: [...position], rotation: [...asset.rotation], mass: asset.mass ?? .1, friction: .45, brake: 0,
-    anchored: Boolean(asset.anchored), transparent: false, collider: asset.collider ?? 'box' };
+    anchored: Boolean(asset.anchored), transparent: false, collider: asset.collider ?? 'mesh' };
 }
 
 export function createAssemblyStudio(panel, providers) {
@@ -40,7 +43,13 @@ export function createAssemblyStudio(panel, providers) {
       </details>
       <label class="assembly-find">Parts <input type="search" aria-label="Find assembly parts" placeholder="Find a part"></label>
       <div class="assembly-parts" role="list" aria-label="Assembly parts"></div>
-      <div class="assembly-browser-footer">${button('demo', 'Load Arduino drive example')}${button('clear-demo', 'Clear example')}</div>
+      <div class="assembly-browser-footer">
+        ${button('hardware', 'Fastener catalog')}
+        <label data-example-picker>Example <select name="example" aria-label="Assembly example">
+          ${Object.entries(assemblyExamples).map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}
+        </select></label>
+        ${button('demo', 'Load Arduino drive example')}${button('clear-demo', 'Clear example')}
+      </div>
     </aside>
     <div class="assembly-view">
       <div class="assembly-tools">
@@ -48,7 +57,7 @@ export function createAssemblyStudio(panel, providers) {
         <i></i>${button('select', 'Select')}${button('translate', 'Move')}${button('rotate', 'Rotate')}
         ${button('fit', 'Fit')}${button('wheel', 'Tool wheel')}
       </div>
-      <div class="assembly-empty"><strong>Build your machine</strong><span>Select sources to import parts, or load the Arduino drive example.</span></div>
+      <div class="assembly-empty"><strong>Build your machine</strong><span>Select project sources, add fasteners, or load an example.</span></div>
       <div class="assembly-hud"><span data-clock>0.00 s</span><span data-contact>0 contacts</span><span data-mode>Editing</span></div>
       <output class="assembly-status" role="status">Ready to assemble</output>
     </div>
@@ -60,8 +69,11 @@ export function createAssemblyStudio(panel, providers) {
           <strong data-selected-name></strong><small data-selected-source></small>
           <output data-readings></output>
           <div class="assembly-part-actions">${button('anchor', 'Anchor')}${button('transparent', 'Transparent')}</div>
+          <fieldset data-actuator-panel hidden><legend>Shaft</legend><output data-shaft-reading></output>
+            <div class="assembly-part-actions">${button('shaft-view', 'Show shaft')}${button('pivot', 'Couple at pivot')}</div>
+          </fieldset>
           <fieldset><legend>Physical properties</legend>
-            <label>Collider<select name="collider"><option value="box">Box</option><option value="sphere">Sphere</option>
+            <label>Collider<select name="collider"><option value="mesh">Exact shape</option><option value="box">Box</option><option value="sphere">Sphere</option>
               <option value="cylinder">Cylinder</option><option value="none">Disabled</option></select></label>
             <label>Mass (kg)<input type="number" name="mass" min=".001" max="500" step=".001"></label>
             <label>Friction<input type="range" name="friction" min="0" max="1" step=".01"></label>
@@ -69,6 +81,7 @@ export function createAssemblyStudio(panel, providers) {
           </fieldset>
           <fieldset><legend>Joints</legend>
             <div class="assembly-part-actions">${button('shaft', 'Couple shaft')}${button('glue', 'Glue')}${button('weld', 'Weld')}${button('hinge', 'Hinge')}</div>
+            <div class="assembly-part-actions">${button('bores', 'Show bores')}${button('fasten', 'Fasten')}</div>
             <label>Hinge axis<select name="joint-axis"><option>Y</option><option>X</option><option>Z</option></select></label>
             <div class="assembly-joints"></div>
           </fieldset>
@@ -87,15 +100,16 @@ export function createAssemblyStudio(panel, providers) {
   const field = (name) => find(`[name="${name}"]`);
   const sourceForm = find('.assembly-source-list'), view = find('.assembly-view');
   const status = (message) => { find('.assembly-status').textContent = message; };
-  let state = normalizeAssembly(null), selected, pending, target, tool = 'translate', clipboard, scene, wheel, runtime, running = false;
+  let state = normalizeAssembly(null), selected, pending, target, targetPoint, tool = 'translate', clipboard, scene, wheel, runtime, running = false;
   let assets = new Map(), entries = new Map(), mechanism = new Map(), visible = false, firstFit = true;
   let revision = 0, busy = false, previousFrame, accumulator = 0, readFrame = 0, drag;
-  let loading = Promise.resolve();
+  let loading = Promise.resolve(), obstructionName;
   const inputs = new Map(), undo = [], redo = [];
   const active = () => state.parts.find(({ id }) => id === selected);
   const byId = (id) => state.parts.find((part) => part.id === id);
   const action = (id) => find(`[data-assembly="${id}"]`);
-  const circuit = () => state.demo ? assemblyDemoCircuit() : providers.circuit();
+  const circuit = () => state.demo ? assemblyDemoCircuit(state.example) : providers.circuit();
+  const sourceName = (part) => assemblySources[part.source] ?? (part.source === 'hardware' ? 'Fastener' : 'Example');
   const save = () => { try { localStorage.setItem(assemblyStorage, JSON.stringify(state)); } catch {} };
   const checkpoint = () => {
     undo.push(structuredClone(state));
@@ -140,11 +154,20 @@ export function createAssemblyStudio(panel, providers) {
     if (Number.isFinite(readout?.torque)) items.push(`${readout.torque.toFixed(3)} N·m`);
     if (Number.isFinite(readout?.angleDegrees)) items.push(`${readout.angleDegrees.toFixed(1)}°`);
     if (readout?.firmware) items.push(readout.powered ? 'Firmware running' : 'Board unpowered');
+    const jam = runtime?.jam(selected);
+    if (jam) items.push('Jammed by ' + jam.name);
     find('[data-readings]').textContent = items.join(' · ') || (part?.anchored ? 'Anchored' : 'Free body');
     find('[data-clock]').textContent = `${(runtime?.time ?? 0).toFixed(2)} s`;
     const contacts = runtime?.contacts ?? 0;
     find('[data-contact]').textContent = `${contacts} contact${contacts === 1 ? '' : 's'}`;
-    find('[data-mode]').textContent = running ? 'Running' : runtime ? 'Paused' : 'Editing';
+    const interference = runtime?.obstruction;
+    find('[data-mode]').textContent = interference ? 'Jammed' : running ? 'Running' : runtime ? 'Paused' : 'Editing';
+    view.toggleAttribute('data-jammed', Boolean(interference));
+    if (interference?.name !== obstructionName) {
+      obstructionName = interference?.name;
+      if (obstructionName) status('Drive stalled by ' + obstructionName);
+      else if (running) status('Drive obstruction cleared');
+    }
     const serial = find('.assembly-serial'), board = state.firmware?.target;
     serial.hidden = !runtime || !board;
     if (!serial.hidden && serial.open) serial.querySelector('pre').textContent = runtime.serial(board) || 'Waiting for serial output';
@@ -152,14 +175,15 @@ export function createAssemblyStudio(panel, providers) {
   function paintList() {
     const query = find('.assembly-find input').value.trim().toLowerCase();
     find('.assembly-parts').replaceChildren(...state.parts.filter((part) => !query ||
-      `${part.name} ${assemblySources[part.source] ?? 'Example'}`.toLowerCase().includes(query)).map((part) => {
+      `${part.name} ${sourceName(part)}`.toLowerCase().includes(query)).map((part) => {
       const row = document.createElement('button'), title = document.createElement('span'), detail = document.createElement('small');
       row.type = 'button'; row.className = 'assembly-row';
       row.dataset.part = part.id; row.setAttribute('aria-current', part.id === selected ? 'true' : 'false');
       title.textContent = part.name;
-      detail.textContent = entries.has(part.id) ? assemblySources[part.source] ?? 'Example' : 'Source unavailable';
+      detail.textContent = entries.has(part.id) ? sourceName(part) : 'Source unavailable';
       row.append(title, detail);
       row.addEventListener('click', (event) => pick(part.id, event.shiftKey));
+      row.addEventListener('contextmenu', (event) => { event.preventDefault(); openWheel(event, part.id); });
       row.addEventListener('dblclick', () => scene.fit(part.id));
       return row;
     }));
@@ -169,9 +193,13 @@ export function createAssemblyStudio(panel, providers) {
     find('[data-part-hint]').hidden = Boolean(part);
     find('.assembly-selection').hidden = !part;
     if (part) {
+      const definition = entries.get(part.id)?.asset;
       find('[data-selected-name]').textContent = part.name;
-      find('[data-selected-source]').textContent = assemblySources[part.source] ?? 'Arduino drive example';
+      find('[data-selected-source]').textContent = definition?.mountTo && byId(definition.mountTo) ? sourceName(part) + ' · Board-mounted' : sourceName(part);
+      find('[data-actuator-panel]').hidden = !definition?.actuator;
+      if (definition?.actuator) find('[data-shaft-reading]').textContent = `Ø ${(definition.actuator.radius * 2).toFixed(2)} mm`;
       action('anchor').textContent = part.anchored ? 'Release anchor' : 'Anchor';
+      action('fasten').hidden = !definition?.fastener?.isScrew;
       action('transparent').setAttribute('aria-pressed', String(part.transparent));
       for (const key of ['mass', 'collider', 'friction', 'brake']) field(key).value = part[key];
       find('.assembly-joints').replaceChildren(...state.joints.filter(({ a, b }) => a === selected || b === selected).map((joint) => {
@@ -193,6 +221,9 @@ export function createAssemblyStudio(panel, providers) {
     field('floor').checked = state.floor;
     action('demo').disabled = Boolean(state.parts.length) || busy;
     action('demo').hidden = state.demo && Boolean(state.parts.length);
+    find('[data-example-picker]').hidden = state.demo && Boolean(state.parts.length);
+    field('example').disabled = Boolean(state.parts.length) || busy;
+    action('demo').textContent = field('example').value === 'drive' ? 'Load Arduino drive example' : 'Load example';
     action('clear-demo').hidden = !state.demo || !state.parts.length;
     for (const mode of ['select', 'translate', 'rotate']) action(mode).setAttribute('aria-pressed', String(mode === tool));
     action('run').textContent = running ? 'Pause' : runtime ? 'Resume' : 'Run';
@@ -231,6 +262,18 @@ export function createAssemblyStudio(panel, providers) {
     return list;
   }
   function placement(parts, list) {
+    const origin = parts.find((part) => !part.duplicate && part.source === list[0]?.source && part.ref === 'board');
+    const reference = origin && assets.get(assemblyPartKey(origin.source, origin.ref));
+    if (reference) {
+      const rotation = partQuaternion(origin).multiply(partQuaternion(reference).invert());
+      return list.map((asset) => {
+        const part = instantiate(asset);
+        const position = new Vector3(...asset.position).sub(new Vector3(...reference.position))
+          .applyQuaternion(rotation).add(new Vector3(...origin.position));
+        writeAssemblyPose(part, position, rotation.clone().multiply(partQuaternion(asset)));
+        return part;
+      });
+    }
     const all = new Box3();
     for (const asset of list) {
       const center = new Vector3(...asset.bounds.center).add(new Vector3(...asset.position));
@@ -247,9 +290,11 @@ export function createAssemblyStudio(panel, providers) {
   }
   async function populate(sources, addMissing = false) {
     const job = ++revision;
-    const list = state.demo ? ['demo'] : [...new Set([...sources, ...state.parts.map(({ source }) => source)])].filter((id) => id !== 'ide');
+    const list = [...new Set([...(state.demo ? ['demo'] : sources), ...state.parts.map(({ source }) => source)])].filter((id) => id !== 'ide');
+    const hardware = [...new Set(state.parts.filter(({ source }) => source === 'hardware').map(({ ref }) => ref))];
     const gathered = await Promise.allSettled(list.map((source) => source === 'demo'
-      ? Promise.resolve(assemblyDemoAssets()) : collectAssemblyAssets(source, providers)));
+      ? Promise.resolve(assemblyDemoAssets(state.example))
+      : source === 'hardware' ? Promise.resolve(hardware.map(fastenerAsset).filter(Boolean)) : collectAssemblyAssets(source, providers)));
     const nextAssets = new Map(), errors = [];
     const groups = list.map((source, index) => {
       const result = gathered[index];
@@ -261,7 +306,7 @@ export function createAssemblyStudio(panel, providers) {
     if (job !== revision) { disposeAssemblyAssets(nextAssets.values()); return; }
     if (addMissing) {
       checkpoint();
-      state.parts = state.parts.filter((part) => sources.includes(part.source));
+      state.parts = state.parts.filter((part) => sources.includes(part.source) || part.source === 'hardware');
       for (let index = 0; index < list.length; index++) if (sources.includes(list[index])) {
         const existing = new Set(state.parts.filter(({ duplicate }) => !duplicate).map(({ id }) => id));
         const fresh = groups[index].filter(({ key }) => !existing.has(key));
@@ -270,7 +315,7 @@ export function createAssemblyStudio(panel, providers) {
       state = normalizeAssembly({ ...state, sources });
     }
     mechanism = new Map();
-    if (state.demo) mechanism.set('demo', assemblyDemoGears);
+    if (state.demo && state.example !== 'pcb') mechanism.set('demo', assemblyDemoGears);
     else if (list.includes('mechanical')) mechanism.set('mechanical', structuredClone(providers.mechanical()));
     const old = assets;
     assets = nextAssets;
@@ -284,7 +329,8 @@ export function createAssemblyStudio(panel, providers) {
     save();
   }
   function stopRuntime() {
-    running = false; runtime = null; previousFrame = undefined; accumulator = 0;
+    running = false; runtime?.destroy(); runtime = null; previousFrame = undefined; accumulator = 0;
+    obstructionName = undefined;
     scene.choose(selected, tool, false);
   }
   function update(change) {
@@ -297,31 +343,55 @@ export function createAssemblyStudio(panel, providers) {
     rebuild(); save();
   }
 
-  function pick(id, extend = false) {
-    if (pending && id && id !== pending.a) { connect(id); return; }
+  function pick(id, extend = false, point, boreId) {
+    if (pending && id && id !== pending.a) { connect(id, point, boreId); return; }
     if (extend && selected && id && selected !== id) {
-      target = id;
+      target = id; targetPoint = point;
       const first = byId(selected), other = byId(id);
       scene.joint(selected, id);
       status(`${first.name} → ${other.name}. Choose a joint from the wheel or Properties.`);
       return;
     }
-    pending = null; target = undefined; selected = id;
-    scene.joint(); scene.choose(selected, tool, Boolean(runtime));
+    pending = null; target = undefined; targetPoint = undefined; selected = id;
+    scene.joint(); scene.showShaft(); scene.showBores(); scene.choose(selected, tool, Boolean(runtime));
     paintList(); paintInspector();
   }
-  function connect(b) {
-    const { a, kind } = pending, axis = field('joint-axis').value;
+  function connect(b, point = targetPoint, boreId) {
+    const { a, kind, pivot } = pending, axis = field('joint-axis').value;
     const joint = { id: makeId(), a, b, kind, axis };
     try {
-      const next = addAssemblyJoint(state, joint);
-      if (kind === 'shaft') snapAssemblyShaft(next, next.parts.find(({ id }) => id === a),
-        next.parts.find(({ id }) => id === b), entries, axis);
+      if (!entries.has(a) || !entries.has(b)) throw new Error('Both parts need a loaded source model.');
+      const next = addAssemblyJoint(state, joint), first = next.parts.find(({ id }) => id === a), second = next.parts.find(({ id }) => id === b);
+      let mate;
+      if (kind === 'shaft') {
+        const driver = entries.get(a).asset;
+        if (driver.circuitId && state.joints.some((entry) => entry.kind === 'shaft' && entry.a !== a &&
+            entries.get(entry.a)?.asset.circuitId === driver.circuitId)) throw new Error('This component already has a drive in another source view.');
+        mate = snapAssemblyShaft(next, first, second, entries, axis, { point, pivot, boreId });
+        Object.assign(next.joints.at(-1), { mount: mate.mount, reverse: mate.reverse });
+      } else if (kind === 'fasten') {
+        seatFastener(first, entries.get(a).asset, second, entries.get(b).asset, point, boreId,
+          state.joints.some((entry) => entry.kind === 'fasten' && entry.a === a));
+      }
       update(() => { state = next; });
       scene.joint(a, b);
-      status(`${assemblyJointTypes[kind]} added between ${byId(a).name} and ${byId(b).name}`);
+      status(mate?.bore ? `Shaft aligned in Ø ${(mate.bore.radius * 2).toFixed(2)} mm bore on ${byId(b).name}`
+        : `${assemblyJointTypes[kind]} added between ${byId(a).name} and ${byId(b).name}`);
     } catch (error) { status(error.message); }
-    finally { pending = null; target = undefined; }
+    finally { pending = null; target = undefined; targetPoint = undefined; scene.showBores(); }
+  }
+  function placeHardware(ref) {
+    const key = assemblyPartKey('hardware', ref);
+    const item = assets.get(key) ?? rememberAssets([fastenerAsset(ref)])[0];
+    if (state.parts.length >= assemblyPartLimit) { status('Assembly part limit reached'); return; }
+    assets.set(key, item);
+    update(() => {
+      const id = makeId(), position = scene.center().toArray();
+      position[1] = Math.max(position[1], item.position[1]);
+      state.parts.push({ ...instantiate(item, position), id });
+      selected = id;
+    });
+    status('Fastener added. Choose Fasten, then click a mounting hole.');
   }
   function copyPart(offset) {
     const original = offset ? clipboard : active();
@@ -338,14 +408,19 @@ export function createAssemblyStudio(panel, providers) {
     if (start && !start.duplicate && entries.get(id)?.asset.gear) for (const part of state.parts) {
       if (part.source === start.source && !part.duplicate && entries.get(part.id)?.asset.gear) answered.add(part.id);
     }
-    for (const item of answered) for (const joint of state.joints) {
-      if (joint.kind === 'hinge') continue;
-      if (joint.a === item) answered.add(joint.b);
-      if (joint.kind !== 'shaft' && joint.b === item) answered.add(joint.a);
-      if (joint.kind === 'shaft' && joint.a === item && entries.get(joint.b)?.asset.gear) {
-        const output = byId(joint.b);
-        if (output && !output.duplicate) for (const part of state.parts) {
-          if (part.source === output.source && !part.duplicate && entries.get(part.id)?.asset.gear) answered.add(part.id);
+    for (const item of answered) {
+      const mount = entries.get(item)?.asset.mountTo;
+      if (mount && byId(mount) && !byId(item)?.duplicate) answered.add(mount);
+      for (const [part, { asset }] of entries) if (asset.mountTo === item && !byId(part)?.duplicate) answered.add(part);
+      for (const joint of state.joints) {
+        if (joint.kind === 'hinge') continue;
+        if (joint.a === item) answered.add(joint.b);
+        if (joint.kind !== 'shaft' && joint.b === item) answered.add(joint.a);
+        if (joint.kind === 'shaft' && joint.a === item && entries.get(joint.b)?.asset.gear) {
+          const output = byId(joint.b);
+          if (output && !output.duplicate) for (const part of state.parts) {
+            if (part.source === output.source && !part.duplicate && entries.get(part.id)?.asset.gear) answered.add(part.id);
+          }
         }
       }
     }
@@ -395,7 +470,8 @@ export function createAssemblyStudio(panel, providers) {
       const part = local.components.find((item) => item.id === id);
       if (part) part.params[override.key] = override.value;
     }
-    return createAssemblySimulation(state, entries, local, mechanism);
+    await initializeAssemblyPhysics();
+    return ticket === revision ? createAssemblySimulation(state, entries, local, mechanism) : null;
   }
   function frame(now) {
     if (!runtime || !running || !visible) { previousFrame = undefined; return false; }
@@ -424,7 +500,7 @@ export function createAssemblyStudio(panel, providers) {
         const ticket = revision;
         busy = true; paintInspector();
         const prepared = await createRuntime(ticket);
-        if (ticket !== revision) return;
+        if (ticket !== revision) { prepared?.destroy(); return; }
         runtime = prepared;
       }
       if (single) { runtime.step(); scene.update(runtime); }
@@ -449,19 +525,40 @@ export function createAssemblyStudio(panel, providers) {
   async function demo() {
     if (state.parts.length || busy) return;
     checkpoint();
-    state = normalizeAssembly({ demo: true });
-    for (const asset of rememberAssets(assemblyDemoAssets())) assets.set(asset.key, asset);
+    inputs.clear(); clipboard = null; pending = null; target = undefined; targetPoint = undefined;
+    state = normalizeAssembly({ example: field('example').value });
+    const old = assets;
+    assets = new Map(rememberAssets(assemblyDemoAssets(state.example)).map((asset) => [asset.key, asset]));
     state.parts = [...assets.values()].filter(({ source }) => source === 'demo').map((asset) => instantiate(asset));
-    mechanism.set('demo', assemblyDemoGears);
+    if (state.example !== 'pcb') mechanism.set('demo', assemblyDemoGears);
+    else mechanism.delete('demo');
     rebuild();
-    for (const [from, to] of [['Motor', 'input'], ['output', 'impeller']]) {
+    disposeAssemblyAssets(old.values());
+    const demoLinks = state.example === 'pcb' ? [['Motor', 'pulley', 'front']] : [['Motor', 'input', 'gear-front'], ['output', 'impeller', 'front']];
+    for (const [from, to, boreId] of demoLinks) {
       const a = byId(assemblyPartKey('demo', from)), b = byId(assemblyPartKey('demo', to));
-      snapAssemblyShaft(state, a, b, entries, 'Y');
-      state.joints.push({ id: makeId(), a: a.id, b: b.id, kind: 'shaft', axis: 'Y', reverse: false });
+      const { mount, reverse } = snapAssemblyShaft(state, a, b, entries, 'Y', { boreId });
+      state.joints.push({ id: makeId(), a: a.id, b: b.id, kind: 'shaft', axis: 'Y', mount, reverse });
+    }
+    if (state.example === 'jam') {
+      const stop = byId('demo/stop'), wheel = byId('demo/impeller');
+      stop.position = new Vector3(17, 1, 17).applyQuaternion(partQuaternion(wheel)).add(new Vector3(...wheel.position)).toArray();
+    }
+    if (state.example === 'pcb') {
+      const screw = assets.get('hardware/socket:3:8'), board = byId('demo/board'), backing = byId('demo/mounting-plate');
+      const boardShape = entries.get(board.id).asset, backingShape = entries.get(backing.id).asset;
+      for (const bore of boardShape.bores.filter(({ axis }) => axis[1] > 0)) {
+        const bolt = { ...instantiate(screw), id: makeId() };
+        seatFastener(bolt, screw, board, boardShape, undefined, bore.id, false);
+        seatFastener(bolt, screw, backing, backingShape, undefined, undefined, true);
+        state.parts.push(bolt);
+        for (const target of [board, backing]) state.joints.push({ id: makeId(), a: bolt.id, b: target.id, kind: 'fasten', axis: 'Y' });
+      }
     }
     selected = assemblyPartKey('demo', 'Motor');
     rebuild(); scene.fit(); save(); paintSourceChecks();
-    status('Arduino drive example loaded. Run it and use Run switch under Live inputs.');
+    status(state.example === 'drive' ? 'Arduino drive example loaded. Run it and use Run switch under Live inputs.'
+      : assemblyExamples[state.example] + ' loaded');
   }
   function timeline(command) {
     const from = command === 'undo' ? undo : redo, to = command === 'undo' ? redo : undo;
@@ -476,6 +573,7 @@ export function createAssemblyStudio(panel, providers) {
     if (!id) return;
     if (id === 'wheel') { wheel.open(); return; }
     if (id === 'fit') { scene.fit(); return; }
+    if (id === 'fit-part') { scene.fit(selected); return; }
     if (id === 'run' || id === 'step') { await run(id === 'step'); return; }
     if (busy) return;
     if (['translate', 'rotate', 'select'].includes(id)) {
@@ -492,19 +590,44 @@ export function createAssemblyStudio(panel, providers) {
       return;
     }
     if (id === 'demo') { await demo(); return; }
+    if (id === 'hardware') { hardwareCatalog.open(); return; }
     if (id === 'clear-demo') {
-      update(() => { state = normalizeAssembly(null); selected = undefined; });
+      update(() => {
+        state = normalizeAssembly(null); selected = undefined;
+        inputs.clear(); clipboard = null; pending = null; target = undefined; targetPoint = undefined;
+      });
       paintSourceChecks(); status('Example cleared. Use Undo to restore it.'); return;
     }
     if (id === 'undo' || id === 'redo') { timeline(id); return; }
     if (id === 'paste') { copyPart(true); return; }
     const part = active();
     if (!part) return;
-    if (Object.hasOwn(assemblyJointTypes, id)) {
+    const entry = entries.get(part.id);
+    if (id === 'bores' && entry) {
+      const bores = detectAssemblyBores(entry.asset);
+      scene.showBores([[selected, bores]]);
+      status(bores.length ? `${bores.length} bore opening${bores.length === 1 ? '' : 's'} highlighted`
+        : 'No circular mounting openings found.');
+      return;
+    }
+    if (id === 'shaft-view' && entry) {
+      const shaft = assemblyShaft(part, entry, field('joint-axis').value);
+      scene.showShaft(shaft); status(`Shaft Ø ${(shaft.radius * 2).toFixed(2)} mm`); return;
+    }
+    if (id === 'pivot' || Object.hasOwn(assemblyJointTypes, id)) {
       if (!entries.has(selected)) return;
-      pending = { a: selected, kind: id };
+      pending = { a: selected, kind: id === 'pivot' ? 'shaft' : id, pivot: id === 'pivot' };
+      const shaft = pending.kind === 'shaft' ? assemblyShaft(part, entry, field('joint-axis').value) : null;
+      if (shaft) scene.showShaft(shaft);
+      const radius = !pending.pivot && shaft?.radius ||
+        id === 'fasten' && !state.joints.some((joint) => joint.a === selected && joint.kind === 'fasten') && entry.asset.fastener?.diameter / 2;
+      if (radius) scene.showBores([...entries].filter(([id]) => id !== selected)
+        .map(([id, { asset }]) => [id, (asset.bores ?? []).filter((bore) => bore.radius + .035 >= radius)]));
       if (target) connect(target);
-      else status(`${assemblyJointTypes[id]}: select the second part in the scene or parts list.`);
+      else if (pending.kind === 'shaft' && !pending.pivot) status('Click the bore opening, or select a part to use its nearest matching bore.');
+      else if (id === 'fasten') status(state.joints.some((joint) => joint.a === selected && joint.kind === 'fasten')
+        ? 'Select the backing part within reach of the bolt.' : 'Pick the fastener’s mounting hole.');
+      else status(`${assemblyJointTypes[pending.kind]}: select the second part in the scene or parts list.`);
       return;
     }
     if (id === 'copy') { clipboard = structuredClone(part); status(`${part.name} copied`); return; }
@@ -520,20 +643,30 @@ export function createAssemblyStudio(panel, providers) {
     });
   }
 
-  scene = createAssemblyScene(view, { frame, pick,
-    wheel(event, id) { if (id && id !== selected && id !== target && !pending) pick(id); wheel.open(event); },
+  function openWheel(event, id, point) {
+    if (id && id !== selected && id !== target && !pending) pick(id, false, point);
+    const entry = entries.get(id);
+    if (entry?.asset.actuator && id === selected) {
+      scene.showShaft(assemblyShaft(byId(id), entry));
+      wheel.open(event, 'actuator');
+    } else wheel.open(event);
+  }
+  scene = createAssemblyScene(view, { frame, pick, wheel: openWheel,
     dragStart: beginDrag, drag: applyDrag, dragEnd: finishDrag,
   });
+  const hardwareCatalog = installAssemblyHardwareCatalog(panel, placeHardware);
   const invoke = (id) => { void perform(id).catch((error) => status(error.message)); };
   wheel = installAssemblyWheel(panel, scene.canvas, invoke, (id) => {
     if (id === 'paste') return Boolean(clipboard);
     if (id === 'undo' || id === 'redo') return Boolean((id === 'undo' ? undo : redo).length);
+    if (id === 'fasten') return Boolean(entries.get(selected)?.asset.fastener?.isScrew);
     if (['run', 'fit', 'edit', 'back'].includes(id)) return true;
     return Boolean(active());
   });
   panel.addEventListener('click', (event) => invoke(event.target.closest('[data-assembly]')?.dataset.assembly));
   panel.addEventListener('change', (event) => {
     const { name, value, valueAsNumber, checked } = event.target;
+    if (name === 'example') { paintInspector(); return; }
     if (name === 'speed') { state.speed = assemblyNumber(valueAsNumber, .25, 2, 1); save(); return; }
     if (name === 'brake' || name === 'gravity') { save(); return; }
     if (name === 'controller') update(() => { state.controller = value; });
@@ -556,7 +689,8 @@ export function createAssemblyStudio(panel, providers) {
   scene.canvas.addEventListener('keydown', (event) => {
     const key = event.key.toLowerCase(), control = event.ctrlKey || event.metaKey;
     if (key === 'escape') {
-      pending = null; target = undefined; wheel.close(); scene.joint(); status('Selection tool ready'); return;
+      pending = null; target = undefined; targetPoint = undefined; wheel.close(); scene.joint(); scene.showShaft(); scene.showBores();
+      status('Selection tool ready'); return;
     }
     const selectedAction = control ? ({ c: 'copy', v: 'paste', d: 'duplicate', z: event.shiftKey ? 'redo' : 'undo', y: 'redo' })[key]
       : ({ m: 'wheel', t: 'translate', r: 'rotate', f: 'fit', delete: 'delete', ' ': 'run' })[key];
@@ -566,6 +700,6 @@ export function createAssemblyStudio(panel, providers) {
     snapshot: () => structuredClone(state), load,
     async capture() { await loading; return scene.capture(); },
     show() { visible = true; scene.show(); refreshReadings(); },
-    hide() { visible = false; pause(); scene.hide(); wheel.close(); },
+    hide() { visible = false; pause(); scene.hide(); wheel.close(); hardwareCatalog.close(); },
   };
 }

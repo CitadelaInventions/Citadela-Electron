@@ -24,28 +24,57 @@ function centeredAsset(source, ref, name, object, extra) {
   return asset(source, ref, name, object, center.toArray(), extra);
 }
 
+function markSignals(model) {
+  const signals = { rotor: model.userData.rotor?.uuid, horn: model.userData.servoHorn?.uuid,
+    lamp: model.userData.ledDomeMaterial?.uuid };
+  model.traverse((node) => {
+    if (node.uuid === signals.rotor) node.userData.assemblyMotion = 'rotor';
+    if (node.uuid === signals.horn) node.userData.assemblyMotion = 'horn';
+    if (signals.lamp && node.material?.uuid === signals.lamp) node.userData.assemblyMotion = 'lamp';
+  });
+}
+
+function actuatorShape(type, scale, lift = 0) {
+  if (type === 'dc_motor') return { axis: [1, 0, 0], socket: [2.19 * scale, .78 * scale + lift, 0],
+    radius: .10 * scale, reach: .64 * scale, type: 'motor' };
+  if (type === 'servo') return { axis: [0, 1, 0], socket: [.23 * scale, .95 * scale + lift, 0],
+    radius: .16 * scale, reach: Math.max(1, .14 * scale), type: 'servo' };
+}
+
 export function electricalAssemblyAssets(document, source = 'preview') {
   return document.components.map((part) => {
     const model = physicalComponentModel(part);
-    model.scale.setScalar(10);
-    model.rotation.x = sceneUp;
-    const position = [part.x * 10, 0, -part.y * 10];
-    const rotation = [0, Number(part.rotation) || 0, 0];
+    model.scale.setScalar(10); model.rotation.x = sceneUp;
+    const position = [part.x * 10, 0, -part.y * 10], rotation = [0, Number(part.rotation) || 0, 0];
     const definition = getComponentDefinition(part.type), type = definition?.visualModel ?? part.type;
     const pinLocals = Object.fromEntries((definition?.pins ?? []).map(({ id, x, y }) => [id, [x * 10, 5.5, -y * 10]]));
-    const actuator = type === 'dc_motor' ? { axis: [1, 0, 0], socket: [20.8, 7.8, 0], type: 'motor' }
-      : type === 'servo' ? { axis: [0, 1, 0], socket: [2.3, 10, 0], type: 'servo' } : undefined;
-    const animation = { type, rotor: model.userData.rotor?.uuid, horn: model.userData.servoHorn?.uuid,
-      lamp: model.userData.ledDomeMaterial?.uuid };
-    // Keep a stable marker when a model is cloned for the workspace.
-    model.traverse((node) => {
-      if (node.uuid === animation.rotor) node.userData.assemblyMotion = 'rotor';
-      if (node.uuid === animation.horn) node.userData.assemblyMotion = 'horn';
-      if (animation.lamp && node.material?.uuid === animation.lamp) node.userData.assemblyMotion = 'lamp';
-    });
+    const actuator = actuatorShape(type, 10);
+    markSignals(model);
     return asset(source, part.id, `${part.id} · ${definition?.label ?? part.type}`,
       model, position, { rotation, anchored: true, circuitId: part.id, control: type, pinLocals, actuator, mass: type === 'dc_motor' ? .022 : .015 });
   });
+}
+
+export function pcbAssemblyAssets(document, source = 'pcb') {
+  const { group, moving, mounting, thickness } = createAssemblyPcb(document);
+  for (const child of group.children) if (child.userData.assemblyPackage) markSignals(child.children[0]);
+  const board = centeredAsset(source, 'board', document.pcb?.native?.name ?? 'PCB assembly', group,
+    { anchored: true, mass: .045 });
+  board.bores = mounting.flatMap(({ id, x, y, radius }) => [0, -thickness].map((face, index) => ({
+    id: 'pcb-hole-' + id + '-' + index, mouth: [x - board.position[0], face - board.position[1], -y - board.position[2]],
+    axis: [0, index ? -1 : 1, 0], radius, depth: thickness,
+  })));
+  return [board, ...moving.map(({ part, footprint, model, type }) => {
+    const shell = model.children[0];
+    markSignals(shell);
+    model.position.set(0, 0, 0); model.rotation.set(sceneUp, 0, 0);
+    const actuator = actuatorShape(type, model.userData.packageScale, model.userData.packageLift);
+    return asset(source, part.id, `${part.id} · ${type === 'servo' ? 'PCB servo' : 'PCB motor'}`,
+      model, [footprint.x, 0, -footprint.y], {
+        rotation: [0, footprint.rotation, 0], actuator, circuitId: part.id, control: type,
+        mountTo: board.key, mass: type === 'servo' ? .016 : .022, bores: [],
+      });
+  })];
 }
 
 export function mechanicalAssemblyAssets(snapshot, source = 'mechanical') {
@@ -62,9 +91,15 @@ export function mechanicalAssemblyAssets(snapshot, source = 'mechanical') {
     const rotation = new THREE.Euler().setFromQuaternion(pose).toArray().slice(0, 3).map(degrees);
     const radius = pitchRadius(gear);
     const mass = Math.max(.002, Math.PI * radius ** 2 * gear.width * (gear.material === 'Nylon' ? .0000012 : .00000785) * .78);
+    const depth = gear.kind === 'compound' ? gearHeight({ floor: gear.upperFloor ?? (gear.floor ?? 0) + 1 }, heights) -
+      gearHeight(gear, heights) + gear.width : gear.width;
+    const bores = gear.bore > 0 && gear.kind !== 'rack' && gear.kind !== 'internal' ? [
+      { id: 'gear-front', mouth: [0, 0, 0], axis: [0, -1, 0], radius: gear.bore / 2, depth },
+      { id: 'gear-back', mouth: [0, depth, 0], axis: [0, 1, 0], radius: gear.bore / 2, depth },
+    ] : [];
     return asset(source, gear.id, gear.name ?? `${gearTypes[gear.kind] ?? 'Carrier'} ${index + 1} · ${gear.teeth}T`, mesh,
       [gear.x + (gear.travel ?? 0), gearHeight(gear, heights), gear.y],
-      { rotation, collider: gear.kind === 'rack' ? 'box' : 'cylinder', mass, gear });
+      { rotation, collider: 'mesh', mass, gear, bores });
   });
 }
 
@@ -93,11 +128,7 @@ async function engineeringAssets(doc, exact) {
 
 export async function collectAssemblyAssets(source, providers) {
   if (source === 'preview') return electricalAssemblyAssets(providers.circuit());
-  if (source === 'pcb') {
-    const circuit = providers.circuit();
-    return [centeredAsset('pcb', 'board', circuit.pcb?.native?.name ?? 'PCB assembly',
-      createAssemblyPcb(circuit), { anchored: true, mass: .045 })];
-  }
+  if (source === 'pcb') return pcbAssemblyAssets(providers.circuit());
   if (source === 'mechanical') return mechanicalAssemblyAssets(providers.mechanical());
   if (source === 'engineering') return engineeringAssets(providers.engineering(), providers.exact);
   if (source === 'model') {
@@ -106,7 +137,7 @@ export async function collectAssemblyAssets(source, providers) {
       const geometry = studio.simulationMesh(part.id);
       if (!geometry) return [];
       return [asset(source, part.id, part.name, new THREE.Mesh(geometry, part.texture ? surfaceMaterial(part.texture) : finish(part.color)),
-        part.position, { rotation: part.angles, collider: /^sphere$/i.test(part.shape) ? 'sphere' : 'box' })];
+        part.position, { rotation: part.angles })];
     });
   }
   return [];
@@ -114,11 +145,12 @@ export async function collectAssemblyAssets(source, providers) {
 
 export function disposeAssemblyAssets(assets) {
   const geometry = new Set(), materials = new Set();
-  for (const { object } of assets) object.traverse((node) => {
-    if (node.geometry) geometry.add(node.geometry);
-    for (const material of Array.isArray(node.material) ? node.material : node.material ? [node.material] : []) {
-      materials.add(material);
-    }
-  });
+  for (const { object, collision } of assets) {
+    if (collision) geometry.add(collision.geometry);
+    object.traverse((node) => {
+      if (node.geometry) geometry.add(node.geometry);
+      for (const material of Array.isArray(node.material) ? node.material : node.material ? [node.material] : []) materials.add(material);
+    });
+  }
   for (const item of [...geometry, ...materials]) item.dispose();
 }

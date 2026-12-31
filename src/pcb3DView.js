@@ -4,6 +4,7 @@ import { getPcbFootprints, movePcbComponent } from './pcbLayout.js';
 import { getRemainingPcbAirwires, normalizePcbRouting } from './pcbRouting.js';
 import { getPcbLayerGeometry } from './pcbIsolation.js';
 import { createPcbComponentModel } from './pcbComponentModel.js';
+import { getComponentDefinition } from './componentCatalog.js';
 import { workspaceColor } from './appearance.js';
 
 const COPPER = 0xc98b54;
@@ -151,7 +152,7 @@ function silkscreenText(label, z) {
 export function createAssemblyPcb(document) {
   const pcb = normalizePcbRouting(document), footprints = getPcbFootprints(document, pcb);
   const thickness = pcb.options.boardThickness;
-  const group = new THREE.Group();
+  const group = new THREE.Group(), moving = [];
   const bores = [
     ...footprints.flatMap(({ pads }) => pads.filter(({ drill }) => drill > 0).map((pad) =>
       ({ x: pad.drillGeometry?.x ?? pad.x, y: pad.drillGeometry?.y ?? pad.y, radius: pad.drill / 2 }))),
@@ -167,15 +168,21 @@ export function createAssemblyPcb(document) {
   for (const trace of pcb.traces) for (let index = 1; index < trace.points.length; index++) {
     const strip = copperSegment(trace.points[index - 1], trace.points[index], trace.width, copper,
       trace.layer === 'B.Cu' ? -thickness - .055 : .055);
-    if (strip) group.add(strip);
+    if (strip) { strip.traverse((node) => { node.userData.assemblyDecoration = true; }); group.add(strip); }
   }
   for (const pad of [...footprints.flatMap(({ pads }) => pads), ...pcb.vias]) {
     const mesh = copperRing(pad.x, pad.y, (pad.diameter ?? 2.2) / 2, Math.max(.01, (pad.drill ?? .8) / 2), .06, tin);
+    mesh.userData.assemblyDecoration = true;
     group.add(mesh);
   }
   for (const footprint of footprints) {
     const part = document.components.find(({ id }) => id === footprint.componentId);
-    if (part) group.add(createPcbComponentModel(part, footprint, thickness));
+    if (part) {
+      const model = createPcbComponentModel(part, footprint, thickness);
+      const type = getComponentDefinition(part.type)?.visualModel ?? part.type;
+      if (type === 'dc_motor' || type === 'servo') moving.push({ part, footprint, model, type });
+      else { model.userData.assemblyPackage = part.id; group.add(model); }
+    }
     else {
       const shell = new THREE.Mesh(new THREE.BoxGeometry(footprint.width * .74, footprint.height * .68, 1.8),
         new THREE.MeshStandardMaterial({ color: '#334651' }));
@@ -183,9 +190,13 @@ export function createAssemblyPcb(document) {
       shell.rotation.z = footprint.rotation * Math.PI / 180; group.add(shell);
     }
   }
-  for (const label of pcb.texts) group.add(silkscreenText(label, label.layer === 'B.SilkS' ? -thickness - .08 : .08));
+  for (const label of pcb.texts) {
+    const silk = silkscreenText(label, label.layer === 'B.SilkS' ? -thickness - .08 : .08);
+    silk.userData.assemblyDecoration = true; group.add(silk);
+  }
   group.rotation.x = -Math.PI / 2;
-  return group;
+  const mounting = pcb.holes.map(({ id, x, y, diameter }) => ({ id, x, y, radius: diameter / 2 }));
+  return { group, moving, mounting, thickness };
 }
 
 /** PCB placement preview using the app's existing component exterior models. */

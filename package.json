@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.78.0",
+  "version": "0.79.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Build working machines in 3D Assembly Core with parts from 3D View, PCB, Engineering, Mechanical, 3D Modeling, and Arduino firmware from Citadela IDE.",
-    "Mount motors, gears, and loads with configurable joints, shaft coupling, gravity, rigid-body contact, and adjustable motor load.",
-    "Run the Arduino gear-drive example, explore live electrical and mechanical readings, and save machine assemblies in CI2E projects."
+    "3D Assembly Core follows Documentation. Mesh collisions preserve holes and cutouts, and obstructions stall connected gears and feed back into the motor current.",
+    "Mate shafts to circular bores and couple highlighted PCB motor and servo shafts to moving parts.",
+    "Use the metric fastener catalog to mount boards and solids. Try the gear jam bench or the motorized PCB mounting example."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",
@@ -34,11 +34,11 @@
   "dependencies": {
     "@codemirror/lang-cpp": "6.0.3",
     "@codemirror/lang-python": "^6.2.1",
+    "@dimforge/rapier3d-compat": "0.21.0",
     "@tracespace/identify-layers": "5.0.0-alpha.0",
     "@tracespace/parser": "5.0.0-alpha.0",
     "@tracespace/plotter": "5.0.0-alpha.0",
     "avr8js": "0.21.1",
-    "cannon-es": "0.20.0",
     "clipper-lib": "6.4.2",
     "codemirror": "6.0.2",
     "docx": "9.5.1",

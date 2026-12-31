@@ -16,7 +16,16 @@ const pages = {
   connect: ['Join parts', [
     ['shaft', 'Couple shaft', link], ['glue', 'Glue', 'M12 3C10 8 6 11 6 15a6 6 0 0 0 12 0c0-4-4-7-6-12z'],
     ['weld', 'Weld', 'M13 3 5 14h6l-1 7 9-11h-6z'], ['hinge', 'Hinge', 'M4 6h7v12H4zm9 0h7v12h-7zM12 4v16'],
-    ['detach', 'Remove joints', 'M3 12h7m4 0h7M12 4v4m0 8v4M5 5l3 3m8 8 3 3'], back,
+    ['detach', 'Remove joints', 'M3 12h7m4 0h7M12 4v4m0 8v4M5 5l3 3m8 8 3 3'],
+    ['fasten', 'Fasten', 'M8 3h8v4H8zm2 4v12l2 2 2-2V7m-4 4 4 2m-4 1 4 2'],
+    ['bores', 'Show bores', view], back,
+  ]],
+  actuator: ['Actuator tools', [
+    ['shaft', 'Couple shaft', link], ['pivot', 'Couple at pivot', 'M12 3v5m0 8v5M3 12h5m8 0h5m-9-4a4 4 0 1 0 0 8 4 4 0 0 0 0-8'],
+    ['shaft-view', 'Show shaft', view],
+    ['fit-part', 'Fit part', 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5'],
+    ['detach', 'Remove joints', 'M3 12h7m4 0h7m-9-8v4m0 8v4'],
+    ['main', 'Assembly tools', move],
   ]],
   edit: ['Edit parts', [
     ['duplicate', 'Duplicate', 'M9 8h10v12H9zM15 5H5v12m9-6v6m-3-3h6'], ['copy', 'Copy', copy],
@@ -24,7 +33,6 @@ const pages = {
     ['undo', 'Undo', 'M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10'], ['redo', 'Redo', 'm15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10'], back,
   ]],
 };
-
 export function installAssemblyWheel(stage, canvas, run, enabled) {
   let active, x, y;
   const wheels = new Map();
@@ -49,11 +57,11 @@ export function installAssemblyWheel(stage, canvas, run, enabled) {
     if (active && !event.target.closest('.engineering-wheel')) close();
   }, true);
   return {
-    open(event) {
+    open(event, page = 'main') {
       const bounds = canvas.getBoundingClientRect();
       x = event?.clientX ?? bounds.left + bounds.width / 2;
       y = event?.clientY ?? bounds.top + bounds.height / 2;
-      open('main');
+      open(page);
     },
     close,
   };

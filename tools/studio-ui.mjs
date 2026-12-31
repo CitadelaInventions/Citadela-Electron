@@ -64,8 +64,8 @@ try {
   assert.equal(await page.locator('.view-tabs-group .workspace-icon').count(), 20);
   assert.equal(await page.locator('.view-tabs-group [role=tab]').first().getAttribute('id'), 'planningTab');
   assert.deepEqual(await page.locator('.view-tabs-group [role=tab]').evaluateAll((tabs) => tabs.map(({ id }) => id)), [
-    'planningTab', 'documentationTab', 'schematicTab', 'previewTab', 'pcbTab', 'ideTab', 'engineeringTab', 'mechanicalTab', 'modelTab',
-    'assemblyTab', 'aeroTab', 'liquidityTab', 'heatTab', 'cncDesignerTab', 'cncTab', 'opticalTab', 'plotterTab', 'projectTab', 'chatTab',
+    'planningTab', 'documentationTab', 'assemblyTab', 'schematicTab', 'previewTab', 'pcbTab', 'ideTab', 'engineeringTab', 'mechanicalTab',
+    'modelTab', 'aeroTab', 'liquidityTab', 'heatTab', 'cncDesignerTab', 'cncTab', 'opticalTab', 'plotterTab', 'projectTab', 'chatTab',
   ]);
   assert.equal(await page.locator('.view-tabs-group').evaluate((node) => node.lastElementChild.id), 'browserTab');
   assert.equal(await page.locator('#moreViews').count(), 0);

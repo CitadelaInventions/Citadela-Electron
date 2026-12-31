@@ -4,7 +4,7 @@ export const assemblySources = {
   preview: '3D View', pcb: 'PCB', ide: 'Citadela IDE', engineering: 'Engineering',
   mechanical: 'Mechanical', model: '3D Modeling',
 };
-export const assemblyJointTypes = { glue: 'Glue', weld: 'Weld', hinge: 'Hinge', shaft: 'Couple shaft' };
+export const assemblyJointTypes = { glue: 'Glue', weld: 'Weld', hinge: 'Hinge', shaft: 'Couple shaft', fasten: 'Fasten' };
 export const assemblyPartLimit = 360;
 export const assemblyPartKey = (source, ref) => source + '/' + ref;
 export const assemblyNumber = (value, min, max, fallback) =>
@@ -16,14 +16,16 @@ export function normalizeAssembly(raw) {
   const parts = [], ids = new Set();
   for (const part of (Array.isArray(raw?.parts) ? raw.parts.slice(0, assemblyPartLimit) : [])) {
     const id = text(part?.id), ref = text(part?.ref);
-    if (!id || !ref || ids.has(id) || !(Object.hasOwn(assemblySources, part.source) && part.source !== 'ide' || part.source === 'demo')) continue;
+    if (!id || !ref || ids.has(id) || !(Object.hasOwn(assemblySources, part.source) && part.source !== 'ide' ||
+        ['demo', 'hardware'].includes(part.source))) continue;
     ids.add(id);
     parts.push({ id, ref, source: part.source, name: text(part.name), position: vector(part.position, 20000),
       rotation: vector(part.rotation, 360000), anchored: part.anchored === true, transparent: part.transparent === true,
       duplicate: part.duplicate === true, mass: assemblyNumber(part.mass, .001, 500, .1),
       friction: assemblyNumber(part.friction, 0, 1, .45),
       brake: assemblyNumber(part.brake, 0, 1, 0),
-      collider: ['box', 'sphere', 'cylinder', 'none'].includes(part.collider) ? part.collider : 'box' });
+      collider: ['none', 'sphere', 'mesh'].includes(part.collider) || raw?.version >= 2 && ['box', 'cylinder'].includes(part.collider)
+        ? part.collider : 'mesh' });
   }
   const joints = [], edges = new Set(), driven = new Set();
   for (const entry of (Array.isArray(raw?.joints) ? raw.joints.slice(0, assemblyPartLimit * 2) : [])) {
@@ -34,12 +36,16 @@ export function normalizeAssembly(raw) {
     edges.add(edge);
     if (entry.kind === 'shaft') driven.add(entry.b);
     joints.push({ id, a: entry.a, b: entry.b, kind: entry.kind,
-      axis: ['X', 'Y', 'Z'].includes(entry.axis) ? entry.axis : 'Y', reverse: entry.reverse === true });
+      axis: ['X', 'Y', 'Z'].includes(entry.axis) ? entry.axis : 'Y', reverse: entry.reverse === true,
+      ...(entry.kind === 'shaft' && Array.isArray(entry.mount?.axis) && Array.isArray(entry.mount?.mouth) && {
+        mount: { axis: vector(entry.mount.axis, 1), mouth: vector(entry.mount.mouth, 20000), boreId: text(entry.mount.boreId) },
+      }) });
   }
   const sources = [...new Set((Array.isArray(raw?.sources) ? raw.sources : []).filter((id) => Object.hasOwn(assemblySources, id)))];
   const firmware = Object.hasOwn(raw?.firmware ?? {}, 'hex') && typeof raw.firmware.hex === 'string' && raw.firmware.hex.length <= 180000
     ? { hex: raw.firmware.hex, board: text(raw.firmware.board), signature: text(raw.firmware.signature), target: text(raw.firmware.target) } : null;
-  return { version: 1, sources, parts, joints, firmware, controller: text(raw?.controller), demo: raw?.demo === true,
+  const example = ['drive', 'jam', 'pcb'].includes(raw?.example) ? raw.example : raw?.demo ? 'drive' : '';
+  return { version: 2, sources, parts, joints, firmware, controller: text(raw?.controller), demo: Boolean(example), example,
     gravity: assemblyNumber(raw?.gravity, 0, 30, 9.81), floor: raw?.floor !== false,
     speed: assemblyNumber(raw?.speed, .25, 2, 1) };
 }

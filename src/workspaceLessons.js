@@ -92,10 +92,11 @@ const lessons = {
   ]],
   assembly: ['3D Assembly Core', [
     ['Import the workspaces', 'Import or refresh', 'Tick the project sources you want to assemble, then import. Open a source tab to make design changes and refresh the assembly when ready. Save the project as CI2E to keep the assembly and its source files together.'],
-    ['Mount a drive', 'Couple shaft', 'Select a motor from 3D View, open the animated wheel, and choose Join parts then Couple shaft. Choose the input gear. Connect an output gear to an impeller, arm, or another solid the same way.'],
+    ['Mount a drive', 'Couple shaft', 'Right-click a motor or PCB-mounted servo to highlight its shaft. Choose Couple shaft, then click a bore opening. The bore and shaft axes line up. Use Couple at pivot for a solid with no hole.'],
     ['Join and mount parts', 'Join parts', 'Glue and Weld hold pieces together. Hinge lets them turn around the chosen axis. Anchor a housing or fixture, then use the move or rotate handles to position it.'],
     ['Run the machine', 'Run', 'Include Citadela IDE to compile the active Arduino Uno or Nano C++ sketch. Run the simulation and use Live inputs to operate switches and sensors. Select a motor or gear to read RPM, current, and torque. Try the output brake to see its effect on the motor.'],
-    ['Try a complete machine', 'Load Arduino drive example', 'Load the example in an empty assembly. Run it and toggle Run switch under Live inputs. The example uses an Arduino, a MOSFET driver, a DC motor, a gear reduction, and an impeller.'],
+    ['Inspect an interference', 'Gear jam bench', 'Load the Gear jam bench. Run it while watching the motor RPM and current. The stop blocks the impeller, the gear train stalls, and the obstruction is outlined. Move the stop and rerun to see the drive clear.'],
+    ['Fasten a PCB', 'Fastener catalog', 'Choose a screw or bolt diameter and length. Select Fasten and click the PCB mounting hole. Use Fasten again and select the backing part within reach of the bolt. The PCB motor example has four installed bolts.'],
   ]],
   aero: ['Aerodynamics', [
     ['Bring in the model', '3D Modeling', 'Add solids in 3D Modeling and then open Aerodynamics. The tunnel uses those solids and their current transformations.'],
@@ -168,8 +169,8 @@ export function installWorkspaceLessons({ dialog, circuit, onCircuit, getWorkspa
   let current = 'circuit', step = 0, timer, mode = 'workflow';
   const stepsFor = () => mode === 'navigation' ? navigationSteps(current) : lessons[current]?.[1] ?? [];
   const pause = panel.querySelector('[data-lesson="play"]');
-  const order = ['planning', 'documentation', 'schematic', 'preview', 'pcb', 'ide', 'engineering',
-    'mechanical', 'model', 'assembly', 'aero', 'liquidity', 'heat', 'designer', 'cnc', 'optical', 'plotter', 'project', 'chat', 'browser'];
+  const order = ['planning', 'documentation', 'assembly', 'schematic', 'preview', 'pcb', 'ide', 'engineering',
+    'mechanical', 'model', 'aero', 'liquidity', 'heat', 'designer', 'cnc', 'optical', 'plotter', 'project', 'chat', 'browser'];
   for (const [id, title] of [['circuit', 'Circuit parts'], ...order.map((id) => [id, lessons[id][0]])]) {
     const tab = document.createElement('button');
     tab.type = 'button'; tab.id = `tutorial-tab-${id}`; tab.dataset.topic = id; tab.textContent = title;

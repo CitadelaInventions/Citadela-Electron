@@ -72,8 +72,10 @@ export function createPcbComponentModel(component, footprint, thickness) {
     ? 1 : body.userData.physicalUnits ? 10
     : Math.min(width / span.x, height / span.y, footprint.width / span.x, footprint.height / span.y);
   const lift = uno ? 3 : nano ? 1.55 : AXIAL.has(type) ? .34 : .16;
+  root.userData.packageScale = scale;
   body.scale.setScalar(scale);
   body.position.z = lift - bounds.min.z * scale;
+  root.userData.packageLift = body.position.z;
   root.add(body);
   const tinned = new THREE.MeshStandardMaterial({ color: '#b9c9d1', metalness: .88, roughness: .24 });
   const solder = new THREE.MeshStandardMaterial({ color: '#becdd0', metalness: .79, roughness: .32,

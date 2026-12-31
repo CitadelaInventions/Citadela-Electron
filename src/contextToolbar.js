@@ -26,6 +26,7 @@ const controls = {
     inPane('model', '[data-model="translate"]'), inPane('model', '[data-model="scale"]'),
     inPane('model', '[data-model="rotate"]'), inPane('model', '[data-model="export"]')],
   assembly: [inPane('assembly', '[data-assembly="import"]', 'Import parts'),
+    inPane('assembly', '[data-assembly="hardware"]', 'Fasteners'),
     inPane('assembly', '[data-assembly="run"]'), inPane('assembly', '[data-assembly="reset"]'),
     inPane('assembly', '[data-assembly="fit"]', 'Fit assembly')],
   aero: [inPane('aero', '[data-wind]'), inPane('aero', '[name="tracers"]', 'Particles')],
