@@ -1,7 +1,9 @@
 import { createGearScene, gearModelAssets, gearSurfaces } from './gearScene.js';
 import { surfaceSwatch } from './surfaceMaterials.js';
-import { carrierExtent, circleOutline, contactAt, floorPitch, gearConnections, gearContactPitch, gearDriveKind, gearFloor,
-  gearSpacing, gearTypes, maxGearFloor, pitchRadius as radius, rackLength, stagesOf, straightProfiles, turnDrive } from './gearTrain.js';
+import { bevelApex, carrierExtent, circleOutline, contactAt, gearConnections, gearContactPitch, gearDriveKind, gearFloor,
+  gearSpacing, gearTypes, maxGearFloor, pitchRadius as radius, rackLength, shaftAxis, shaftVector, stagesOf, straightProfiles, turnDrive,
+  upperGearFloor } from './gearTrain.js';
+import { floorHeight, restoreFloorHeights, setFloorHeight } from './gearFloors.js';
 import { assignPlanetaryRole, buildGearDrive, findLegacyPlanetarySets, memberNames, membersOf, planetaryMembers, planetaryRoles } from './planetaryDrive.js';
 import { installMechanicalWheel } from './mechanicalWheel.js';
 import { motionEnabled } from './interfaceMotion.js';
@@ -57,7 +59,7 @@ export function gearManufacturingProfiles(gears, stock) {
     throw new Error('Use 3D Modeling to export helical and angled gears. CNC Designer accepts flat gear profiles.');
   }
   const gap = Math.max(4, stock.diameter * 2 + 1);
-  const stages = gears.flatMap(stagesOf);
+  const stages = gears.flatMap((gear) => stagesOf(gear));
   const blanks = stages.map((gear) => {
     const diameter = 2 * (gear.kind === 'carrier' ? carrierExtent(gear) : radius(gear) + (gear.kind === 'internal' ? 3.6 : 1) * gear.module);
     return gear.kind === 'rack' ? [rackLength(gear), gear.module * 4] : [diameter, diameter];
@@ -155,11 +157,16 @@ function normalizedGear(raw, index) {
   const gear = { id: String(raw?.id ?? index).slice(0, 60), kind, x: number(raw?.x, -1e6, 1e6, 60),
     y: number(raw?.y, -1e6, 1e6, 60), angle: number(raw?.angle, -1e6, 1e6, 0),
     teeth: Math.round(number(raw?.teeth, kind === 'rack' ? 4 : 12, 160, kind === 'internal' ? 56 : 24)),
-    module: number(raw?.module, 0.25, 12, 2), elevation: number(raw?.elevation, 0, 10000, 0),
+    module: number(raw?.module, 0.25, 12, 2), elevation: number(raw?.elevation, -10000, 10000, 0),
     floor: Math.round(number(raw?.floor, 0, maxGearFloor, 0)),
-    tilt: raw?.tilt === Math.PI / 2 ? Math.PI / 2 : 0, hand: raw?.hand === -1 ? -1 : 1,
+    axis: ['compound', 'rack', 'carrier'].includes(kind) ? 'Y' : shaftAxis(raw ?? {}),
+    flip: !['compound', 'rack', 'carrier'].includes(kind) && Boolean(raw?.flip ?? raw?.tilt), hand: raw?.hand === -1 ? -1 : 1,
     width: number(raw?.width, 1, 150, 12), material: Object.hasOwn(materials, raw?.material) ? raw.material : 'Steel' };
-  if (kind === 'compound') gear.secondary = Math.round(number(raw?.secondary, 12, 160, Math.max(12, Math.round(gear.teeth * .59))));
+  if (kind === 'compound') {
+    gear.floor = Math.min(maxGearFloor - 1, gear.floor);
+    gear.upperFloor = Math.round(number(raw?.upperFloor, gear.floor + 1, maxGearFloor, gear.floor + 1));
+    gear.secondary = Math.round(number(raw?.secondary, 12, 160, Math.max(12, Math.round(gear.teeth * .59))));
+  }
   if (kind === 'worm') gear.starts = Math.round(number(raw?.starts, 1, 8, 1));
   if (kind === 'rack') gear.travel = number(raw?.travel, -rackLength(gear) * .45, rackLength(gear) * .45, 0);
   if (kind === 'carrier') {
@@ -191,6 +198,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
       <button class="pcb-tool" data-action="floor-up" title="Next floor" aria-label="Floor up">↑</button>
       <button class="pcb-tool" data-action="wheel" aria-haspopup="menu" title="Right-click the layout or press M">Gear wheel</button>
     </div>
+    <small data-mechanical-floor-height></small>
     <div class="mechanical-drive">
       <button type="button" class="mechanical-knob" role="slider" aria-label="Rotation knob" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" title="Drag around the dial or use the arrow keys"><span></span></button>
       <div><button class="pcb-tool" data-action="source">Set selected as source</button>
@@ -242,18 +250,29 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
   let running = false, driveFrame, previousTime = 0, motionGears, drive, knobDrag;
   let graphicNodes = new Map(), clipNodes = [], bounds = [0, 0, 220, 140];
   const storage = 'citadela-mechanical-v1';
-  let activeFloor = 0;
+  let activeFloor = 0, heights = new Map(), hiddenFloors = new Set(), isolate = false;
   try { activeFloor = Math.round(number(Number(localStorage.getItem(storage + '.floor')), 0, maxGearFloor, 0)); } catch {}
+  try {
+    const visibility = JSON.parse(localStorage.getItem(storage + '.visibility'));
+    hiddenFloors = new Set(visibility?.hidden ?? []);
+    isolate = visibility?.isolate === true;
+  } catch {}
   const read = (name) => field(name).valueAsNumber;
   const chosen = () => gears.find((gear) => gear.id === selected);
   const assemblyOf = (id) => planetary.find((set) => membersOf(set).includes(id));
   const componentOf = (set, id) => set && planetaryMembers.find((key) => set[key] === id);
   const isPlanet = (id) => Boolean(assemblyOf(id)?.planets.includes(id));
-  const gearsOnFloor = (list = gears) => list.filter((gear) => gearFloor(gear) === activeFloor);
-  const buildDrive = (id) => buildGearDrive(gears, attachments, planetary, id);
+  const onFloor = (gear, floor) => gearFloor(gear) === floor || gear.kind === 'compound' && upperGearFloor(gear) === floor;
+  const stageOnFloor = (gear, floor = activeFloor) => gear.kind === 'compound' && upperGearFloor(gear) === floor ? 1 : 0;
+  const gearsOnFloor = () => gears.filter((gear) => onFloor(gear, activeFloor));
+  const partsOnFloor = (list = gears) => list.flatMap((gear) => stagesOf(gear, heights)).filter((gear) => gearFloor(gear) === activeFloor);
+  const floorsInUse = () => [...new Set([0, activeFloor, ...heights.keys(), ...gears.flatMap((gear) =>
+    gear.kind === 'compound' ? [gearFloor(gear), upperGearFloor(gear)] : [gearFloor(gear)])])];
+  const isVisible = (floor) => !hiddenFloors.has(floor) && (!isolate || floor === activeFloor);
+  const buildDrive = (id) => buildGearDrive(gears, attachments, planetary, id, heights);
   const options = () => ({ torque: number(read('torque'), 0, 1000, 2), rpm: number(read('rpm'), -12000, 12000, 300),
     friction: number(read('friction'), 0, 1, .08), overlay: field('overlay').checked, stressOnly: field('stress-only').checked });
-  const snapshot = () => ({ gears, sourceId, attachments, planetary, ...options() });
+  const snapshot = () => ({ gears, sourceId, attachments, planetary, mechanicalVersion: 2, floorHeights: Object.fromEntries(heights), ...options() });
   const save = () => { try { localStorage.setItem(storage, JSON.stringify(snapshot())); } catch { /* project archive remains available */ } };
   const actionButton = (action) => sidebar.querySelector(`[data-action="${action}"]`);
   const memberName = (gear) => {
@@ -266,7 +285,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
     radius(gear) + (gear.kind === 'internal' ? 3.6 : 1) * gear.module;
   function setBounds(next) { bounds = next; board.setAttribute('viewBox', bounds.join(' ')); }
   function fit() {
-    const visible = gearsOnFloor();
+    const visible = partsOnFloor();
     view3d?.fit();
     if (!visible.length) { setBounds([0, 0, 220, 140]); return; }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -295,7 +314,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
     const container = sidebar.querySelector('.mechanical-rates > div');
     const set = assemblyOf(selected), rpm = options().rpm;
     const first = set ? [set.sun, set.ring, set.carrier, ...set.planets] : [];
-    const order = [...gearsOnFloor(), ...gears.filter((gear) => gearFloor(gear) !== activeFloor)];
+    const order = [...gearsOnFloor(), ...gears.filter((gear) => !onFloor(gear, activeFloor))];
     if (first.length) order.sort((a, b) => {
       const priority = (gear) => { const index = first.indexOf(gear.id); return index < 0 ? first.length : index; };
       return priority(a) - priority(b);
@@ -310,7 +329,9 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
       row.dataset.speedGear = gear.id;
       if (group === set && member) row.dataset.speedMember = member;
       row.setAttribute('aria-current', gear.id === selected ? 'true' : 'false');
-      title.textContent = memberName(gear) + (badge ? ' · ' + badge : '') + (gearFloor(gear) === activeFloor ? '' : ` · F${gearFloor(gear) + 1}`);
+      title.textContent = memberName(gear) + (badge ? ' · ' + badge : '') +
+        (gear.kind === 'compound' ? ` · F${gearFloor(gear) + 1}–F${upperGearFloor(gear) + 1}` :
+          gearFloor(gear) === activeFloor ? '' : ` · F${gearFloor(gear) + 1}`);
       status.textContent = gear.kind === 'rack' ? `${Math.abs(value * Math.PI / 30).toFixed(1)} mm/s · ${value < 0 ? 'Left' : value > 0 ? 'Right' : 'Stopped'}` :
         `${Math.abs(value).toFixed(1)} RPM · ${role === 'fixed' ? 'Fixed' : value < 0 ? 'CCW' : value > 0 ? 'CW' : 'Stopped'}`;
       row.append(title, status);
@@ -365,10 +386,12 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
   }
   function draw() {
     const turning = motionGears ?? gears, settings = options();
-    const links = gearConnections(turning, attachments);
+    const links = gearConnections(turning, attachments, heights);
     const contacts = gearContacts(turning, settings.torque, settings.rpm, settings.friction, links);
     if (view3d && !model.hidden && !panel.hidden) view3d.update(turning, selected, settings.overlay ? contacts : [],
-      { stressOnly: settings.stressOnly, floor: activeFloor, links: links.filter(({ mode }) => mode === 'shaft') });
+      { stressOnly: settings.stressOnly, floor: activeFloor, links, heights, floors: floorsInUse(), isVisible });
+    sidebar.querySelector('[data-mechanical-floor-height]').textContent =
+      `${floorHeight(heights, activeFloor).toFixed(1)} mm${!isVisible(activeFloor) ? ' · Hidden' : isolate ? ' · Isolated' : ''}`;
     if (model.hidden) {
       graphicNodes = new Map(); clipNodes = [];
       board.replaceChildren();
@@ -381,9 +404,9 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
         defs.append(material);
       }
       board.append(defs, svg('rect', { x: -1100000, y: -1100000, width: 2200000, height: 2200000, fill: 'url(#gear-grid)' }));
-      const visible = gearsOnFloor(turning).sort((a, b) => Number(b.kind === 'carrier') - Number(a.kind === 'carrier'));
+      const visible = isVisible(activeFloor) ? partsOnFloor(turning).sort((a, b) => Number(b.kind === 'carrier') - Number(a.kind === 'carrier')) : [];
       for (const gear of visible) {
-        const g = svg('g', { transform: gearTransform(gear), 'data-gear': gear.id, 'data-floor': activeFloor + 1 });
+        const g = svg('g', { transform: gearTransform(gear), 'data-gear': gear.id, 'data-floor': activeFloor + 1, 'data-stage': gear.stage });
         const assembly = assemblyOf(gear.id), member = componentOf(assembly, gear.id);
         if (assembly) g.dataset.planetPart = member || 'planet';
         const ink = { fill: 'url(#gear-finish-' + gear.material + ')',
@@ -391,9 +414,6 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
         const outline = gear.kind === 'internal' ? svg('path', { d: ringPath(gear), 'fill-rule': 'evenodd', ...ink }) :
           svg('polygon', { points: toothPath(gear), ...ink });
         g.append(outline);
-        if (gear.kind === 'compound') {
-          g.append(svg('polygon', { points: toothPath(stagesOf(gear)[1]), ...ink, 'stroke-width': '.8', opacity: '.85' }));
-        }
         if (gear.kind !== 'rack' && gear.kind !== 'carrier') {
           g.append(svg('circle', { r: radius(gear), fill: 'none', stroke: '#d3f0e9', 'stroke-width': '.4', 'stroke-dasharray': '1 1' }));
           if (gear.bore > 0) g.append(svg('circle', { r: gear.bore / 2, fill: '#e8f4f1', stroke: '#1e5554', 'stroke-width': '.6' }));
@@ -415,7 +435,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
         // The visible carrier arms follow the same pose as the plate.
         clipNodes.push({ clip: overlay, id: carrier.id });
       }
-      if (settings.overlay) for (const [index, pair] of contacts.entries()) {
+      if (settings.overlay && isVisible(activeFloor)) for (const [index, pair] of contacts.entries()) {
         if (gearFloor(pair.a) !== activeFloor) continue;
         const { segments } = gearContactOutlines(pair);
         for (const [side, { gear, pitch, spread, edges }] of segments.entries()) {
@@ -450,7 +470,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
   }
   function inspect() {
     const selection = field('partner').value;
-    const choices = gears.map((gear) => ({ id: gear.id, floor: gearFloor(gear), label: gear.kind === 'carrier' ? 'Carrier' :
+    const choices = gears.map((gear) => ({ id: gear.id, floor: onFloor(gear, activeFloor) ? activeFloor : gearFloor(gear), label: gear.kind === 'carrier' ? 'Carrier' :
       `${memberName(gear)} · ${gearTypes[gear.kind]} · ${gear.teeth} teeth` }));
     field('gear').replaceChildren(...choices.filter(({ floor }) => floor === activeFloor).map(({ id, label }) => new Option(label, id)));
     field('partner').replaceChildren(new Option('Choose a gear', ''), ...choices.filter(({ id }) => id !== selected)
@@ -466,13 +486,13 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
     actionButton('floor-down').disabled = activeFloor <= 0;
     if (gear) field('gear').value = gear.id;
     for (const name of ['kind', 'teeth', 'module', 'width', 'bore', 'material', 'secondary', 'starts', 'hand']) {
-      field(name).disabled = !gear || Boolean(assembly && name !== 'material');
+      field(name).disabled = !gear || (name === 'kind' ? gear.kind === 'carrier' : Boolean(assembly && name !== 'material'));
       if (gear && gear[name] !== undefined) field(name).value = gear[name];
     }
     const show = { compound: gear?.kind === 'compound', worm: gear?.kind === 'worm',
       hand: ['helical', 'herringbone', 'double', 'spiral', 'zerol', 'spiral-miter', 'crossed'].includes(gear?.kind) };
     for (const label of sidebar.querySelectorAll('[data-gear-field]')) if (Object.hasOwn(show, label.dataset.gearField)) label.hidden = !show[label.dataset.gearField];
-    if (gear?.kind !== 'compound') field('mesh-stage').value = '0';
+    field('mesh-stage').value = String(gear ? stageOnFloor(gear) : 0);
     field('bore').disabled ||= ['internal', 'rack'].includes(gear?.kind);
     field('teeth').disabled ||= gear?.kind === 'worm';
     updatePartner();
@@ -480,7 +500,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
   function updatePartner() {
     const gear = chosen(), partner = gears.find(({ id }) => id === field('partner').value);
     actionButton('link').disabled = !field('partner').value || !gear;
-    actionButton('shaft').disabled = !partner || !gear || gearFloor(gear) === gearFloor(partner);
+    actionButton('shaft').disabled = !partner || !gear || stagesOf(partner, heights).every((stage) => gearFloor(stage) === activeFloor);
   }
   function goFloor(next, id) {
     const previous = activeFloor;
@@ -493,10 +513,11 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
       [{ opacity: .7, translate: `0 ${previous < activeFloor ? 5 : -5}px` }, { opacity: 1, translate: 'none' }],
       { duration: 180, easing: 'ease-out' });
   }
-  function selectGear(id) {
+  function selectGear(id, floor = activeFloor) {
     const gear = gears.find((item) => item.id === id);
     if (!gear) return;
-    if (gearFloor(gear) !== activeFloor) { goFloor(gearFloor(gear), id); return; }
+    if (!onFloor(gear, floor)) floor = gearFloor(gear);
+    if (floor !== activeFloor) { goFloor(floor, id); return; }
     selected = id; inspect(); draw();
   }
   function createCarrier(sun, orbit, angle, id) {
@@ -524,6 +545,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
   }
   function load(data) {
     halt(false);
+    heights = restoreFloorHeights(data?.floorHeights);
     const byId = new Map();
     gears = Array.isArray(data?.gears) ? data.gears.map(normalizedGear).filter((gear) => {
       if (byId.has(gear.id)) return false;
@@ -537,11 +559,26 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
       byId.set(id, carrier); gears.push(carrier);
       planetary.push({ sun: sun.id, ring: ring.id, carrier: id, planets: planets.map((gear) => gear.id), fixed: 'carrier', input: 'sun', output: 'ring' });
     }
+    attachments = Array.isArray(data?.attachments) ? data.attachments.filter((link) => link && link.a !== link.b &&
+      byId.has(link.a) && byId.has(link.b) && (link.kind === 'shaft' || [0, 1].includes(link.stageA) && [0, 1].includes(link.stageB))) : [];
+    if (data?.mechanicalVersion !== 2) {
+      for (const link of [...attachments]) {
+        if (link.kind === 'shaft') continue;
+        const base = byId.get(link.a), target = byId.get(link.b);
+        const [compound, peer] = link.stageA === 1 ? [base, target] : link.stageB === 1 ? [target, base] : [];
+        if (compound?.kind === 'compound' && peer.kind !== 'compound' && !assemblyOf(peer.id) &&
+            gearFloor(peer) === gearFloor(compound) && Math.abs(peer.elevation - compound.elevation - compound.width - compound.module) < .01) {
+          peer.floor = upperGearFloor(compound);
+          peer.elevation = 0;
+        }
+        if (!assemblyOf(target.id) && gearDriveKind(base, target) === 'bevel') {
+          try { attachmentFor(base, target, false, link.stageA, link.stageB); } catch { /* Leave unsupported legacy placement editable. */ }
+        }
+      }
+    }
     selected = gearsOnFloor()[0]?.id;
     const canDrive = (gear) => gear.kind !== 'rack' && !isPlanet(gear.id) && !isFixed(gear.id);
     sourceId = gears.find((gear) => gear.id === data?.sourceId && canDrive(gear))?.id ?? gears.find(canDrive)?.id;
-    attachments = Array.isArray(data?.attachments) ? data.attachments.filter((link) => link && link.a !== link.b &&
-      byId.has(link.a) && byId.has(link.b) && (link.kind === 'shaft' || [0, 1].includes(link.stageA) && [0, 1].includes(link.stageB))) : [];
     for (const [name, fallback] of [['torque', 2], ['rpm', 300], ['friction', .08]]) field(name).value = Number.isFinite(data?.[name]) ? data[name] : fallback;
     field('overlay').checked = data?.overlay !== false;
     field('stress-only').checked = data?.stressOnly === true;
@@ -557,50 +594,110 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
   }
   function resizeTeeth(gear, count) {
     if (gear.kind === 'worm' || assemblyOf(gear.id)) return;
-    const prior = gearConnections(gears, attachments).filter(({ first, second, mode }) =>
-      (first === gear || second === gear) && mode !== 'rack' && mode !== 'shaft');
-    Object.assign(gear, normalizedGear({ ...gear, teeth: number(count, gear.kind === 'rack' ? 4 : 12, 160, gear.teeth) }, 0));
-    for (const { a, b, first, second, mode } of prior) {
-      const peer = first === gear ? second : first, main = first === gear ? a : b, other = first === gear ? b : a;
-      const current = stagesOf(gear)[main.stage];
-      const angle = Math.atan2(peer.y - gear.y, peer.x - gear.x), distance = gearSpacing(current, other, mode);
-      moveGear(peer, gear.x + Math.cos(angle) * distance - peer.x, gear.y + Math.sin(angle) * distance - peer.y);
-      if (!assemblyOf(peer.id)) setPhase(gear, peer, current, other, angle, mode);
-    }
+    return updateGear(gear, { teeth: number(count, gear.kind === 'rack' ? 4 : 12, 160, gear.teeth) });
+  }
+  function stepTeeth(gear, amount) {
+    if (stageOnFloor(gear) === 1) return updateGear(gear, { secondary: gear.secondary + amount });
+    return resizeTeeth(gear, gear.teeth + amount);
   }
   function setPhase(base, target, a, b, theta, mode) {
     if (mode === 'rack' || mode === 'worm') return;
     const sign = mode === 'internal' ? 1 : -1;
     const pitch = 2 * Math.PI / b.teeth;
-    const contact = mode === 'internal' && a.kind !== 'internal' ? theta + Math.PI : theta;
-    const phase = contact + (mode === 'internal' ? 0 : Math.PI) + pitch / 2 + sign * (base.angle - contact) * a.teeth / b.teeth;
+    let first = mode === 'internal' && a.kind !== 'internal' ? theta + Math.PI : theta;
+    let second = first + (mode === 'internal' ? 0 : Math.PI);
+    if (mode === 'bevel') {
+      const localAngle = (gear, mate) => {
+        const [x, y, z] = shaftVector(gear), [dx, dy, dz] = shaftVector(mate);
+        // Express the other shaft in the gear's own XZ plane using the same basis as the 3D pose.
+        if (y === -1) return Math.atan2(-dx, dz);
+        return Math.atan2(dx * (1 - x * x / (1 + y)) - dy * x - dz * x * z / (1 + y),
+          dz * (1 - z * z / (1 + y)) - dy * z - dx * x * z / (1 + y));
+      };
+      first = localAngle(a, b); second = localAngle(b, a);
+    }
+    const phase = second + pitch / 2 + sign * (base.angle - first) * a.teeth / b.teeth;
     target.angle = phase + Math.round((target.angle - phase) / pitch) * pitch;
   }
-  function attachmentFor(base, target, newPart = false) {
-    if (gearFloor(base) !== gearFloor(target)) throw new Error('Mesh gears on the same floor, or link their shafts across floors.');
+  function attachmentFor(base, target, newPart = false, stageA = stageOnFloor(base), stageB) {
     if (isPlanet(base.id) || assemblyOf(target.id)) throw new Error('Choose a fixed-axis gear as the part to position.');
-    const a = stagesOf(base)[Number(field('mesh-stage').value)] ?? stagesOf(base)[0], b = stagesOf(target)[0];
+    const a = stagesOf(base, heights)[stageA];
+    const b = stagesOf(target, heights)[stageB ?? stageOnFloor(target, a && gearFloor(a))];
+    if (!a || !b || gearFloor(a) !== gearFloor(b)) throw new Error('Mesh gears on the same floor, or link their shafts across floors.');
     const type = gearDriveKind(a, b);
     if (!type || Math.abs(a.module - b.module) > .001) throw new Error('Choose a compatible gear with the same module.');
     if (type === 'internal' && Math.abs(a.teeth - b.teeth) < 8) throw new Error('A ring gear needs at least eight more teeth than its pinion.');
     if (type === 'internal' && (a.kind === 'internal' ? a.teeth < b.teeth : b.teeth < a.teeth)) throw new Error('The ring must be larger than its pinion.');
+    const axisA = shaftAxis(a), axisB = shaftAxis(b);
+    const perpendicular = ['bevel', 'worm', 'face', 'crossed'].includes(type);
+    const axis = perpendicular ? axisB !== axisA ? axisB : axisA === 'Y' ? 'X' : 'Y' : 'Y';
+    if (!perpendicular && axisA !== 'Y' || axis !== 'Y' && ['compound', 'rack'].includes(target.kind)) {
+      throw new Error('This mesh needs a different shaft orientation.');
+    }
+    b.axis = axis;
     const spacing = gearSpacing(a, b, type);
     let theta = type === 'rack' ? (a.kind === 'rack' ? -1 : 1) * Math.PI / 2 : Math.atan2(target.y - base.y, target.x - base.x);
     if (newPart && type !== 'rack') {
       const candidates = [0, 2, -2, 1, -1, 3, -3, 4, -4, 5, -5, 6].map((index) => index * Math.PI / 6);
-      theta = candidates.find((option) => gears.every((gear) => gear === base || gearFloor(gear) !== gearFloor(base) ||
-        Math.abs(gear.elevation + gearFloor(gear) * floorPitch - a.elevation) >= gear.width ||
+      theta = candidates.find((option) => partsOnFloor().every((gear) => gear.id === base.id || gearFloor(gear) !== gearFloor(a) ||
+        Math.abs(gear.elevation - a.elevation) >= gear.width ||
         Math.hypot(base.x + spacing * Math.cos(option) - gear.x, base.y + spacing * Math.sin(option) - gear.y) >=
         radius(target) + radius(gear) - gear.module)) ?? candidates[0];
     }
-    target.x = base.x + (a.travel ?? 0) + Math.cos(theta) * spacing;
-    target.y = base.y + Math.sin(theta) * spacing;
-    target.elevation = a.elevation - gearFloor(base) * floorPitch;
-    target.tilt = ['bevel', 'worm', 'face', 'crossed'].includes(type) ? (base.tilt ? 0 : Math.PI / 2) : base.tilt;
+    let x = base.x + (a.travel ?? 0) + Math.cos(theta) * spacing, y = base.y + Math.sin(theta) * spacing, elevation = a.elevation;
+    if (type === 'bevel') {
+      const [ax, ay, az] = bevelApex(a, b), [vx, vy, vz] = shaftVector(b), size = radius(a);
+      x = ax - vx * size; y = az - vz * size; elevation = ay - vy * size;
+    }
+    if (b.stage === 1 && Math.abs(elevation - b.elevation) > .01) throw new Error('Align both stages to the same height before meshing.');
+    Object.assign(target, { x, y, axis });
+    if (b.stage === 0) target.elevation = elevation - floorHeight(heights, gearFloor(b));
     if (target.kind === 'rack') target.travel = 0;
     setPhase(base, target, a, b, theta, type);
     attachments = attachments.filter(({ a, b }) => !(a === base.id && b === target.id || a === target.id && b === base.id));
     attachments.push({ a: base.id, b: target.id, stageA: a.stage, stageB: b.stage });
+  }
+  function updateGear(gear, changes, orient = false) {
+    const touches = ({ a, b }) => a === gear.id || b === gear.id;
+    const prior = gearConnections(gears, attachments, heights).filter(({ first, second }) => first === gear || second === gear);
+    const set = assemblyOf(gear.id);
+    if (set && changes.kind !== undefined && changes.kind !== gear.kind) {
+      planetary = planetary.filter((assembly) => assembly !== set);
+    }
+    const next = normalizedGear({ ...gear, ...changes }, 0);
+    for (const key of ['travel', 'secondary', 'starts', 'upperFloor', 'orbitRadius', 'pinHeight']) if (!(key in next)) delete gear[key];
+    Object.assign(gear, next);
+    if (gear.kind === 'rack' && sourceId === gear.id) sourceId = gears.find(({ id, kind }) => kind !== 'rack' && !isPlanet(id) && !isFixed(id))?.id;
+    const formerlyLinked = new Set(prior.map(({ first, second }) => (first === gear ? second : first).id));
+    const fits = ({ a, b }) => gearConnections(gears, attachments, heights).some(({ first, second }) =>
+      first.id === a && second.id === b || first.id === b && second.id === a);
+    const pending = attachments.filter(touches);
+    for (const { first, second, a, b, mode } of prior) {
+      const peer = first === gear ? second : first;
+      if (pending.some((link) => link.a === peer.id || link.b === peer.id)) continue;
+      pending.push({ a: gear.id, b: peer.id, stageA: first === gear ? a.stage : b.stage,
+        stageB: first === gear ? b.stage : a.stage, kind: mode === 'shaft' ? 'shaft' : undefined });
+    }
+    for (const link of pending) {
+      if (fits(link)) continue;
+      const forward = link.a === gear.id;
+      const peer = gears.find(({ id }) => id === (forward ? link.b : link.a));
+      if (peer && formerlyLinked.has(peer.id) && link.kind !== 'shaft' && !assemblyOf(peer.id)) {
+        const original = { ...peer };
+        try {
+          attachmentFor(gear, peer, false, forward ? link.stageA : link.stageB, forward ? link.stageB : link.stageA);
+          if (fits(link)) continue;
+        } catch { /* The new gear can still be placed and edited independently. */ }
+        Object.assign(peer, original);
+      }
+      attachments = attachments.filter((item) => !(item.a === gear.id && item.b === peer?.id || item.b === gear.id && item.a === peer?.id));
+    }
+    const lost = pending.filter((link) => !fits(link)).length;
+    if (!onFloor(gear, activeFloor)) goFloor(gearFloor(gear), gear.id);
+    const messages = [];
+    if (set && !assemblyOf(gear.id)) messages.push('Planetary constraints released. The parts are still in the layout.');
+    if (lost) messages.push(`${orient ? 'Gear rotated.' : 'Gear updated.'} Released ${lost} incompatible connection${lost === 1 ? '' : 's'}.`);
+    return messages.join(' ');
   }
   function moveGear(gear, dx, dy) {
     const set = assemblyOf(gear.id), ids = set && new Set(membersOf(set));
@@ -609,9 +706,13 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
     }
   }
   function moveToFloor(gear, offset) {
-    const next = gearFloor(gear) + offset;
+    const upper = stageOnFloor(gear) === 1;
+    const next = activeFloor + offset;
     if (next < 0 || next > maxGearFloor) return;
+    if (gear.kind === 'compound' && (upper ? next <= gearFloor(gear) : upperGearFloor(gear) + offset > maxGearFloor)) return;
     halt();
+    if (upper) { gear.upperFloor = next; goFloor(next, gear.id); save(); return; }
+    if (gear.kind === 'compound') gear.upperFloor += offset;
     const set = assemblyOf(gear.id), ids = set && new Set(membersOf(set));
     for (const part of ids ? gears.filter(({ id }) => ids.has(id)) : [gear]) part.floor = next;
     goFloor(next, gear.id); save();
@@ -627,13 +728,15 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
     if (resume) startMotor();
   }
   function linkShafts(base, target) {
-    if (!target || target === base || gearFloor(base) === gearFloor(target)) throw new Error('Choose a second gear on another floor.');
-    if (base.kind === 'rack' || target.kind === 'rack' || base.tilt || target.tilt || isPlanet(base.id) || isPlanet(target.id)) {
+    const a = stagesOf(base, heights)[stageOnFloor(base)];
+    const b = target && stagesOf(target, heights).find((stage) => gearFloor(stage) !== gearFloor(a));
+    if (!b || target === base) throw new Error('Choose a second gear on another floor.');
+    if (base.kind === 'rack' || target.kind === 'rack' || shaftAxis(a) !== 'Y' || shaftAxis(b) !== 'Y' || isPlanet(base.id) || isPlanet(target.id)) {
       throw new Error('Link two upright gears or carriers on fixed shafts.');
     }
     moveGear(target, base.x - target.x, base.y - target.y);
     attachments = attachments.filter(({ a, b }) => !(a === base.id && b === target.id || a === target.id && b === base.id));
-    attachments.push({ a: base.id, b: target.id, kind: 'shaft' });
+    attachments.push({ a: base.id, b: target.id, kind: 'shaft', stageA: a.stage, stageB: b.stage });
   }
   const position = (event) => new DOMPoint(event.clientX, event.clientY).matrixTransform(board.getScreenCTM().inverse());
   let contextStart;
@@ -703,26 +806,31 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
     if (assemblyOf(gear.id)) return;
     if (running) halt();
     selected = gear.id;
-    resizeTeeth(gear, gear.teeth - Math.sign(event.deltaY));
+    stepTeeth(gear, -Math.sign(event.deltaY));
     inspect(); draw(); save();
   }, { passive: false });
   sidebar.addEventListener('change', (event) => {
     const name = event.target.name, gear = chosen();
     if (name === 'partner') { updatePartner(); return; }
     if (name?.startsWith('planet-')) { setRole(name.slice(7), event.target.value); return; }
-    if (['new-kind', 'mesh-stage'].includes(name)) return;
+    if (name === 'new-kind') return;
+    if (name === 'mesh-stage' && gear?.kind === 'compound') {
+      goFloor(field(name).value === '1' ? upperGearFloor(gear) : gearFloor(gear), gear.id);
+      return;
+    }
     if (name === 'gear') { selected = field('gear').value; inspect(); draw(); return; }
     if (running && ['teeth', 'kind', 'module', 'width', 'bore', 'material', 'secondary', 'starts', 'hand'].includes(name)) halt();
-    if (gear && name === 'teeth') resizeTeeth(gear, read(name));
-    if (gear && ['kind', 'module', 'width', 'bore', 'material', 'secondary', 'starts', 'hand'].includes(name)) {
-      const value = ['kind', 'material'].includes(name) ? field(name).value : name === 'hand' ? Number(field(name).value) : read(name);
-      const next = normalizedGear({ ...gear, [name]: value }, 0);
-      for (const key of ['travel', 'secondary', 'starts']) if (!(key in next)) delete gear[key];
-      Object.assign(gear, next);
-      if (gear.kind === 'rack' && sourceId === gear.id) sourceId = gears.find(({ kind }) => kind !== 'rack')?.id;
+    let notice;
+    if (gear && name === 'teeth') notice = resizeTeeth(gear, read(name));
+    if (gear && ['kind', 'secondary'].includes(name) && gear.kind !== 'carrier') {
+      notice = updateGear(gear, { [name]: name === 'kind' ? field(name).value : read(name) });
+    } else if (gear && ['module', 'width', 'bore', 'material', 'starts', 'hand'].includes(name)) {
+      const value = name === 'material' ? field(name).value : name === 'hand' ? Number(field(name).value) : read(name);
+      Object.assign(gear, normalizedGear({ ...gear, [name]: value }, 0));
     }
     if (running && !options().rpm) halt();
     inspect(); draw(); save();
+    if (notice) output.textContent = notice;
   });
   let dialAngle = 0;
   function turnKnob(delta, dragging = false) {
@@ -772,17 +880,41 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
     if (action === 'wheel') { showWheel(); return; }
     if (action === 'role') { setRole(data.role, data.member); return; }
     if (action === 'floor-up' || action === 'floor-down') { goFloor(activeFloor + (action === 'floor-up' ? 1 : -1)); return; }
+    if (['floor-hide', 'floor-show', 'floor-isolate', 'floor-show-all'].includes(action)) {
+      if (action === 'floor-hide') hiddenFloors.add(activeFloor);
+      if (action === 'floor-show' || action === 'floor-isolate') hiddenFloors.delete(activeFloor);
+      if (action === 'floor-isolate') isolate = true;
+      if (action === 'floor-show-all') { hiddenFloors.clear(); isolate = false; }
+      try { localStorage.setItem(storage + '.visibility', JSON.stringify({ hidden: [...hiddenFloors], isolate })); } catch {}
+      draw(); return;
+    }
+    if (action === 'floor-heights') {
+      hiddenFloors.delete(activeFloor);
+      if (model.hidden) await perform('view');
+      else draw();
+      model.querySelector(`[data-floor-handle="${activeFloor + 1}"]`)?.focus();
+      return;
+    }
     if (base && (action === 'move-up' || action === 'move-down')) {
       moveToFloor(base, action === 'move-up' ? 1 : -1); return;
     }
-    if (action === 'properties') {
-      const fieldToFocus = assemblyOf(selected) ? field('material') : field('teeth');
+    if (action === 'properties' || action === 'gear-type') {
+      const fieldToFocus = action === 'gear-type' ? field('kind') : assemblyOf(selected) ? field('material') : field('teeth');
       fieldToFocus.scrollIntoView({ block: 'nearest' });
       fieldToFocus.focus({ preventScroll: true }); return;
     }
+    if (base && ['axis-y', 'axis-x', 'axis-z', 'axis-flip', 'phase-plus', 'phase-minus'].includes(action)) {
+      halt();
+      let notice;
+      if (action.startsWith('phase-')) rotate(base, (action === 'phase-plus' ? 15 : -15) * radians);
+      else notice = updateGear(base, action === 'axis-flip' ? { flip: !base.flip } : { axis: action.at(-1).toUpperCase() }, true);
+      inspect(); draw(); save();
+      if (notice) output.textContent = notice;
+      return;
+    }
     if (base && (action === 'teeth-more' || action === 'teeth-fewer')) {
       halt();
-      resizeTeeth(base, base.teeth + (action === 'teeth-more' ? 1 : -1)); inspect(); draw(); save(); return;
+      stepTeeth(base, action === 'teeth-more' ? 1 : -1); inspect(); draw(); save(); return;
     }
     if (action === 'view') {
       const next = model.hidden;
@@ -791,6 +923,12 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
           select: selectGear,
           menu: showWheel,
           floor: (delta) => goFloor(activeFloor + delta),
+          selectFloor: (floor) => { if (floor !== activeFloor) goFloor(floor); },
+          height: (floor, value) => {
+            heights = setFloorHeight(heights, floorsInUse(), floor, value);
+            draw();
+          },
+          saveHeight: save,
           move(gear, dx, dy) {
             if (running) halt();
             const actual = gears.find(({ id }) => id === gear.id);
@@ -804,8 +942,9 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
           teeth(gear, delta) {
             if (assemblyOf(gear.id)) return;
             if (running) halt();
-            selected = gear.id; const actual = chosen(); if (!actual) return;
-            resizeTeeth(actual, actual.teeth + delta); inspect(); draw(); save();
+            selectGear(gear.id, gearFloor(gear));
+            const actual = chosen(); if (!actual) return;
+            stepTeeth(actual, delta); inspect(); draw(); save();
           },
         });
         board.toggleAttribute('hidden', next);
@@ -830,7 +969,7 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
         if (!gears.length) throw new Error('Add a gear before sending it to CNC Designer.');
         const parts = motionGears ?? gears;
         if (action === 'send') sendToDesigner?.(structuredClone(parts));
-        else await sendToModel?.(gearModelAssets(parts, gearOutline));
+        else await sendToModel?.(gearModelAssets(parts, gearOutline, heights, gearConnections(parts, attachments, heights)));
       } catch (error) { output.textContent = error.message; }
       return;
     }
@@ -861,6 +1000,15 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
       planetary.push({ sun: sun.id, ring: ring.id, carrier: carrier.id, planets: planets.map(({ id }) => id),
         fixed: 'ring', input: 'sun', output: 'carrier' });
       gears.push(ring, sun, ...planets, carrier); selected = sun.id; sourceId = sun.id; fit();
+    }
+    if (action === 'right-angle') {
+      halt();
+      const edge = partsOnFloor().reduce((x, part) => Math.max(x, part.x + extent(part)), 90);
+      const driver = normalizedGear({ id: crypto.randomUUID(), kind: 'miter', floor: activeFloor,
+        x: edge + 85, y: base?.y ?? 70, axis: 'Y' }, 0);
+      const outputGear = normalizedGear({ ...driver, id: crypto.randomUUID(), axis: 'X' }, 0);
+      attachmentFor(driver, outputGear, true);
+      gears.push(driver, outputGear); selected = driver.id; sourceId = driver.id; fit();
     }
     if (['link', 'shaft'].includes(action) && base) {
       halt();
@@ -897,6 +1045,9 @@ export function createMechanicalStudio(panel, sendToDesigner, sendToModel) {
   const wheel = installMechanicalWheel(panel, () => model.hidden ? board : model.querySelector('canvas'), perform, (action) => {
     const gear = chosen(), assembly = gear && assemblyOf(gear.id);
     if (action === 'roles') return Boolean(assembly);
+    if (action === 'gear-type') return Boolean(gear && gear.kind !== 'carrier');
+    if (action.startsWith('axis-')) return Boolean(gear && !assembly && !['rack', 'compound', 'carrier'].includes(gear.kind));
+    if (action.startsWith('phase-')) return Boolean(gear && gear.kind !== 'rack' && !isFixed(gear.id));
     if (action === 'floor-up' || action === 'move-up') return activeFloor < maxGearFloor && (action === 'floor-up' || Boolean(gear));
     if (action === 'floor-down' || action === 'move-down') return activeFloor > 0 && (action === 'floor-down' || Boolean(gear));
     if (action === 'teeth-more' || action === 'teeth-fewer') return Boolean(gear && !assembly && gear.kind !== 'worm');

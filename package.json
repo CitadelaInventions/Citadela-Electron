@@ -1,11 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.76.0",
+  "version": "0.77.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Planetary gears orbit with the carrier and support selectable fixed, input, and output members.",
-    "Mechanical shows speed and direction for each gear, supports multiple floors, and can link shafts across floors.",
-    "The animated gear wheel opens in 2D and 3D for planetary roles, floors, and gear edits."
+    "Drag Mechanical floors vertically in 3D and their shafts follow. Hide, show, and isolate floors through the gear wheel.",
+    "Compound gears put their smaller stage on a separate upper floor. Change gear types and keep compatible meshes.",
+    "Use the gear wheel to orient shafts and add a right-angle miter drive between the Y and X axes."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

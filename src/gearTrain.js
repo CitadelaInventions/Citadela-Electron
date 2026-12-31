@@ -1,3 +1,5 @@
+import { floorHeight, maxGearFloor } from './gearFloors.js';
+
 export const gearTypes = {
   spur: 'Spur gear', idler: 'Idler / reversing gear', helical: 'Helical gear',
   double: 'Double helical gear', herringbone: 'Herringbone gear', internal: 'Internal ring gear',
@@ -7,20 +9,31 @@ export const gearTypes = {
   crown: 'Crown / face gear', crossed: 'Crossed helical gear',
 };
 export const pitchRadius = ({ teeth, module }) => teeth * module / 2;
-export const floorPitch = 28;
-export const maxGearFloor = 63;
+export { floorPitch, maxGearFloor } from './gearFloors.js';
 export const gearFloor = (gear) => gear.floor ?? 0;
-export const gearHeight = (gear) => gearFloor(gear) * floorPitch + (gear.elevation ?? 0);
+export const gearHeight = (gear, heights) => floorHeight(heights, gearFloor(gear)) + (gear.elevation ?? 0);
+export const upperGearFloor = (gear) => gear.upperFloor ?? Math.min(maxGearFloor, gearFloor(gear) + 1);
+export const shaftAxis = (gear) => ['X', 'Y', 'Z'].includes(gear.axis) ? gear.axis : gear.tilt ? 'X' : 'Y';
+export function shaftVector(gear) {
+  const sign = gear.flip ? -1 : 1, axis = shaftAxis(gear);
+  return [axis === 'X' ? sign : 0, axis === 'Y' ? sign : 0, axis === 'Z' ? sign : 0];
+}
 const bevels = new Set(['bevel', 'spiral', 'zerol', 'miter', 'spiral-miter']);
 const spiralTypes = new Set(['spiral', 'spiral-miter']), miterTypes = new Set(['miter', 'spiral-miter']);
 const special = new Set([...bevels, 'worm', 'worm-wheel', 'crown', 'crossed']);
 export const straightProfiles = new Set(['spur', 'idler', 'internal', 'compound', 'rack', 'carrier']);
 const styleOf = (gear) => gear.kind ?? 'spur';
 
-export function stagesOf(gear) {
-  const first = { ...gear, stage: 0, elevation: gearHeight(gear) };
+export function stagesOf(gear, heights) {
+  const first = { ...gear, stage: 0, elevation: gearHeight(gear, heights) };
   if (gear.kind !== 'compound') return [first];
-  return [first, { ...first, teeth: gear.secondary, kind: 'spur', stage: 1, elevation: first.elevation + gear.width + gear.module }];
+  const floor = upperGearFloor(gear);
+  return [first, { ...first, floor, teeth: gear.secondary, kind: 'spur', stage: 1, elevation: floorHeight(heights, floor) }];
+}
+
+export function bevelApex(gear, mate) {
+  const radius = pitchRadius(mate), [x, y, z] = shaftVector(gear);
+  return [gear.x + x * radius, gear.elevation + y * radius, gear.y + z * radius];
 }
 
 export function rackLength(gear) { return gear.teeth * Math.PI * gear.module; }
@@ -32,6 +45,10 @@ export function circleOutline(radius, count = 96) {
 }
 export function carrierExtent(gear) { return gear.orbitRadius + gear.module * 2.8; }
 export function gearContactPitch({ a, b, mode }) {
+  if (mode === 'bevel') {
+    const [x, , z] = shaftVector(b), radius = pitchRadius(a);
+    return { x: a.x - x * radius, y: a.y - z * radius };
+  }
   const rack = a.kind === 'rack' ? a : b.kind === 'rack' ? b : null;
   if (rack) return { x: (rack === a ? b : a).x, y: rack.y };
   const dx = b.x - a.x, dy = b.y - a.y;
@@ -95,23 +112,34 @@ function twoStageMesh(a, b, fixture) {
   if (mode === 'rack') {
     const rack = a.kind === 'rack' ? a : b, pinion = rack === a ? b : a;
     const travel = rack.travel ?? 0;
-    if (axial <= .01 || Math.abs(pinion.x - rack.x - travel) >= rackLength(rack) / 2 ||
+    if (shaftAxis(pinion) !== 'Y' || axial <= .01 || Math.abs(pinion.x - rack.x - travel) >= rackLength(rack) / 2 ||
         Math.abs(Math.abs(rack.y - pinion.y) - expected) > a.module * .25) return null;
     const sign = rack.y > pinion.y ? -1 : 1;
     const motion = sign * pitchRadius(pinion);
     return { mode, ratio: a === pinion ? motion : 1 / motion, a, b, overlap: axial };
   }
-  if (Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - expected) > a.module * .25) return null;
+  const parallel = shaftAxis(a) === shaftAxis(b);
+  if (mode === 'bevel') {
+    if (parallel || !fixture) return null;
+    const one = bevelApex(a, b), two = bevelApex(b, a);
+    if (Math.hypot(...one.map((value, i) => value - two[i])) > a.module * .25) return null;
+  } else {
+    if (Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - expected) > a.module * .25) return null;
+    const perpendicular = ['worm', 'face', 'crossed'].includes(mode);
+    if (perpendicular === parallel || !perpendicular && shaftAxis(a) !== 'Y') return null;
+  }
   if (!fixture && (special.has(a.kind) || special.has(b.kind))) return null;
   if (!fixture && axial <= .01) return null;
   const teethA = a.kind === 'worm' ? a.starts : a.teeth, teethB = b.kind === 'worm' ? b.starts : b.teeth;
-  const ratio = (mode === 'internal' ? 1 : -1) * teethA / teethB;
+  const action = mode === 'internal' ? 1 : -1;
+  const facing = parallel && Boolean(a.flip) !== Boolean(b.flip) ? -1 : 1;
+  const ratio = action * facing * teethA / teethB;
   return { mode, ratio, a, b, overlap: axial > .01 ? axial : Math.min(a.width, b.width) };
 }
 
-export function gearConnections(gears, attachments = []) {
+export function gearConnections(gears, attachments = [], heights) {
   const links = new Map(attachments.map((link) => [[link.a, link.b].sort().join('\u0000'), link]));
-  const stages = new Map(gears.map((gear) => [gear, stagesOf(gear)]));
+  const stages = new Map(gears.map((gear) => [gear, stagesOf(gear, heights)]));
   const sweep = gears.map((gear, index) => {
     const r = gear.kind === 'rack' ? rackLength(gear) * .5 + Math.abs(gear.travel ?? 0)
       : Math.max(...stages.get(gear).map(pitchRadius), gear.module * 2.3) + gear.module;
@@ -126,9 +154,11 @@ export function gearConnections(gears, attachments = []) {
     const second = first === entry.gear ? candidate.gear : entry.gear;
     const fixture = links.get([first.id, second.id].sort().join('\u0000'));
     if (fixture?.kind === 'shaft') {
-      if (first.kind !== 'rack' && second.kind !== 'rack' && !first.tilt && !second.tilt &&
-          gearFloor(first) !== gearFloor(second) && Math.hypot(first.x - second.x, first.y - second.y) < .02) {
-        result.push({ mode: 'shaft', ratio: 1, first, second, a: stages.get(first)[0], b: stages.get(second)[0] });
+      const a = stages.get(first)[fixture.a === first.id ? fixture.stageA ?? 0 : fixture.stageB ?? 0];
+      const b = stages.get(second)[fixture.a === second.id ? fixture.stageA ?? 0 : fixture.stageB ?? 0];
+      if (a && b && a.kind !== 'rack' && b.kind !== 'rack' && shaftAxis(a) === 'Y' && shaftAxis(b) === 'Y' &&
+          gearFloor(a) !== gearFloor(b) && Math.hypot(first.x - second.x, first.y - second.y) < .02) {
+        result.push({ mode: 'shaft', ratio: a.flip === b.flip ? 1 : -1, first, second, a, b });
       }
       continue;
     }

@@ -42,7 +42,7 @@ export function findLegacyPlanetarySets(gears) {
   return results;
 }
 
-export function buildGearDrive(gears, attachments, assemblies, sourceId) {
+export function buildGearDrive(gears, attachments, assemblies, sourceId, heights) {
   const byId = new Map(gears.map((gear) => [gear.id, gear]));
   const setFor = new Map(), fixed = new Set(), mobile = new Set();
   const virtualLinks = [];
@@ -61,7 +61,7 @@ export function buildGearDrive(gears, attachments, assemblies, sourceId) {
     for (const member of planetaryMembers) add(set[member], rates[member]);
     for (const id of set.planets) add(id, rates.planet);
   }
-  const actual = gearConnections(gears, attachments).filter(({ first, second }) => {
+  const actual = gearConnections(gears, attachments, heights).filter(({ first, second }) => {
     const assembly = setFor.get(first.id);
     return (!assembly || assembly !== setFor.get(second.id)) && !mobile.has(first.id) && !mobile.has(second.id);
   });
