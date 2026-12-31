@@ -77,7 +77,7 @@ const lessons = {
     ['Measure a side', 'Alt + hover', 'Hold Alt over a solid in 3D. A nearby edge shows its length. A flat face shows both dimensions.'],
     ['Retract a face', 'Forceback Colission', 'Select a flat face to retract it until it clears the neighboring solid. The 0.10 mm clearance is editable in the feature history.'],
     ['Mirror a solid', 'Mirror', 'Choose the mirror plane and its offset. Apply it to the selected solid or enable Mirror new solids. The dashed guide marks the reflection plane.'],
-    ['Test a fitted slider', 'Force Physics', 'Open the Sliding rail example from New. Use Slide X and drag the slider along the rail until it reaches the end wall. Apply pose saves the position. Free body mode adds gravity and solid contacts.'],
+    ['Test a fitted slider', 'Force Physics', 'Open the Sliding rail example from New. Choose Pick rail edge and click a straight lengthwise edge on the track. Drag the selected slider along the highlighted rail. Edge endpoints and physical stops limit its travel. Apply pose saves the position.'],
     ['Draw an outline', 'Draw outline', 'Choose New for a blank outline or a practice model. Drag a rectangle or circle on the grid. Drag its center to move it or pull a handle to resize it. Close a freeform outline by clicking its first point.'],
     ['Give the sketch height', 'Solid height', 'Drag the height slider, then choose Make solid at this height. In 3D, scroll to zoom, right-drag to orbit, and use Fit to center the model.'],
     ['Shape a face', 'Right-click a face', 'Choose Push/Pull, Add pad, Cut pocket, Round edge, or Bevel edge from the tool wheel. For pads and pockets, drag the profile first, then drag up to give it depth. For a round or bevel, hover an edge and drag up.'],

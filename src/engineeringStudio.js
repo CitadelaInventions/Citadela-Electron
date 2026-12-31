@@ -52,7 +52,8 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       </div>
       <div class="engineering-tool-settings" data-physics-settings hidden>
         <label>Movement <select name="physics-axis"><option value="X">Slide X</option><option value="Y">Slide Y</option>
-          <option value="Z">Slide Z</option><option value="free">Free body</option></select></label>
+          <option value="Z">Slide Z</option><option value="edge">Rail edge</option><option value="free">Free body</option></select></label>
+        <button class="pcb-tool" data-eng="rail-edge" type="button">Pick rail edge</button>
         <label><input name="physics-gravity" type="checkbox" checked> Gravity</label>
         <button class="pcb-tool pcb-route-tool" data-eng="physics-apply">Apply pose</button>
         <button class="pcb-tool" data-eng="physics-reset">Reset movement</button>
@@ -201,6 +202,12 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   const snapshot = () => structuredClone(documentModel);
   const mirrorSettings = () => ({ axis: find('[name=mirror-axis]').value, offset: find('[name=mirror-offset]').value });
   const physicsSettings = () => ({ axis: find('[name=physics-axis]').value, gravity: find('[name=physics-gravity]').checked });
+  function runPhysics(chooseEdge = false) {
+    const options = physicsSettings();
+    if (options.axis !== 'edge') return bodyTools?.start(options);
+    if (bodyTools?.rail && !chooseEdge) return bodyTools.start({ ...options, rail: bodyTools.rail });
+    bodyTools?.pickRail(options);
+  }
   function showMirrorPlane() {
     const active = feature(), settings = find('[data-mirror-settings]');
     mirrorPlane.visible = !sketchMode && (!settings.hidden || active?.kind === 'mirror' || find('[name=mirror-new]').checked);
@@ -690,7 +697,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   panel.addEventListener('change', (event) => {
     const input = event.target, current = feature();
     if (['physics-axis', 'physics-gravity'].includes(input.name) && bodyTools?.running) {
-      void bodyTools.start(physicsSettings()); return;
+      void runPhysics(input.name === 'physics-axis'); return;
     }
     if (['mirror-axis', 'mirror-new'].includes(input.name)) { showMirrorPlane(); render(); return; }
     if (input === heading) change(() => { documentModel.title = heading.value.trim() || 'Untitled model'; });
@@ -752,7 +759,12 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       if (action === 'physics' || action === 'physics-reset') {
         if (action === 'physics' && bodyTools?.running) { bodyTools.stop(); status.textContent = 'Force Physics stopped.'; return; }
         sketchMode = false; syncSketchMode();
-        await bodyTools?.start(physicsSettings());
+        await runPhysics();
+        return;
+      }
+      if (action === 'rail-edge') {
+        find('[name=physics-axis]').value = 'edge';
+        await runPhysics(true);
         return;
       }
       if (action === 'physics-apply') { bodyTools?.apply(); return; }

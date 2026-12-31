@@ -347,6 +347,12 @@ export function installWorkflowPresence({ rpc, view, switchView, getIde, onRevie
   window.addEventListener('scroll', markers, true);
   window.addEventListener('resize', markers);
   return {
+    async postBuilderMessage(room, text) {
+      if (!live || !state) throw new Error('Start Citadela Workflow before posting to a room.');
+      if (!Object.hasOwn(state.rooms, room)) throw new Error('That Workflow room is unavailable.');
+      await action('message', { room, text });
+      void poll();
+    },
     start() { live = true; ready = !workflowGuest; state = undefined; chatSince = 0; chatSeeded = false; messages = []; unread.clear(); chatDrawKey = undefined;
       fullscreenGate(); clearInterval(interval); interval = setInterval(poll, 170); void poll(); },
     stop() { live = false; clearInterval(interval); state = undefined; tabMenu.dismiss();

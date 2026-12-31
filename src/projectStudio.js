@@ -66,6 +66,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
   const field = (name) => panel.querySelector(`[name="${name}"]`);
   const list = panel.querySelector('ul'), output = panel.querySelector('output');
   let files = Object.create(null), room, busy = false;
+  let projectIdentity = {};
   const contents = () => ({ ...files, ...capture() });
   const build = () => writeProject(title(), contents());
   const api = window.citadelaProjects;
@@ -113,6 +114,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
     const project = readProject(bytes);
     const managed = restore(project);
     files = Object.assign(Object.create(null), Object.fromEntries(Object.entries(project.files).filter(([name]) => !managed.includes(name))));
+    projectIdentity = {};
     draft.begin(options);
     show();
   }
@@ -213,7 +215,7 @@ export function createProjectStudio(panel, { capture, restore, title, accounts, 
     const selected = [...event.target.files]; event.target.value = '';
     void task(() => addSourceFiles('attachments', selected));
   });
-  return { show, addSourceFiles, contents, loadWorkflow, applyWorkflow, setAutosaveInterval: draft.interval, async openBytes(bytes, options) {
+  return { show, addSourceFiles, contents, identity: () => projectIdentity, loadWorkflow, applyWorkflow, setAutosaveInterval: draft.interval, async openBytes(bytes, options) {
     await draft.flush();
     load(new Uint8Array(bytes), options);
     room = null;

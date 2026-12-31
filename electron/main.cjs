@@ -26,6 +26,7 @@ const { prepareJob } = require('./cncJob.cjs');
 const { CncTcpPort, createPendant } = require('./cncNetwork.cjs');
 const { cncAiSchema, cncAiMessages, verifiedWorkspace, sameWorkspace, planSettings, compileAiMotion } = require('./cncAiMotion.cjs');
 const { cncModel: preferredLocalModel, schematicModel, ensureWindowsAi } = require('./windowsAiSetup.cjs');
+const { installProjectBuilder } = require('./projectBuilderAi.cjs');
 
 // The renderer never chooses the model endpoint. Windows and development use
 // an existing loopback Ollama server; the Mac package starts its bundled copy.
@@ -196,6 +197,7 @@ async function localAiChoices() {
     return { reason: localServiceUnavailable };
   }
 }
+installProjectBuilder(ipcMain, { mainContents: () => window?.webContents, choices: localAiChoices });
 
 async function resolveLocalAiModel(requestedModel) {
   const { base, models, defaultModel, reason } = await localAiChoices();

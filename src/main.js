@@ -3883,6 +3883,30 @@ if (autosaveInterval) {
   });
 }
 const registerGlow = installGlowMotion();
+const projectBuilderButton = $('openProjectBuilder');
+if (!previewOnly && !workflowGuest && window.citadelaProjectBuilder) {
+  projectBuilderButton.hidden = false;
+  const openBuilder = async () => {
+    projectBuilderButton.disabled = true;
+    try {
+      const [{ installProjectBuilderStudio }, { projectBuilderWorkbench }] = await Promise.all([
+        import('./projectBuilderStudio.js'), import('./projectBuilderWorkbench.js'),
+      ]);
+      installProjectBuilderStudio({ button: projectBuilderButton, registerGlow, service: window.citadelaProjectBuilder,
+        getProject: getProjectStudio, switchView, validate, custom: () => customPartTemplates,
+        api: projectBuilderWorkbench({
+          compile: window.citadelaIde?.command ? (fqbn, source) => window.citadelaIde.command('compile', { fqbn, source }) : null,
+          exact: window.engineeringCAD ? (model) => window.engineeringCAD.run(model, 'build') : null,
+        }),
+        postChat: (room, message) => workflow.postBuilderMessage(room, message),
+      });
+      projectBuilderButton.removeEventListener('click', openBuilder);
+      projectBuilderButton.disabled = false;
+      projectBuilderButton.click();
+    } catch (error) { projectBuilderButton.disabled = false; status(error.message, true); }
+  };
+  projectBuilderButton.addEventListener('click', openBuilder);
+}
 const aiIntegrity = $('aiIntegrity'), aiIntegrityStatus = $('aiIntegrityStatus');
 if (aiIntegrity) {
   const showIntegrity = (message) => { aiIntegrityStatus.hidden = false; aiIntegrityStatus.textContent = message; };

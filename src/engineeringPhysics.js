@@ -34,8 +34,12 @@ function contactTolerance(mesh, distance) {
   return { object: new Mesh(geometry) };
 }
 
-export async function createEngineeringPhysics(shapes, selected, { axis = 'X', gravity = true } = {}) {
-  const free = axis === 'free';
+export async function createEngineeringPhysics(shapes, selected, { axis = 'X', gravity = true, rail } = {}) {
+  const free = !rail && axis === 'free';
+  const start = rail && new Vector3(...rail.start);
+  const end = rail && new Vector3(...rail.end);
+  const guide = rail ? end.clone().sub(start).normalize() : free ? null : new Vector3().setComponent('XYZ'.indexOf(axis), 1);
+  if (rail && (!guide.lengthSq() || !Number.isFinite(guide.lengthSq()))) throw new Error('Choose a straight rail edge.');
   if (free) await initializeAssemblyPhysics();
   const models = new Map(shapes.map(({ id, name, geometry, mass }) => {
     const center = new Box3().setFromBufferAttribute(geometry.attributes.position).getCenter(new Vector3());
@@ -50,7 +54,22 @@ export async function createEngineeringPhysics(shapes, selected, { axis = 'X', g
   const shape = collisionMesh(active.asset);
   const tolerance = free ? null : contactTolerance(shape, Math.min(.022, Math.min(...active.size.toArray()) / 30));
   const collider = tolerance ? collisionMesh(tolerance) : shape;
-  const guide = free ? null : new Vector3().setComponent('XYZ'.indexOf(axis), 1);
+  let minimum = -Infinity, maximum = Infinity;
+  if (rail) {
+    const positions = active.asset.object.geometry.attributes.position;
+    const point = new Vector3(), along = guide.clone().applyQuaternion(toPhysics);
+    let first = Infinity, last = -Infinity;
+    for (let index = 0; index < positions.count; index++) {
+      const offset = point.fromBufferAttribute(positions, index).dot(along);
+      first = Math.min(first, offset);
+      last = Math.max(last, offset);
+    }
+    minimum = start.clone().sub(active.center).dot(guide) - first;
+    maximum = end.clone().sub(active.center).dot(guide) - last;
+    if (minimum > maximum) throw new Error('The fitted part is longer than the selected rail edge.');
+    minimum = Math.min(0, minimum);
+    maximum = Math.max(0, maximum);
+  }
   let displacement = new Vector3(), velocity = 0, stoppedBy, held = false;
   const pose = (model) => ({ position: model.center.clone().applyQuaternion(toPhysics), rotation: new Quaternion() });
   const obstacles = [...models.values()].filter(({ id }) => id !== selected)
@@ -61,14 +80,15 @@ export async function createEngineeringPhysics(shapes, selected, { axis = 'X', g
       anchored: model.id !== selected, collider: 'mesh', name: model.name, mass: model.mass, friction: .55 })),
   }, new Map([...models].map(([id, model]) => [id, { asset: model.asset, bounds: { center: [0, 0, 0], size: model.size.toArray() } }]))) : null;
 
-  function slide(next) {
+  function slide(requested) {
+    const next = Math.min(maximum, Math.max(minimum, requested));
     const start = active.center.clone().add(displacement).applyQuaternion(toPhysics);
     const end = active.center.clone().addScaledVector(guide, next).applyQuaternion(toPhysics);
     const sweep = sweptAssemblyInterference([{ id: selected, mesh: collider,
       from: { position: start, rotation: new Quaternion() }, to: { position: end, rotation: new Quaternion() } }], obstacles, true, empty, false);
     displacement = start.lerp(end, sweep.fraction).applyQuaternion(fromPhysics).sub(active.center);
-    stoppedBy = sweep.hit?.name;
-    return sweep.fraction;
+    stoppedBy = sweep.hit?.name ?? (next !== requested ? 'rail end' : undefined);
+    return sweep.fraction < 1 || next !== requested;
   }
   function reposition(target) {
     if (!free) { slide(target.dot(guide)); return; }
@@ -87,9 +107,9 @@ export async function createEngineeringPhysics(shapes, selected, { axis = 'X', g
     end() { held = false; simulation?.endMove(); },
     step(dt) {
       if (free) simulation.step(dt);
-      else if (!held && gravity && axis === 'Z') {
-        velocity = Math.max(-1800, velocity - 9810 * dt);
-        if (slide(displacement.z + velocity * dt) < 1) velocity = 0;
+      else if (!held && gravity && Math.abs(guide.z) > 1e-6) {
+        velocity = Math.max(-1800, Math.min(1800, velocity - 9810 * guide.z * dt));
+        if (slide(displacement.dot(guide) + velocity * dt)) velocity = 0;
       }
     },
     current() {

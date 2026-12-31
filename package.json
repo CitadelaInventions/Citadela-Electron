@@ -1,11 +1,10 @@
 {
   "name": "citadela-electron",
-  "version": "0.80.0",
+  "version": "0.81.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Move obstructions while Assembly runs and watch the drive recover. Contact markers show where surfaces touch and report forces in newtons.",
-    "In Engineering, Tab-click a whole solid, move it with the keyboard, and hold Alt to measure a side. Forceback Colission retracts a selected flat face to clear another solid.",
-    "Mirror a solid or mirror new solids across a visible plane. Force Physics adds guided travel, free-body gravity, and a fitted sliding rail example."
+    "AI Project Builder drafts, checks and previews coordinated workbench changes using a local Ollama model. Review the draft before applying it to the current project.",
+    "Force Physics guides fitted parts along a clicked straight edge, including angled rails, and stops at geometry or either endpoint."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

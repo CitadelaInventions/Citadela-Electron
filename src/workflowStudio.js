@@ -407,6 +407,7 @@ export function installWorkflow({ getProject, view, switchView, getIde }) {
   window.addEventListener('pointerdown', (event) => { if (event.target.closest('.stage') && event.pointerType !== 'touch') pointer = true; });
   for (const event of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(event, () => { pointer = false; });
   return {
+    postBuilderMessage: presence.postBuilderMessage,
     async stop() { if (api && live) { renderHost(await api.host('stop')); stop(); } },
     allows: presence.allows,
     viewChanged: () => queueMicrotask(presence.viewChanged),

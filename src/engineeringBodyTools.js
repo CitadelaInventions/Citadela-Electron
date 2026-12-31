@@ -11,13 +11,15 @@ export function createEngineeringBodyTools({ canvas, stage, scene, group, camera
   selected: selectionChanged, report, physicsChanged }) {
   const outline = new THREE.BoxHelper(undefined, '#0f8b77');
   const line = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#0a927e', depthTest: false }));
+  const railLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#0bb5a1', depthTest: false }));
   outline.visible = line.visible = false;
-  line.renderOrder = 8; scene.add(outline, line);
+  railLine.visible = false; railLine.renderOrder = 9; railLine.frustumCulled = false;
+  line.renderOrder = 8; scene.add(outline, line, railLine);
   const badge = document.createElement('output');
   badge.className = 'engineering-drag-measure engineering-side-measure';
   badge.hidden = true; badge.setAttribute('aria-label', 'Side measurement'); stage.append(badge);
   let selected, tabHeld = false, pointer, lastFace, forceback = false, drag, preview, timer;
-  let physics, setting, physicsRevision = 0, frame, lastTime, remainder = 0, physicsReport = '';
+  let physics, setting, pickingRail = false, railSettings, physicsRevision = 0, frame, lastTime, remainder = 0, physicsReport = '';
   const objects = (id) => group.children.filter(({ userData }) => userData.part?.id === id);
   const body = (id) => objects(id).find((object) => object.isMesh);
   const currentBody = () => body(selected);
@@ -120,7 +122,9 @@ export function createEngineeringBodyTools({ canvas, stage, scene, group, camera
       if (ticket !== physicsRevision) { result.destroy(); return; }
       physics = result; lastTime = undefined; remainder = 0; physicsReport = '';
       physicsChanged(true, false);
-      report(options.axis === 'free' ? 'Physics running. Drag the selected body or let it settle under gravity.'
+      showRail(options.rail);
+      report(options.rail ? 'Drag the selected solid along the highlighted rail. Its travel is limited to the edge.'
+        : options.axis === 'free' ? 'Physics running. Drag the selected body or let it settle under gravity.'
         : `Slide the selected body along ${options.axis}. Drag it or use the arrow keys.`);
       frame = requestAnimationFrame(advance);
     } catch (error) {
@@ -148,7 +152,42 @@ export function createEngineeringBodyTools({ canvas, stage, scene, group, camera
     frame = undefined;
     if (drag) { orbit.enabled = true; drag = undefined; }
     if (physics) { physics.destroy(); physics = undefined; put(selected); }
-    setting = undefined; physicsChanged(false, false);
+    setting = undefined; pickingRail = false; delete canvas.dataset.physicsGrip; showRail(); physicsChanged(false, false);
+  }
+  function showRail(rail) {
+    railLine.visible = Boolean(rail);
+    if (pickingRail && rail) canvas.dataset.railPick = String(fmt(Math.hypot(...rail.end.map((value, i) => value - rail.start[i]))));
+    else delete canvas.dataset.railPick;
+    if (rail) railLine.geometry.setFromPoints([new THREE.Vector3(...rail.start), new THREE.Vector3(...rail.end)]);
+    render();
+  }
+  function edgeRail(pick) {
+    if (!pick || pick.part.id === selected) return null;
+    const points = [];
+    for (let index = pick.match.start; index < pick.match.start + pick.match.count; index++) {
+      points.push(new THREE.Vector3().fromArray(pick.part.lines, index * 3).applyMatrix4(pick.hit.object.matrixWorld));
+    }
+    if (points.length < 2) return null;
+    const origin = points[0], axis = new THREE.Vector3();
+    for (const point of points) {
+      if (point.distanceToSquared(origin) > axis.lengthSq()) axis.copy(point).sub(origin);
+    }
+    if (axis.lengthSq() < 1e-6) return null;
+    axis.normalize();
+    let first = 0, last = 0;
+    for (const point of points) {
+      const offset = point.clone().sub(origin), distance = offset.dot(axis);
+      if (offset.addScaledVector(axis, -distance).lengthSq() > .0004) return null;
+      first = Math.min(first, distance); last = Math.max(last, distance);
+    }
+    return { start: origin.clone().addScaledVector(axis, first).toArray(), end: origin.clone().addScaledVector(axis, last).toArray() };
+  }
+  function pickRail(options) {
+    if (!currentBody()) { report('Hold Tab and click the solid that should move.'); return; }
+    if (preview) { flush(); report('Wait for the move to finish, then choose a rail.'); return; }
+    stop(); gestures.cancel(); clearBadge(); forceback = false;
+    pickingRail = true; railSettings = options; physicsChanged(true, true);
+    report('Click a straight edge on the rail. The moving part stays selected.');
   }
   function apply() {
     if (!physics) return;
@@ -159,13 +198,26 @@ export function createEngineeringBodyTools({ canvas, stage, scene, group, camera
     }
   }
   const ray = new THREE.Raycaster();
-  function onPlane(event, plane) {
+  function pointerRay(event) {
     const area = canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((event.clientX - area.left) / area.width * 2 - 1, 1 - (event.clientY - area.top) / area.height * 2), camera);
-    return ray.ray.intersectPlane(plane, new THREE.Vector3());
+    return ray.ray;
+  }
+  function railDistance(event, point, axis) {
+    const pointer = pointerRay(event);
+    const offset = pointer.origin.clone().sub(point), angle = axis.dot(pointer.direction);
+    const denominator = 1 - angle * angle;
+    return denominator > .0001 ? (offset.dot(axis) - angle * offset.dot(pointer.direction)) / denominator : null;
   }
   canvas.addEventListener('pointerdown', (event) => {
-    if (!enabled() || event.button !== 0 || !(tabHeld || forceback || physics)) return;
+    if (!enabled() || event.button !== 0 || !(tabHeld || forceback || physics || pickingRail)) return;
+    if (pickingRail) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      const rail = edgeRail(gestures.pickAt(event, true));
+      if (rail) { canvas.focus({ preventScroll: true }); void start({ ...railSettings, rail }); }
+      else report('Click a straight edge on a solid other than the selected slider.');
+      return;
+    }
     const hit = gestures.pickAt(event);
     if (!hit) return;
     event.preventDefault(); event.stopImmediatePropagation();
@@ -173,37 +225,42 @@ export function createEngineeringBodyTools({ canvas, stage, scene, group, camera
     if (forceback) { retreat(hit); return; }
     if (tabHeld) { if (!physics) select(hit.part.id); return; }
     if (hit.part.id !== selected) return;
-    const start = physics.current().displacement;
+    const displacement = physics.current().displacement;
     const normal = camera.getWorldDirection(new THREE.Vector3());
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, hit.hit.point);
-    const point = onPlane(event, plane);
-    let vector;
+    const point = pointerRay(event).intersectPlane(plane, new THREE.Vector3());
+    let railStart;
     if (physics.axis) {
-      const first = hit.hit.point.clone().project(camera), second = hit.hit.point.clone().add(physics.axis).project(camera);
-      vector = new THREE.Vector2((second.x - first.x) * canvas.clientWidth * .5, (first.y - second.y) * canvas.clientHeight * .5);
-      if (vector.lengthSq() < .00001) return;
+      railStart = railDistance(event, hit.hit.point, physics.axis);
+      if (railStart === null) { report('Orbit the camera to see the rail from the side.'); return; }
     }
-    drag = { start, plane, point, vector, screen: new THREE.Vector2(event.clientX, event.clientY) };
+    drag = { start: displacement, plane, point, railStart, origin: hit.hit.point };
+    canvas.dataset.physicsGrip = 'dragging';
     physics.begin(); orbit.enabled = false; canvas.setPointerCapture(event.pointerId);
   }, true);
   canvas.addEventListener('pointermove', (event) => {
     pointer = event;
+    if (pickingRail) { showRail(edgeRail(gestures.pickAt(event, true))); return; }
     const hit = enabled() && !event.buttons ? gestures.pickAt(event) : null;
     if (hit?.match.pick) lastFace = hit;
+    if (physics && !drag) {
+      if (hit?.part.id === selected) canvas.dataset.physicsGrip = 'ready';
+      else delete canvas.dataset.physicsGrip;
+    }
     if (event.altKey && !drag) measure(event);
     if (!drag || !physics) return;
-    if (drag.vector) {
-      const offset = new THREE.Vector2(event.clientX, event.clientY).sub(drag.screen);
-      physics.move(drag.start.clone().addScaledVector(physics.axis, offset.dot(drag.vector) / drag.vector.lengthSq()));
+    if (physics.axis) {
+      const distance = railDistance(event, drag.origin, physics.axis);
+      if (distance !== null) physics.move(drag.start.clone().addScaledVector(physics.axis, distance - drag.railStart));
     } else {
-      const place = onPlane(event, drag.plane);
+      const place = pointerRay(event).intersectPlane(drag.plane, new THREE.Vector3());
       if (place && drag.point) physics.move(drag.start.clone().add(place.sub(drag.point)));
     }
   });
   canvas.addEventListener('lostpointercapture', () => {
-    if (drag) { drag = undefined; orbit.enabled = true; physics?.end(); }
+    if (drag) { drag = undefined; orbit.enabled = true; physics?.end(); delete canvas.dataset.physicsGrip; }
   });
-  canvas.addEventListener('pointerleave', () => { pointer = undefined; clearBadge(); render(); });
+  canvas.addEventListener('pointerleave', () => { pointer = undefined; clearBadge(); if (pickingRail) showRail(); else render(); });
   window.addEventListener('keydown', (event) => {
     if (!enabled()) return;
     if (event.key === 'Tab' && !event.shiftKey && (event.target === canvas ||
@@ -211,6 +268,7 @@ export function createEngineeringBodyTools({ canvas, stage, scene, group, camera
       tabHeld = true; event.preventDefault(); return;
     }
     if (event.key === 'Alt' && pointer) { event.preventDefault(); measure(pointer); }
+    if (event.key === 'Escape' && pickingRail) { stop(); event.preventDefault(); return; }
     if (event.key === 'Escape' && forceback) { forceback = false; event.preventDefault(); }
     if (!axes[event.key] || event.target !== canvas || !currentBody()) return;
     event.preventDefault(); event.stopImmediatePropagation();
@@ -234,9 +292,10 @@ export function createEngineeringBodyTools({ canvas, stage, scene, group, camera
   window.addEventListener('blur', () => { tabHeld = false; clearBadge(); });
   return {
     get selected() { return selected; },
-    get blocksFace() { return tabHeld || forceback || Boolean(setting); },
-    get running() { return Boolean(setting); },
-    select, startRetreat, start, stop, apply,
+    get blocksFace() { return tabHeld || forceback || pickingRail || Boolean(setting); },
+    get running() { return pickingRail || Boolean(setting); },
+    get rail() { return setting?.rail; },
+    select, startRetreat, start, pickRail, stop, apply,
     refresh() {
       if (!body(selected)) selected = undefined;
       lastFace = undefined; clearBadge(); paint();

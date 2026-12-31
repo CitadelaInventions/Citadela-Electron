@@ -1,5 +1,29 @@
 # Local AI scheme builder
 
+## AI Project Builder on Windows
+
+With Ollama running, install the Project Builder model once:
+
+```powershell
+python tools/install-project-builder.py
+```
+
+The script prepares the Q4_K_M model as `citadela-project-builder:18b`. It keeps
+the generation layers and removes the incompatible optional prediction head.
+On GPUs with less memory than the model needs, inference also uses system RAM.
+
+Open **AI Project Builder** to the left of **Tutorials**, describe the project
+or revision, and choose a priority. The builder uses the component catalog and
+the project's current files. While it works, previews and check results appear
+in the dialog. **Stop** keeps completed steps available for review. **Apply
+draft** writes the reviewed files and adds project memory to the CI2E archive.
+Room messages can be reviewed and posted individually while Workflow is live.
+
+The Arduino compiler, circuit solver, PCB clearance check, exact CAD kernel,
+and Assembly simulation validate different parts of a draft. Review each
+result before hardware use. Uploads and machining are operated from their
+workspaces by the local operator.
+
 The Apple Silicon Mac package includes a local Qwen3.5 4B model (Q4_K_M
 quantization) and the Ollama runtime. Open **Ask AI**, describe a circuit, and
 choose **Build circuit**. For a change to the open board, say **add**, **change**,

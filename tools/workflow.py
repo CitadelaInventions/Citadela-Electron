@@ -98,6 +98,10 @@ def run_tests(npm, node, suite):
         run_step("Citadela studio UI checks", [node, "tools/studio-ui.mjs"])
         run_step("Project homepage, File Manager and recent projects", [node, "tools/project-home-ui.mjs"])
         run_step("In-app browser tabs and persistent session", [node, "tools/workspace-browser-ui.mjs"])
+    elif suite == "project-builder":
+        run_step("Engineering rail physics and exact CAD", [node, "tools/exact-cad.test.mjs"])
+        run_step("Project Builder interface build", [npm, "run", "build"])
+        run_step("Project Builder preview, checks, approval and revision", [node, "tools/project-builder-ui.mjs"])
     elif suite == "assembly":
         run_step("Assembly electrical and rigid-body tests", [node, "tools/assembly.test.mjs"])
         run_step("3D Assembly Core interface build", [npm, "run", "build"])
@@ -163,6 +167,7 @@ def build_release(npm, node):
     run_tests(npm, node, "packaged")
     run_step("Packaged Citadela studio UI checks", [node, "tools/studio-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged 3D Assembly Core and compiled Arduino drive", [node, "tools/assembly-ui.mjs", str(PACKAGED_APP)])
+    run_step("Packaged AI Project Builder", [node, "tools/project-builder-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged project homepage and recent projects", [node, "tools/project-home-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged in-app browser and persistent session", [node, "tools/workspace-browser-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged Documentation and workspace previews", [node, "tools/documentation-ui.mjs", str(PACKAGED_APP)])
@@ -212,7 +217,7 @@ def main():
     commands.add_parser("contra", help="Build and smoke-test the standalone Citadela Contra server")
     test = commands.add_parser("test", help="Run an existing test suite without packaging")
     test.add_argument("suite", nargs="?", default="quick",
-                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio", "assembly", "browser", "documentation", "phone", "labs", "workflow-lan", "workbench"))
+                      choices=("quick", "smoke", "pcb-ui", "cnc-ui", "hardware-ui", "optical-ui", "packaged", "ai", "arduino", "maintenance", "ide", "esp", "studio", "project-builder", "assembly", "browser", "documentation", "phone", "labs", "workflow-lan", "workbench"))
     args = parser.parse_args()
 
     if sys.platform != "win32":

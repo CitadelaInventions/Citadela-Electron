@@ -98,6 +98,12 @@ contextBridge.exposeInMainWorld('localAI', {
     return () => ipcRenderer.removeListener('ai:activity', handler);
   },
 });
+contextBridge.exposeInMainWorld('citadelaProjectBuilder', {
+  model: () => ipcRenderer.invoke('project-builder:model'),
+  step: (messages) => ipcRenderer.invoke('project-builder:step', messages),
+  stop: () => ipcRenderer.invoke('project-builder:stop'),
+  progress(callback) { ipcRenderer.on('project-builder:progress', (_event, entry) => callback(entry)); },
+});
 
 contextBridge.exposeInMainWorld('previewSync', {
   open: () => ipcRenderer.invoke('preview:open'),

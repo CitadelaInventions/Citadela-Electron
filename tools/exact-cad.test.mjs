@@ -56,6 +56,22 @@ try {
   assert.equal(motion.stoppedBy, 'End stop');
   assert.ok(slide.x >= 28 && slide.x <= 29.1 && Math.abs(slide.y) + Math.abs(slide.z) < .001);
   motion.destroy();
+  const angle = Math.PI / 5;
+  const axis = new Vector3(Math.cos(angle), Math.sin(angle), 0);
+  const angledTrack = [
+    { id: 'slider', name: 'Slider', geometry: new BoxGeometry(12, 9.8, 5).rotateZ(angle).translate(0, 0, 5) },
+    ...track.slice(1, 3).map((part) => ({ ...part, geometry: part.geometry.clone().rotateZ(angle) })),
+  ];
+  const angled = await createEngineeringPhysics(angledTrack, 'slider', { gravity: false,
+    rail: { start: axis.clone().multiplyScalar(-31).toArray(), end: axis.clone().multiplyScalar(31).toArray() } });
+  angled.begin();
+  for (const direction of [1, -1]) {
+    angled.move(axis.clone().multiplyScalar(direction * 200).add(new Vector3(0, 0, 24)));
+    assert.equal(angled.stoppedBy, 'rail end');
+    assert.ok(angled.current().displacement.distanceTo(axis.clone().multiplyScalar(direction * 25)) < .03);
+  }
+  angled.end(); angled.destroy();
+  for (const { geometry } of angledTrack) geometry.dispose();
   const fallingBox = new BoxGeometry(6, 6, 6).translate(0, 0, 33);
   const fall = await createEngineeringPhysics([{ id: 'free', name: 'Block', geometry: fallingBox }], 'free', { axis: 'free', gravity: true });
   for (let i = 0; i < 80; i++) fall.step(1 / 120);
