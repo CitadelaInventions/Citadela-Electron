@@ -133,6 +133,12 @@ export function projectBuilderWorkbench({ compile, exact }) {
     }
     return [];
   }
+  async function boardDatum(circuit) {
+    const { pcbAssemblyAssets, disposeAssemblyAssets } = await import('./assemblyAssets.js');
+    const assets = pcbAssemblyAssets(circuit);
+    try { return assets.find(({ ref }) => ref === 'board').position; }
+    finally { disposeAssemblyAssets(assets); }
+  }
   async function checkAssembly(machine, circuit, files, signal, exercise) {
     const [{ collectAssemblyAssets, disposeAssemblyAssets }, { initializeAssemblyPhysics, createAssemblySimulation },
       { Box3, Vector3 }, { Evaluator }, { evaluateSolid }, { restoreMesh }] = await Promise.all([
@@ -198,5 +204,5 @@ export function projectBuilderWorkbench({ compile, exact }) {
           .filter(({ rpm, jam }) => rpm || jam).slice(0, 20) } };
     } finally { runtime?.destroy(); disposeAssemblyAssets(found); }
   }
-  return { exact: buildEngineering, compile, assets, scenario, shape: buildShapes, checkAssembly, route: routeBoard };
+  return { exact: buildEngineering, compile, assets, boardDatum, scenario, shape: buildShapes, checkAssembly, route: routeBoard };
 }

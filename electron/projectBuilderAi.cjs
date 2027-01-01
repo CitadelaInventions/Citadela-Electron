@@ -51,13 +51,13 @@ function installProjectBuilder(ipc, { mainContents, choices }) {
         throw new Error(detail.error || 'Ollama returned HTTP ' + response.status + '.');
       }
       const decoder = new TextDecoder();
-      let buffer = '', content = '', done = false, lastProgress = 0;
+      let buffer = '', content = '', done = false, stopReason, lastProgress = 0;
       function receive(line) {
         if (!line.trim()) return;
         const entry = JSON.parse(line);
         if (entry.error) throw new Error(entry.error);
         content += entry.message?.content ?? '';
-        if (entry.done) done = true;
+        if (entry.done) { done = true; stopReason = entry.done_reason; }
         if (content.length > 60000) throw new Error('Use smaller edits. This command exceeded 60,000 characters.');
         if (content.length && Date.now() - lastProgress > 750 && !event.sender.isDestroyed()) {
           lastProgress = Date.now();
@@ -72,7 +72,7 @@ function installProjectBuilder(ipc, { mainContents, choices }) {
       }
       receive(buffer + decoder.decode());
       if (!done || !content.trim()) throw new Error('Ollama ended the response before returning a command.');
-      return content;
+      return { text: content, truncated: stopReason === 'length' };
     } finally {
       event.sender.removeListener('destroyed', close);
       if (active === controller) active = undefined;

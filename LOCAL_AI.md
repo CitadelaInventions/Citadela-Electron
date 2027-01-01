@@ -25,6 +25,11 @@ Its simulation follows both opening and closing limit switches and checks
 that simultaneous commands stop the drive. The LED indicator reference is
 available for prompts with a supply voltage and series resistor value.
 
+The heart LED panel builds a parallel LED circuit with an individual resistor
+for every LED. It preserves the heart pattern during routing, checks current
+with the side switch open and closed, and assembles the PCB, faceplate and
+pushbutton casing. A regulated 5 V supply is the default.
+
 The Arduino compiler, circuit solver, PCB clearance check, exact CAD kernel,
 and Assembly simulation validate different parts of a draft. Review each
 result before hardware use. Uploads and machining are operated from their

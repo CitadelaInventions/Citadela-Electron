@@ -23,6 +23,8 @@ const prompts = [
   ].join(' '), files: ['circuits/schematic.json', 'ide/Sketch.ino', 'pcb/board.json', 'engineering/model.cieng', 'modeling/solids.json', 'mechanical/gear-train.json', 'assembly/machine.json'] },
   { id: 'curtain-rail-revision', goal: 'Review the motorized curtain rail already in this project. Fix validation errors and test the open/close direction, limit switches, gear motion and collisions. Keep existing working files and record what worked and what still needs testing.', files: [] },
   { id: 'compact-led-test', goal: 'Build a 5 V LED indicator with a 330 ohm series resistor. Check the current in the circuit solver and prepare a compact PCB. Solve the circuit yourself from catalog parts.', files: ['circuits/schematic.json', 'pcb/board.json'] },
+  { id: 'heart-led-panel', goal: 'Make a pcb with leds in the shape of a heart in a casing with a button on the side that turns them on and off.',
+    files: ['circuits/schematic.json', 'pcb/board.json', 'engineering/model.cieng', 'assembly/machine.json'] },
 ];
 
 const proxy = createServer(async (req, res) => {
@@ -96,7 +98,7 @@ try {
     await input.press('Enter');
     await home.waitFor({ state: 'hidden' });
   }
-  await startProject('Curtain Rail Test');
+  await startProject(selectedPrompt === 'heart-led-panel' ? 'Heart LED Panel' : 'Curtain Rail Test');
   for (const { id, goal, files } of prompts.filter(({ id }) => !selectedPrompt || selectedPrompt === id)) {
     const trigger = page.getByRole('button', { name: 'AI Project Builder', exact: true });
     const dialog = page.getByRole('dialog', { name: 'AI Project Builder' });
@@ -150,19 +152,26 @@ try {
       return !value.trim() || value === 'null' || value === '[]' || name === 'circuits/schematic.json' && !JSON.parse(value).components?.length
         || name === 'assembly/machine.json' && !JSON.parse(value).parts?.length;
     });
-    const check = id === 'compact-led-test' ? /LED current measured [\d.]+ mA/ : /Opening and closing limit switches passed/;
+    const check = id === 'heart-led-panel' ? /Side switch passed/ : id === 'compact-led-test' ?
+      /LED current measured [\d.]+ mA/ : /Opening and closing limit switches passed/;
     const passed = !missing.length && history.some((line) => check.test(line));
     const result = { id, phase: phase === 'Running' ? 'Finished' : phase, passed, applied, outcome, missing, history };
     results.push(result);
     await log('result', result);
     await save('state.json', { phase: 'Prompt completed', id, results });
-    if (id === 'curtain-rail-revision') {
+    if (id === 'curtain-rail-revision' && !selectedPrompt) {
       const bytes = await readFile(path.join(root, 'motorized-curtain-rail.CI2E'));
       await save('curtain-archive.json', { bytes: bytes.length, files: Object.keys(readProject(new Uint8Array(bytes)).files) });
       await app.close();
       profile = await mkdtemp(path.join(root, 'electron-'));
       page = await showHome();
       await startProject('Compact LED Test');
+    }
+    if (id === 'compact-led-test' && !selectedPrompt) {
+      await app.close();
+      profile = await mkdtemp(path.join(root, 'electron-'));
+      page = await showHome();
+      await startProject('Heart LED Panel');
     }
   }
   await save('state.json', { phase: 'Complete', results });

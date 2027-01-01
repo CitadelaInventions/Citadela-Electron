@@ -26,34 +26,69 @@ export function projectBuilderMemory(files, goal, priority, summary, paths, chec
     files: paths, checks: checks.slice(-16).map(({ label }) => label) }], null, 2);
 }
 
-function commandFrom(text) {
-  const command = JSON.parse(text);
+function commandFrom(response) {
+  const raw = typeof response === 'string' ? response : response?.text;
+  if (!raw) throw new Error('Ollama returned no workbench command. Return one compact JSON object.');
+  const text = raw.trim().replace(/^```(?:json)?\s+|\s+```$/gi, '');
+  let command;
+  try { command = JSON.parse(text); }
+  catch {
+    if (response?.truncated) throw new Error('The model reached its output limit. Use a smaller command with only the required fields. For circuits use compact nets or an available reference command.');
+    throw new Error('The model produced invalid JSON. Return one complete compact command object without Markdown or comments.');
+  }
   if (!command || Array.isArray(command) || typeof command.action !== 'string') {
     throw new Error('Return one JSON object with an action field.');
   }
   return command;
 }
 
+function needsWork(goal) {
+  if (!/\b(make|build|design|create|generate|route|draft|add)\b/i.test(goal)) return [];
+  return [
+    [/\b(pcb|printed circuit board)\b/i, 'pcb/', 'PCB'],
+    [/\b(schematic|wiring diagram|circuit diagram)\b/i, 'circuits/', 'Schematic'],
+    [/\b(casing|enclosure|housing|case)\b/i, 'engineering/|modeling/', 'Enclosure'],
+    [/\b(arduino code|arduino sketch|firmware)\b/i, 'ide/', 'Firmware'],
+  ].filter(([pattern]) => pattern.test(goal));
+}
+
 export async function buildProjectDraft({ goal, priority, original, files, prompt, context, step, execute, update, signal, refine, checks, verified, referenceError }) {
   let feedback = verified ? JSON.stringify(verified.evidence)
     : referenceError ?? 'No commands run yet. Start by inspecting the applicable workspace or catalog.';
   const toolResults = new Map();
-  let summary = '', consecutive = 0, lastAction, previousFinish;
+  const targets = needsWork(goal);
+  let summary = '', failures = 0, idle = 0, plannerWritten = false, previousFinish = false;
   for (;;) {
     signal.throwIfAborted();
-    const text = await step([
+    const changedFiles = Object.keys(builderChanges(original, files));
+    const missing = targets.filter(([, namespaces, label]) => {
+      if (!changedFiles.some((file) => namespaces.split('|').some((prefix) => file.startsWith(prefix)))) return true;
+      if (label === 'PCB') return !checks.some(({ view, evidence }) => view === 'pcb' && evidence?.remaining === 0);
+      return false;
+    }).map(([, , label]) => label);
+    const messages = [
       { role: 'system', content: verified ? prompt + '\nThe project contains a tested reference design. Use finish to report the verified evidence, mention any requested checks that remain, and preserve the working draft.' : prompt },
       { role: 'user', content: JSON.stringify({ goal, priority: builderPriorities[priority],
         ...(await context()), recentCheckResults: checks.slice(-6).map(({ label }) => label),
-        changedFiles: Object.keys(builderChanges(original, files)), previousResult: feedback,
+        changedFiles, remainingDeliverables: missing, previousResult: feedback, plannerAlreadyUpdated: plannerWritten,
         recentToolResults: [...toolResults.values()].slice(-3) }) },
-    ]);
+    ];
+    let response;
+    try { response = await step(messages); }
+    catch (error) {
+      signal.throwIfAborted();
+      if (verified) return verified.label;
+      throw error;
+    }
     signal.throwIfAborted();
-    if (text === lastAction) consecutive++;
-    else lastAction = text;
+    idle++;
     try {
-      const { action, ...params } = commandFrom(text);
+      const { action, ...params } = commandFrom(response);
+      if (verified && action !== 'finish') return verified.label;
       if (action === 'finish') {
+        if (!verified && missing.length) {
+          throw new Error('The draft is still missing ' + missing.join(', ') + '. Continue in those workspaces or use a matching reference command.');
+        }
         summary = typeof params.summary === 'string' ? params.summary.slice(0, 1000) : 'Review the draft and check results.';
         if (verified || !refine || previousFinish || !Object.keys(builderChanges(original, files)).length) return summary;
         previousFinish = true;
@@ -61,20 +96,26 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
         update({ label: 'Reviewing the draft against the project goal.' });
         continue;
       }
-      if (verified) return verified.label;
+      if (action === 'planning' && plannerWritten && targets.length) {
+        throw new Error('The Planner has been updated. Continue with the remaining project deliverables: ' + (missing.join(', ') || 'verify the draft') + '.');
+      }
       const result = await execute(action, params);
       signal.throwIfAborted();
+      if (action === 'planning') plannerWritten = true;
       feedback = JSON.stringify(result.evidence ?? { status: result.label }).slice(0, 6800);
       toolResults.delete(action);
       toolResults.set(action, { action, result: feedback.slice(0, 1350) });
-      if (result.paths?.length) consecutive = 0;
+      if (result.paths?.length && (action !== 'planning' || !targets.length)) { failures = 0; idle = 0; }
       if (result.label) update(result);
     } catch (error) {
       signal.throwIfAborted();
+      if (verified) return verified.label;
       feedback = 'Command could not be completed: ' + String(error.message).slice(0, 1600);
       update({ label: feedback });
-      consecutive++;
+      failures++;
     }
-    if (consecutive >= 5) return verified?.label ?? 'The builder needs more direction. Review the saved draft and the failed or repeated commands before revising.';
+    if (failures >= 5 || idle >= 14) return verified?.label ?? (missing.length
+      ? 'Draft incomplete. Still missing ' + missing.join(', ') + '. Review the latest diagnostic before revising.'
+      : 'The builder made no further progress. Review the draft and the latest diagnostic before revising.');
   }
 }
