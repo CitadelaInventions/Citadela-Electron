@@ -74,6 +74,12 @@ try {
     });
   });
   assert.ok(alignedGlow, 'Both animated glow layers follow the dialog surface and corner radius.');
+  await builder.getByRole('button', { name: 'Command guide', exact: true }).click();
+  const guide = builder.getByRole('region', { name: 'Workbench command guide' });
+  assert.ok((await guide.textContent()).includes('circuit_module'));
+  await guide.getByRole('combobox', { name: 'Workspace' }).selectOption('engineering');
+  await guide.getByRole('cell', { name: 'enclosure', exact: true }).waitFor();
+  await builder.getByRole('button', { name: 'Command guide', exact: true }).click();
   await builder.getByRole('checkbox', { name: 'Review and refine' }).uncheck();
   await builder.getByRole('textbox', { name: 'Project goal or revision' }).fill('Build an LED project and casing.');
   await builder.getByRole('button', { name: 'Start building' }).click();

@@ -31,6 +31,29 @@
 .builder-shell :is(h2,h3,p) { margin: 0; }
 .builder-shell h2 { font-size: 21px; }
 .builder-shell h3 { font-size: 14px; }
+.builder-body { position: relative; }
+.builder-guide {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #bcdbd6;
+  border-radius: 12px;
+  background: #f6fcfb;
+  font-size: 13px;
+  animation: builder-guide-enter .16s ease-out;
+}
+.builder-guide[hidden] { display: none; }
+.builder-guide table { width: 100%; margin-top: 8px; border-collapse: collapse; text-align: left; }
+.builder-guide :is(th,td) { padding: 7px; border-bottom: 1px solid #d5e5e2; vertical-align: top; }
+.builder-guide td { overflow-wrap: anywhere; }
+.builder-guide td:first-child, .builder-guide code { font-family: ui-monospace, monospace; }
+.builder-guide td:first-child { font-weight: 650; }
+.builder-guide-note:not(:empty) { padding-top: 7px; }
+@keyframes builder-guide-enter { from { opacity: 0; transform: translateY(3px); } }
+@media (prefers-reduced-motion: reduce) { .builder-guide { animation: none; } }
 .builder-form, .builder-goal { display: grid; gap: 6px; }
 .builder-goal { font-size: 13px; font-weight: 650; }
 .builder-goal textarea, .builder-shell select {

@@ -1,7 +1,7 @@
 import { projectBuilderPreview } from './projectBuilderPreview.js';
 import { builderMemory, builderPriorities, readBuilderFile, buildProjectDraft,
   builderChanges, projectBuilderMemory, checkBuilderConflicts } from './projectBuilderSession.js';
-import { builderCatalogHints, builderPrompt, builderReference, builderWorkspaces, projectBuilderCommands } from './projectBuilderCommands.js';
+import { builderCatalogHints, builderCommandGuide, builderPrompt, builderReference, builderWorkspaces, projectBuilderCommands } from './projectBuilderCommands.js';
 import { fileText } from './documentationSources.js';
 import './projectBuilderStudio.css';
 
@@ -14,7 +14,9 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
   dialog.setAttribute('aria-labelledby', 'projectBuilderTitle');
   dialog.innerHTML = `<span class="scheme-ai-aura" aria-hidden="true"></span><span class="scheme-ai-rim" aria-hidden="true"></span>
     <div class="builder-shell scheme-assistant-surface">
-      <header><h2 id="projectBuilderTitle">AI Project Builder</h2><button class="pcb-tool" type="button" data-builder="close">Back to workbench</button></header>
+      <header><h2 id="projectBuilderTitle">AI Project Builder</h2><div class="builder-actions">
+        <button class="pcb-tool" type="button" data-builder="guide" aria-expanded="false" aria-controls="builderCommandGuide">Command guide</button>
+        <button class="pcb-tool" type="button" data-builder="close">Back to workbench</button></div></header>
       <form class="builder-form">
         <label class="builder-goal"><span>Project goal or revision</span><textarea name="goal" rows="3" maxlength="4000" required placeholder="Describe what you want to build and what it should do."></textarea></label>
         <div class="builder-controls">
@@ -32,6 +34,11 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
             <button type="button" class="pcb-tool" data-builder="view" disabled>Open workspace</button></div>
           <div class="builder-preview"></div><div class="builder-detail"></div>
         </section>
+        <section class="builder-guide" id="builderCommandGuide" aria-label="Workbench command guide" hidden>
+          <label>Workspace <select name="commands"></select></label>
+          <p class="builder-guide-note"></p>
+          <table><thead><tr><th scope="col">Command</th><th scope="col">Inputs and behavior</th><th scope="col">Example</th></tr></thead><tbody></tbody></table>
+        </section>
       </div>
       <footer class="builder-footer">
         <details class="builder-files" hidden><summary></summary><ul></ul></details>
@@ -47,6 +54,30 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
   const fileList = find('.builder-files'), viewField = field('preview');
   const preview = projectBuilderPreview(find('.builder-preview'), find('.builder-detail'));
   let model, running, draft, selected, projectKey;
+
+  const commandWorkspace = field('commands');
+  for (const { workspace } of builderCommandGuide()) commandWorkspace.add(new Option(builderWorkspaces[workspace], workspace));
+  commandWorkspace.value = 'schematic';
+  function showCommands() {
+    const guide = builderCommandGuide({ workspace: commandWorkspace.value });
+    find('.builder-guide-note').textContent = guide.note ?? '';
+    find('.builder-guide tbody').replaceChildren(...guide.commands.map(({ action, usage, example }) => {
+      const row = document.createElement('tr');
+      row.insertCell().textContent = action;
+      row.insertCell().textContent = usage;
+      const code = document.createElement('code');
+      code.textContent = JSON.stringify(example);
+      row.insertCell().append(code);
+      return row;
+    }));
+  }
+  commandWorkspace.addEventListener('change', showCommands);
+  action('guide').addEventListener('click', () => {
+    const panel = find('.builder-guide'), open = panel.hidden;
+    panel.hidden = !open;
+    action('guide').setAttribute('aria-expanded', String(open));
+    if (open) { showCommands(); commandWorkspace.focus(); }
+  });
 
   function showStatus(message) { status.textContent = message; }
   service.progress?.(({ phase, characters }) => {
@@ -178,7 +209,7 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
           if (project.identity() !== projectKey) throw new Error('The active project changed while the builder was running.');
           showStatus('Running ' + command.replaceAll('_', ' ') + '…');
           const result = await execute(command, params);
-          if (result.paths?.length && ['pcb', 'assembly', 'cnc_design'].includes(command)) {
+          if (result.paths?.length && ['pcb', 'assembly', 'cnc_design', 'enclosure'].includes(command)) {
             for (const path of ['circuits/schematic.json', 'pcb/board.json']) job.dependencies.add(path);
           }
           if (result.paths?.length && ['assembly', 'assembly_check'].includes(command)) {

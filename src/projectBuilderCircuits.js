@@ -1,4 +1,6 @@
 import { COMPONENT_LIST, getComponentDefinition } from './componentCatalog.js';
+import { circuitParameterBounds } from './generatedCircuitValidator.js';
+import { createDraftSimulation } from './aiCircuitChecks.js';
 
 const canonical = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 const typeNames = {
@@ -7,6 +9,7 @@ const typeNames = {
   source: 'vsource', supply: 'vsource', dcsupply: 'vsource', dcvsource: 'vsource',
   dcvoltagesource: 'vsource', dcvoltage: 'vsource', powersupply: 'vsource', gnd: 'ground',
   motor: 'dc_motor', gearmotor: 'dc_motor', limitswitch: 'switch', endstopswitch: 'switch', diodeled: 'led',
+  pot: 'potentiometer', variableresistor: 'potentiometer', rheostat: 'potentiometer',
 };
 const definitions = new Map(COMPONENT_LIST.map((part) => [part.type, part]));
 const labels = new Map(COMPONENT_LIST.map((part) => [canonical(part.label), part.type]));
@@ -39,7 +42,11 @@ function terminal(raw) {
 }
 
 export function groundBuilderCircuit(components, wires) {
-  const resolved = components.map((part) => ({ ...part, type: builderCircuitType(part.type) }));
+  const resolved = components.map((part) => {
+    const type = builderCircuitType(part?.type ?? part?.kind);
+    if (!type) throw new Error('Component ' + (part?.id ?? 'without an ID') + ' needs a type. Look up its exact type and pins with catalog.');
+    return { ...part, type };
+  });
   const types = new Map(resolved.map(({ id, type }) => [id, type]));
   const normalizeEnd = (raw) => {
     const ref = terminal(raw);
@@ -53,8 +60,37 @@ export function builderPartHints(types) {
   return types.flatMap((type) => {
     const part = definitions.get(builderCircuitType(type));
     if (!part) return [];
-    return [{ id: part.type, pins: part.pins.map(({ id }) => id).join(','), parameters: Object.keys(part.defaults).join(',') }];
+    return [{ id: part.type, pins: part.pins.map(({ id }) => id).join(','), defaults: part.defaults }];
   });
+}
+
+export function builderPartRanges(type, defaults) {
+  return Object.fromEntries(Object.keys(defaults).flatMap((key) => {
+    const bounds = circuitParameterBounds(type, key);
+    return bounds ? [[key, bounds]] : [];
+  }));
+}
+
+export function checkBuilderDimmer(document, control, load) {
+  if (!document.components.some(({ id, type }) => id === control && type === 'potentiometer') ||
+      !document.components.some(({ id, type }) => id === load && type === 'led')) {
+    throw new Error('Dimming checks need the schematic IDs of a potentiometer and an LED.');
+  }
+  const readings = [0, .5, 1].map((position) => {
+    const sample = { ...document, components: document.components.map((part) => part.id !== control ? part : {
+      ...part, params: { ...part.params, position },
+    }) };
+    const sim = createDraftSimulation(sample);
+    let state;
+    for (let frame = 0; frame < 60; frame++) state = sim.step(1 / 120);
+    if (!state.converged) throw new Error('The dimmer solver did not converge.');
+    return Math.abs(state.componentCurrents[load]) * 1000;
+  });
+  const [low, middle, high] = readings[0] < readings[2] ? readings : [...readings].reverse();
+  if (!(low >= 0 && low < middle && middle < high && high <= 20)) {
+    throw new Error('LED current must change consistently over three potentiometer positions and stay at or below 20 mA.');
+  }
+  return { dimmerMilliamps: readings, control, load };
 }
 
 const wire = (from, to) => ({ from, to });

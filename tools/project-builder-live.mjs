@@ -25,7 +25,10 @@ const prompts = [
   { id: 'compact-led-test', goal: 'Build a 5 V LED indicator with a 330 ohm series resistor. Check the current in the circuit solver and prepare a compact PCB. Solve the circuit yourself from catalog parts.', files: ['circuits/schematic.json', 'pcb/board.json'] },
   { id: 'heart-led-panel', goal: 'Make a pcb with leds in the shape of a heart in a casing with a button on the side that turns them on and off.',
     files: ['circuits/schematic.json', 'pcb/board.json', 'engineering/model.cieng', 'assembly/machine.json'] },
+  { id: 'dimmable-led', goal: 'Make a dimmable LED with a potentiometer and make a casing for it.',
+    files: ['circuits/schematic.json', 'pcb/board.json', 'engineering/model.cieng'] },
 ];
+const projectNames = { 'heart-led-panel': 'Heart LED Panel', 'dimmable-led': 'Dimmable LED' };
 
 const proxy = createServer(async (req, res) => {
   const abort = new AbortController();
@@ -98,7 +101,7 @@ try {
     await input.press('Enter');
     await home.waitFor({ state: 'hidden' });
   }
-  await startProject(selectedPrompt === 'heart-led-panel' ? 'Heart LED Panel' : 'Curtain Rail Test');
+  await startProject(projectNames[selectedPrompt] ?? 'Curtain Rail Test');
   for (const { id, goal, files } of prompts.filter(({ id }) => !selectedPrompt || selectedPrompt === id)) {
     const trigger = page.getByRole('button', { name: 'AI Project Builder', exact: true });
     const dialog = page.getByRole('dialog', { name: 'AI Project Builder' });
@@ -152,7 +155,8 @@ try {
       return !value.trim() || value === 'null' || value === '[]' || name === 'circuits/schematic.json' && !JSON.parse(value).components?.length
         || name === 'assembly/machine.json' && !JSON.parse(value).parts?.length;
     });
-    const check = id === 'heart-led-panel' ? /Side switch passed/ : id === 'compact-led-test' ?
+    const check = id === 'dimmable-led' ? /LED dimmer passed at three knob positions/ :
+      id === 'heart-led-panel' ? /Side switch passed/ : id === 'compact-led-test' ?
       /LED current measured [\d.]+ mA/ : /Opening and closing limit switches passed/;
     const passed = !missing.length && history.some((line) => check.test(line));
     const result = { id, phase: phase === 'Running' ? 'Finished' : phase, passed, applied, outcome, missing, history };
@@ -172,6 +176,12 @@ try {
       profile = await mkdtemp(path.join(root, 'electron-'));
       page = await showHome();
       await startProject('Heart LED Panel');
+    }
+    if (id === 'heart-led-panel' && !selectedPrompt) {
+      await app.close();
+      profile = await mkdtemp(path.join(root, 'electron-'));
+      page = await showHome();
+      await startProject(projectNames['dimmable-led']);
     }
   }
   await save('state.json', { phase: 'Complete', results });

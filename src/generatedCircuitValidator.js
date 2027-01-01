@@ -91,7 +91,19 @@ function checkNumber(type, key, value) {
   if (FRACTIONS.has(key) && (value < 0 || value > 1)) {
     throw new Error(`${type}.${key} must be between 0 and 1.`);
   }
-  const bounds = {
+  const bounds = circuitParameterBounds(type, key);
+  if (bounds && (value < bounds[0] || value > bounds[1])) {
+    throw new Error(`${type}.${key} is outside the simulator's supported range (${bounds[0]}–${bounds[1]}).`);
+  }
+  if (!bounds && Math.abs(value) > 1e12) {
+    throw new Error(`${type}.${key} is outside the simulator's supported range.`);
+  }
+}
+
+export function circuitParameterBounds(type, key) {
+  if (FRACTIONS.has(key)) return [0, 1];
+  if (type === 'battery' && key === 'voltage') return [0, 1e4];
+  return {
     ...PARAMETER_BOUNDS,
     voltage: [-1e4, 1e4], offset: [-1e4, 1e4], current: [-1e4, 1e4],
     sensedTemperature: [-200, 500], frequency: [0, 1e6],
@@ -99,17 +111,6 @@ function checkNumber(type, key, value) {
     beta: [0, type === 'thermistor' ? 1e5 : 1000],
     gain: [0, 1e7], gateLeakage: [0, 1e-3],
   }[key];
-  if (bounds && (value < bounds[0] || value > bounds[1])) {
-    throw new Error(`${type}.${key} is outside the simulator's supported range (${bounds[0]}–${bounds[1]}).`);
-  }
-  if (type === 'battery' && key === 'voltage' && value < 0) {
-    throw new Error('battery.voltage cannot be negative.');
-  }
-  // The solver clamps larger magnitudes internally. Reject them here so the
-  // displayed parameter and simulated value cannot silently disagree.
-  if (!bounds && !FRACTIONS.has(key) && Math.abs(value) > 1e12) {
-    throw new Error(`${type}.${key} is outside the simulator's supported range.`);
-  }
 }
 
 function normalizeParams(raw, definition) {

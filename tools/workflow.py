@@ -99,6 +99,7 @@ def run_tests(npm, node, suite):
         run_step("Project homepage, File Manager and recent projects", [node, "tools/project-home-ui.mjs"])
         run_step("In-app browser tabs and persistent session", [node, "tools/workspace-browser-ui.mjs"])
     elif suite == "project-builder":
+        run_step("Workbench command guide, dimmer recovery and enclosure", [node, "tools/project-builder-guide.test.mjs"])
         run_step("Heart LED panel, enclosure fit and builder recovery", [node, "tools/project-builder-light-panel.test.mjs"])
         run_step("Arduino toolchain preparation", [npm, "run", "prepare:arduino"])
         run_step("Motorized curtain firmware, PCB and full assembly travel", [node, "tools/project-builder-curtain.test.mjs"])
@@ -167,6 +168,7 @@ def build_release(npm, node):
         if stamp is None or stamp == before[path] or stamp[1] == 0:
             raise RuntimeError(f"Packaging did not produce a fresh {path.name}.")
     verify_windows_x64(PACKAGED_APP)
+    run_step("Workbench command guide, dimmer recovery and enclosure", [node, "tools/project-builder-guide.test.mjs"])
     run_step("Heart LED panel, enclosure fit and builder recovery", [node, "tools/project-builder-light-panel.test.mjs"])
     run_step("Motorized curtain firmware, PCB and full assembly travel", [node, "tools/project-builder-curtain.test.mjs"])
     run_tests(npm, node, "packaged")

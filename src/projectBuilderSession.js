@@ -52,11 +52,44 @@ function needsWork(goal) {
   ].filter(([pattern]) => pattern.test(goal));
 }
 
+function dimmerWorkflow(goal, original) {
+  const text = goal.toLowerCase();
+  if (!/\b(?:make|build|design|create)\b/.test(text) || !/\bled\b/.test(text) ||
+      !/\b(?:dim\w*|brightness)\b/.test(text) || !/\b(?:potentiometer|rheostat)\b/.test(text) ||
+      /\b(?:arduino|esp\w*|code|pwm|mosfet|transistor|ac|rgb|strip|mains|colors?|switch|battery|existing)\b/.test(text) ||
+      /\d/.test(text) || readBuilderFile(original, 'circuits/schematic.json')?.components?.length) return null;
+  return { enclosure: /\b(?:casing|enclosure|housing|case)\b/.test(text) };
+}
+
+function nextDimmerCommand(files, checks, workflow, original) {
+  if (!workflow) return null;
+  const document = readBuilderFile(files, 'circuits/schematic.json');
+  if (!document?.components?.length) return { action: 'circuit_module', kind: 'led_dimmer' };
+  if (!checks.some(({ evidence }) => evidence?.dimmerMilliamps)) {
+    const control = document.components.find(({ type }) => type === 'potentiometer')?.id;
+    const load = document.components.find(({ type }) => type === 'led')?.id;
+    if (!control || !load) return null;
+    return { action: 'circuit_check', dimmer: { control, load } };
+  }
+  if (!workflow.enclosure) return null;
+  if (!checks.some(({ view, evidence }) => view === 'pcb' && evidence?.remaining === 0)) return { action: 'pcb', compact: true };
+  if (fileText(files['engineering/model.cieng']) !== fileText(original['engineering/model.cieng'])) return null;
+  const openings = document.components.flatMap(({ id: part, type }) => {
+    if (type === 'potentiometer') return [{ part, diameter: 8 }];
+    if (type === 'led') return [{ part, diameter: 5.4 }];
+    return [];
+  });
+  return { action: 'enclosure', openings, height: 12 };
+}
+
 export async function buildProjectDraft({ goal, priority, original, files, prompt, context, step, execute, update, signal, refine, checks, verified, referenceError }) {
   let feedback = verified ? JSON.stringify(verified.evidence)
-    : referenceError ?? 'No commands run yet. Start by inspecting the applicable workspace or catalog.';
+    : referenceError ?? 'No commands run yet. Use a matching suggested command, or inspect the applicable workspace or catalog.';
   const toolResults = new Map();
+  const rejected = new Map(), recovered = new Set();
+  const dimmer = dimmerWorkflow(goal, original);
   const targets = needsWork(goal);
+  if (dimmer) targets.push([null, 'circuits/', 'Schematic']);
   let summary = '', failures = 0, idle = 0, plannerWritten = false, previousFinish = false;
   for (;;) {
     signal.throwIfAborted();
@@ -66,15 +99,24 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
       if (label === 'PCB') return !checks.some(({ view, evidence }) => view === 'pcb' && evidence?.remaining === 0);
       return false;
     }).map(([, , label]) => label);
+    const suggestedNext = nextDimmerCommand(files, checks, dimmer, original);
+    if (dimmer && !checks.some(({ evidence }) => evidence?.dimmerMilliamps) && !missing.includes('Schematic')) missing.push('Dimming check');
     const messages = [
       { role: 'system', content: verified ? prompt + '\nThe project contains a tested reference design. Use finish to report the verified evidence, mention any requested checks that remain, and preserve the working draft.' : prompt },
       { role: 'user', content: JSON.stringify({ goal, priority: builderPriorities[priority],
         ...(await context()), recentCheckResults: checks.slice(-6).map(({ label }) => label),
-        changedFiles, remainingDeliverables: missing, previousResult: feedback, plannerAlreadyUpdated: plannerWritten,
-        recentToolResults: [...toolResults.values()].slice(-3) }) },
+        changedFiles, remainingDeliverables: missing, suggestedNext, previousResult: feedback, plannerAlreadyUpdated: plannerWritten,
+        recentToolResults: [...toolResults.values()].slice(-4) }) },
     ];
-    let response;
-    try { response = await step(messages); }
+    let response, attempted, fingerprint, inputs;
+    const useRecovery = suggestedNext && (failures >= 2 || idle >= 6) && !recovered.has(suggestedNext.action);
+    try {
+      if (useRecovery) {
+        recovered.add(suggestedNext.action);
+        update({ label: 'Recovering with the documented ' + suggestedNext.action.replaceAll('_', ' ') + ' command.' });
+        response = JSON.stringify(suggestedNext);
+      } else response = await step(messages);
+    }
     catch (error) {
       signal.throwIfAborted();
       if (verified) return verified.label;
@@ -84,10 +126,14 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
     idle++;
     try {
       const { action, ...params } = commandFrom(response);
+      attempted = action;
+      fingerprint = JSON.stringify([action, params]);
+      inputs = JSON.stringify(params).slice(0, 1700);
       if (verified && action !== 'finish') return verified.label;
       if (action === 'finish') {
-        if (!verified && missing.length) {
-          throw new Error('The draft is still missing ' + missing.join(', ') + '. Continue in those workspaces or use a matching reference command.');
+        if (!verified && (missing.length || suggestedNext)) {
+          throw new Error((missing.length ? 'The draft is still missing ' + missing.join(', ') + '. ' : '') +
+            (suggestedNext ? 'Continue with ' + suggestedNext.action + '.' : 'Continue in those workspaces or use a matching reference command.'));
         }
         summary = typeof params.summary === 'string' ? params.summary.slice(0, 1000) : 'Review the draft and check results.';
         if (verified || !refine || previousFinish || !Object.keys(builderChanges(original, files)).length) return summary;
@@ -99,18 +145,25 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
       if (action === 'planning' && plannerWritten && targets.length) {
         throw new Error('The Planner has been updated. Continue with the remaining project deliverables: ' + (missing.join(', ') || 'verify the draft') + '.');
       }
+      if (!useRecovery && rejected.has(fingerprint)) throw new Error('The same input already failed. ' + rejected.get(fingerprint));
       const result = await execute(action, params);
       signal.throwIfAborted();
       if (action === 'planning') plannerWritten = true;
       feedback = JSON.stringify(result.evidence ?? { status: result.label }).slice(0, 6800);
       toolResults.delete(action);
-      toolResults.set(action, { action, result: feedback.slice(0, 1350) });
-      if (result.paths?.length && (action !== 'planning' || !targets.length)) { failures = 0; idle = 0; }
+      toolResults.set(action, { action, result: feedback.slice(0, ['guide', 'catalog'].includes(action) ? 2500 : 1350) });
+      if (result.paths?.length && (action !== 'planning' || !targets.length)) { failures = 0; idle = 0; rejected.clear(); }
       if (result.label) update(result);
     } catch (error) {
       signal.throwIfAborted();
       if (verified) return verified.label;
-      feedback = 'Command could not be completed: ' + String(error.message).slice(0, 1600);
+      const diagnostic = String(error.message).slice(0, 1100);
+      if (fingerprint && !rejected.has(fingerprint)) rejected.set(fingerprint, diagnostic);
+      feedback = 'Command could not be completed: ' + diagnostic;
+      if (attempted) {
+        toolResults.delete(attempted);
+        toolResults.set(attempted, { action: attempted, rejectedInputs: inputs, error: diagnostic });
+      }
       update({ label: feedback });
       failures++;
     }
