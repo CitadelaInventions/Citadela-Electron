@@ -34,14 +34,15 @@ function commandFrom(text) {
   return command;
 }
 
-export async function buildProjectDraft({ goal, priority, original, files, prompt, context, step, execute, update, signal, refine, checks }) {
-  let feedback = 'No commands run yet. Start by inspecting the applicable workspace or catalog.';
+export async function buildProjectDraft({ goal, priority, original, files, prompt, context, step, execute, update, signal, refine, checks, verified, referenceError }) {
+  let feedback = verified ? JSON.stringify(verified.evidence)
+    : referenceError ?? 'No commands run yet. Start by inspecting the applicable workspace or catalog.';
   const toolResults = new Map();
   let summary = '', consecutive = 0, lastAction, previousFinish;
   for (;;) {
     signal.throwIfAborted();
     const text = await step([
-      { role: 'system', content: prompt },
+      { role: 'system', content: verified ? prompt + '\nThe project contains a tested reference design. Use finish to report the verified evidence, mention any requested checks that remain, and preserve the working draft.' : prompt },
       { role: 'user', content: JSON.stringify({ goal, priority: builderPriorities[priority],
         ...(await context()), recentCheckResults: checks.slice(-6).map(({ label }) => label),
         changedFiles: Object.keys(builderChanges(original, files)), previousResult: feedback,
@@ -54,12 +55,13 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
       const { action, ...params } = commandFrom(text);
       if (action === 'finish') {
         summary = typeof params.summary === 'string' ? params.summary.slice(0, 1000) : 'Review the draft and check results.';
-        if (!refine || previousFinish || !Object.keys(builderChanges(original, files)).length) return summary;
+        if (verified || !refine || previousFinish || !Object.keys(builderChanges(original, files)).length) return summary;
         previousFinish = true;
         feedback = 'Review the goal against your current files and the actual check results. Make another improvement if helpful, then finish with the limitations.';
         update({ label: 'Reviewing the draft against the project goal.' });
         continue;
       }
+      if (verified) return verified.label;
       const result = await execute(action, params);
       signal.throwIfAborted();
       feedback = JSON.stringify(result.evidence ?? { status: result.label }).slice(0, 6800);
@@ -73,6 +75,6 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
       update({ label: feedback });
       consecutive++;
     }
-    if (consecutive >= 5) return 'The builder needs more direction. Review the saved draft and the failed or repeated commands before revising.';
+    if (consecutive >= 5) return verified?.label ?? 'The builder needs more direction. Review the saved draft and the failed or repeated commands before revising.';
   }
 }

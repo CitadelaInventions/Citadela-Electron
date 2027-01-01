@@ -1,10 +1,11 @@
 {
   "name": "citadela-electron",
-  "version": "0.81.0",
+  "version": "0.82.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "AI Project Builder drafts, checks and previews coordinated workbench changes using a local Ollama model. Review the draft before applying it to the current project.",
-    "Force Physics guides fitted parts along a clicked straight edge, including angled rails, and stops at geometry or either endpoint."
+    "Project Builder resolves common part and terminal names against the catalog and checks generated designs with the circuit and PCB tools.",
+    "A motorized curtain reference links the compiled Arduino sketch, reversible motor circuit, routed PCB, casing, gear train, and simulated limit switches.",
+    "Project Builder’s animated glow follows the same edges and corners as its dialog."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

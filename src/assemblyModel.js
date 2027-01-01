@@ -45,7 +45,16 @@ export function normalizeAssembly(raw) {
   const firmware = Object.hasOwn(raw?.firmware ?? {}, 'hex') && typeof raw.firmware.hex === 'string' && raw.firmware.hex.length <= 180000
     ? { hex: raw.firmware.hex, board: text(raw.firmware.board), signature: text(raw.firmware.signature), target: text(raw.firmware.target) } : null;
   const example = ['drive', 'jam', 'pcb'].includes(raw?.example) ? raw.example : raw?.demo ? 'drive' : '';
+  const travelLimits = (Array.isArray(raw?.travelLimits) ? raw.travelLimits : []).slice(0, 40).filter((limit) =>
+    ids.has(limit?.part) && ['X', 'Y', 'Z'].includes(limit.axis) && Number.isFinite(limit.min) &&
+    Number.isFinite(limit.max) && limit.min < limit.max && typeof limit.lowSwitch === 'string' &&
+    typeof limit.highSwitch === 'string' && limit.lowSwitch !== limit.highSwitch)
+    .map(({ part, axis, min, max, lowSwitch, highSwitch }) => ({ part, axis, min, max, lowSwitch, highSwitch }));
+  const test = raw?.driveTest;
+  const driveTest = ids.has(test?.part) && [test.open, test.close, test.motor].every((id) => text(id))
+    ? { part: test.part, open: text(test.open), close: text(test.close), motor: text(test.motor) } : null;
   return { version: 2, sources, parts, joints, firmware, controller: text(raw?.controller), demo: Boolean(example), example,
+    ...(travelLimits.length && { travelLimits }), ...(driveTest && { driveTest }),
     gravity: assemblyNumber(raw?.gravity, 0, 30, 9.81), floor: raw?.floor !== false,
     speed: assemblyNumber(raw?.speed, .25, 2, 1) };
 }

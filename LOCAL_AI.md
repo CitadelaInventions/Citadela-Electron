@@ -19,6 +19,12 @@ in the dialog. **Stop** keeps completed steps available for review. **Apply
 draft** writes the reviewed files and adds project memory to the CI2E archive.
 Room messages can be reviewed and posted individually while Workflow is live.
 
+The 6 V motorized curtain reference includes a reversible motor circuit, an
+Arduino sketch, a routed PCB, editable casing, and a rack-and-pinion assembly.
+Its simulation follows both opening and closing limit switches and checks
+that simultaneous commands stop the drive. The LED indicator reference is
+available for prompts with a supply voltage and series resistor value.
+
 The Arduino compiler, circuit solver, PCB clearance check, exact CAD kernel,
 and Assembly simulation validate different parts of a draft. Review each
 result before hardware use. Uploads and machining are operated from their

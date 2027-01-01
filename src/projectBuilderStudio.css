@@ -1,10 +1,15 @@
 .project-builder-dialog.model-ai-dialog {
+  --builder-radius: 22px;
   width: min(1050px, calc(100vw - 46px));
   max-width: none;
+  max-height: none;
   margin: auto;
   padding: 0;
   overflow: visible;
+  border-radius: var(--builder-radius);
 }
+.project-builder-dialog > .scheme-ai-rim { border-radius: calc(var(--builder-radius) + 1px); }
+.project-builder-dialog > .scheme-ai-aura { border-radius: calc(var(--builder-radius) + 12px); }
 .builder-shell {
   display: grid;
   grid-template-rows: auto auto auto minmax(0, 1fr) auto;
@@ -14,7 +19,7 @@
   padding: 16px;
   color: #173c3c;
   border: 1px solid #bcdbd6;
-  border-radius: 17px;
+  border-radius: inherit;
   background: #f6fcfb;
 }
 .builder-shell > header, .builder-controls, .builder-preview-bar, .builder-footer, .builder-actions {

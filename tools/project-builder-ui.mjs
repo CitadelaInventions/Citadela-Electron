@@ -64,6 +64,16 @@ try {
   await builderButton.click();
   const builder = page.getByRole('dialog', { name: 'AI Project Builder' });
   await builder.getByRole('status').filter({ hasText: 'Local Project Builder model is ready.' }).waitFor();
+  const alignedGlow = await builder.evaluate((dialog) => {
+    const surface = dialog.querySelector('.builder-shell'), rim = dialog.querySelector('.scheme-ai-rim');
+    const aura = dialog.querySelector('.scheme-ai-aura'), pane = surface.getBoundingClientRect();
+    return [rim, aura].every((layer) => {
+      const style = getComputedStyle(layer);
+      return parseFloat(style.borderTopLeftRadius) === parseFloat(getComputedStyle(surface).borderTopLeftRadius) - parseFloat(style.top)
+        && Math.abs(layer.getBoundingClientRect().width - pane.width + parseFloat(style.left) + parseFloat(style.right)) < 1;
+    });
+  });
+  assert.ok(alignedGlow, 'Both animated glow layers follow the dialog surface and corner radius.');
   await builder.getByRole('checkbox', { name: 'Review and refine' }).uncheck();
   await builder.getByRole('textbox', { name: 'Project goal or revision' }).fill('Build an LED project and casing.');
   await builder.getByRole('button', { name: 'Start building' }).click();

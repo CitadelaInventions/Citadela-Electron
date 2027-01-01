@@ -210,6 +210,10 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
     }
   }
   for (const node of movers.values()) Object.assign(node, mountingData(node, parts, definitions));
+  function drivenRoot(node) {
+    while (node.mode === 'follow' && movers.has(node.parent)) node = movers.get(node.parent);
+    return node;
+  }
   for (const plan of plans.values()) {
     const loads = new Map();
     for (const node of plan.nodes.values()) {
@@ -227,6 +231,10 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
     plan.inertia = 0;
     for (const [id, node] of loads) {
       const part = parts.get(id), body = bodies.get(id);
+      if (drivenRoot(node).initial?.kind === 'rack') {
+        plan.inertia += part.mass * (node.ratio * mm) ** 2;
+        continue;
+      }
       const [x, , z] = entries.get(id).bounds.size.map((value) => value * mm);
       const offset = threeVector(body.translation()).distanceTo(bodies.get(node.id).translation());
       plan.inertia += part.mass * ((x * x + z * z) / 12 + offset ** 2) * node.ratio ** 2;
@@ -242,9 +250,19 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
   let analysis = electrical ? analyzeCircuit(circuit, 0, { servoAngles }, {}, { sampleOnly: true }) : null;
   let time = 0, contacts = 0, contactDetails = [];
   const liveMoves = new Map();
+  const limits = (model.travelLimits ?? []).flatMap((limit) => {
+    const body = bodies.get(limit.part), low = circuitParts.get(limit.lowSwitch), high = circuitParts.get(limit.highSwitch);
+    if (!body || !low || !high || typeof low.params.closed !== 'boolean' || typeof high.params.closed !== 'boolean') return [];
+    return [{ ...limit, body, axis: limit.axis.toLowerCase(), low, high }];
+  });
   const electricalReadings = () => analysis?.componentReadouts ?? {};
   function updateCircuit(dt) {
     if (!electrical) return;
+    for (const { body, axis, min, max, low, high } of limits) {
+      const position = body.translation()[axis] / mm;
+      low.params.closed = position <= min;
+      high.params.closed = position >= max;
+    }
     for (const plan of plans.values()) {
       const id = plan.definition.circuitId, part = circuitParts.get(id);
       if (!part || plan.definition.actuator.type !== 'motor') continue;
@@ -330,8 +348,7 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
   }
 
   function contactMomentArm(node, point, normal) {
-    let shaft = node;
-    while (shaft.mode === 'follow' && movers.has(shaft.parent)) shaft = movers.get(shaft.parent);
+    const shaft = drivenRoot(node);
     const pose = bodyPose(bodies.get(shaft.id));
     if (shaft.initial?.kind === 'rack') {
       const direction = xAxis.clone().applyQuaternion(pose.rotation);

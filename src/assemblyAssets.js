@@ -108,8 +108,8 @@ async function engineeringAssets(doc, exact) {
   if (exact) {
     const result = await exact(doc);
     return result.parts.map((part) => {
-      const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.vertices, 3))
-        .setAttribute('normal', new THREE.BufferAttribute(part.normals, 3)).setIndex(new THREE.BufferAttribute(part.triangles, 1));
+      const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.vertices.slice(), 3))
+        .setAttribute('normal', new THREE.BufferAttribute(part.normals.slice(), 3)).setIndex(new THREE.BufferAttribute(part.triangles, 1));
       geometry.rotateX(sceneUp);
       const material = engineeringMaterials[part.material];
       return centeredAsset('engineering', part.id, part.name, new THREE.Mesh(geometry, finish(material?.color)),

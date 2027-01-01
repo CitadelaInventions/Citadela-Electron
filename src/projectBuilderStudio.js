@@ -1,7 +1,7 @@
 import { projectBuilderPreview } from './projectBuilderPreview.js';
 import { builderMemory, builderPriorities, readBuilderFile, buildProjectDraft,
   builderChanges, projectBuilderMemory, checkBuilderConflicts } from './projectBuilderSession.js';
-import { builderPrompt, builderWorkspaces, projectBuilderCommands } from './projectBuilderCommands.js';
+import { builderCatalogHints, builderPrompt, builderReference, builderWorkspaces, projectBuilderCommands } from './projectBuilderCommands.js';
 import { fileText } from './documentationSources.js';
 import './projectBuilderStudio.css';
 
@@ -146,11 +146,27 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
     running = controller; buttons();
     record({ label: 'Goal · ' + goal.slice(0, 340) });
     const history = readBuilderFile(job.files, builderMemory, []);
-    const execute = projectBuilderCommands({ files: job.files, custom: custom(), validate, api, signal, pendingChat: job.chat });
+    const execute = projectBuilderCommands({ files: job.files, custom: custom(), validate, api, signal, pendingChat: job.chat, progress: record });
     try {
+      const reference = builderReference(goal, job.files);
+      let verified, referenceError;
+      if (reference) {
+        const { action: command, ...parameters } = reference;
+        showStatus('Building and testing the matching reference design…');
+        try {
+          const result = await execute(command, parameters);
+          record(result);
+          verified = result;
+        } catch (error) {
+          signal.throwIfAborted();
+          referenceError = 'Reference check needs attention. ' + errorText(error);
+          record({ label: referenceError });
+        }
+      }
       job.summary = await buildProjectDraft({ goal, priority, original: job.original, files: job.files, prompt: builderPrompt, signal,
+        verified, referenceError,
         checks: job.checks, refine: field('refine').checked,
-        context: () => ({ files: Object.keys(job.files).slice(0, 60), memory: Array.isArray(history) ? history.slice(-2)
+        context: () => ({ files: Object.keys(job.files).slice(0, 60), catalogExamples: builderCatalogHints(goal), memory: Array.isArray(history) ? history.slice(-2)
           .map(({ goal, summary }) => ({ goal: String(goal).slice(0, 360), summary: String(summary).slice(0, 360) })) : [],
           previousDraft: job.summary.slice(0, 800) }),
         step: async (messages) => {

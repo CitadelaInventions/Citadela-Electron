@@ -99,6 +99,8 @@ def run_tests(npm, node, suite):
         run_step("Project homepage, File Manager and recent projects", [node, "tools/project-home-ui.mjs"])
         run_step("In-app browser tabs and persistent session", [node, "tools/workspace-browser-ui.mjs"])
     elif suite == "project-builder":
+        run_step("Arduino toolchain preparation", [npm, "run", "prepare:arduino"])
+        run_step("Motorized curtain firmware, PCB and full assembly travel", [node, "tools/project-builder-curtain.test.mjs"])
         run_step("Engineering rail physics and exact CAD", [node, "tools/exact-cad.test.mjs"])
         run_step("Project Builder interface build", [npm, "run", "build"])
         run_step("Project Builder preview, checks, approval and revision", [node, "tools/project-builder-ui.mjs"])
@@ -164,6 +166,7 @@ def build_release(npm, node):
         if stamp is None or stamp == before[path] or stamp[1] == 0:
             raise RuntimeError(f"Packaging did not produce a fresh {path.name}.")
     verify_windows_x64(PACKAGED_APP)
+    run_step("Motorized curtain firmware, PCB and full assembly travel", [node, "tools/project-builder-curtain.test.mjs"])
     run_tests(npm, node, "packaged")
     run_step("Packaged Citadela studio UI checks", [node, "tools/studio-ui.mjs", str(PACKAGED_APP)])
     run_step("Packaged 3D Assembly Core and compiled Arduino drive", [node, "tools/assembly-ui.mjs", str(PACKAGED_APP)])

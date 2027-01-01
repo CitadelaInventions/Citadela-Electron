@@ -8,6 +8,28 @@ import { readBuilderFile as read } from './projectBuilderSession.js';
 import { fileText } from './documentationSources.js';
 import { normalizeUnoFirmware } from './arduinoUno.js';
 import { sketchSignature } from './assemblyModel.js';
+import { exerciseCurtain } from './projectBuilderCurtain.js';
+
+async function routeBoard(circuit, compact, signal) {
+  const { default: RouteWorker } = await import('./pcbRouteWorker.js?worker&inline');
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const worker = new RouteWorker();
+    const cancel = () => finish(signal.reason);
+    function finish(error, result) {
+      worker.terminate();
+      signal.removeEventListener('abort', cancel);
+      if (error) reject(error); else resolve(result);
+    }
+    worker.onmessage = ({ data }) => {
+      if (data.type === 'result') finish(null, data);
+      if (data.type === 'error') finish(new Error(data.message));
+    };
+    worker.onerror = () => finish(new Error('The board routing worker stopped.'));
+    signal.addEventListener('abort', cancel, { once: true });
+    worker.postMessage({ document: circuit, compact });
+  });
+}
 
 async function buildShapes(code, signal) {
   const { default: Worker } = await import('./shapePreviewClient.js');
@@ -100,13 +122,18 @@ export function projectBuilderWorkbench({ compile, exact }) {
       if (!data) return [];
       const { parts } = await buildEngineering(data);
       return parts.map((part) => {
-        const [x, y, z] = part.center;
+        const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+        for (let index = 0; index < part.vertices.length; index += 3) for (let axis = 0; axis < 3; axis++) {
+          low[axis] = Math.min(low[axis], part.vertices[index + axis]);
+          high[axis] = Math.max(high[axis], part.vertices[index + axis]);
+        }
+        const [x, y, z] = low.map((value, axis) => (value + high[axis]) / 2);
         return named(part.id, part.name, [x, z, -y]);
       });
     }
     return [];
   }
-  async function checkAssembly(machine, circuit, files, signal) {
+  async function checkAssembly(machine, circuit, files, signal, exercise) {
     const [{ collectAssemblyAssets, disposeAssemblyAssets }, { initializeAssemblyPhysics, createAssemblySimulation },
       { Box3, Vector3 }, { Evaluator }, { evaluateSolid }, { restoreMesh }] = await Promise.all([
       import('./assemblyAssets.js'), import('./assemblyPhysics.js'), import('three'), import('three-bvh-csg'),
@@ -137,7 +164,7 @@ export function projectBuilderWorkbench({ compile, exact }) {
         if (!board || !settings?.board || !compile) throw new Error('Choose a matching Arduino controller for the assembly test.');
         const signature = sketchSignature(code), cached = machine.firmware;
         const hex = cached?.signature === signature && cached.board === settings.board && cached.target === board.id
-          ? cached.hex : (await compile(settings.board, code)).hex;
+          ? cached.hex : board.firmware?.source === code ? board.firmware.hex : (await compile(settings.board, code)).hex;
         const verified = normalizeUnoFirmware({ hex });
         if (!verified) throw new Error('The compiled sketch cannot run in the Assembly AVR simulator.');
         board.firmware = verified;
@@ -157,14 +184,19 @@ export function projectBuilderWorkbench({ compile, exact }) {
       }));
       await initializeAssemblyPhysics();
       runtime = createAssemblySimulation(machine, entries, circuit, new Map(mechanics ? [['mechanical', mechanics]] : []));
-      for (let frame = 0; frame < 60; frame++) {
+      let travel;
+      if (exercise) {
+        const limit = machine.travelLimits?.find(({ part }) => part === exercise.part);
+        if (!limit) throw new Error('The test slider has no linked limit-switch positions.');
+        travel = await exerciseCurtain(runtime, exercise, limit, signal);
+      } else for (let frame = 0; frame < 60; frame++) {
         if (frame % 12 === 0) { await new Promise((resolve) => setTimeout(resolve, 0)); signal.throwIfAborted(); }
         runtime.step();
       }
-      return { firmware, evidence: { time: runtime.time, contacts: runtime.contacts, warnings: runtime.warnings.slice(0, 12),
+      return { firmware, evidence: { time: runtime.time, contacts: runtime.contacts, warnings: runtime.warnings.slice(0, 12), travel,
         moving: machine.parts.map(({ id }) => ({ id, rpm: Number(runtime.rpm(id).toFixed(2)), jam: runtime.jam(id)?.name }))
           .filter(({ rpm, jam }) => rpm || jam).slice(0, 20) } };
     } finally { runtime?.destroy(); disposeAssemblyAssets(found); }
   }
-  return { exact: buildEngineering, compile, assets, scenario, shape: buildShapes, checkAssembly };
+  return { exact: buildEngineering, compile, assets, scenario, shape: buildShapes, checkAssembly, route: routeBoard };
 }

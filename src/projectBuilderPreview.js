@@ -23,7 +23,7 @@ function modelView(host, meshes) {
   const light = new THREE.DirectionalLight('#ffffff', 2.4); light.position.set(1, 2, 1);
   world.add(light);
   for (const [index, { positions, indices, zUp }] of meshes.entries()) {
-    const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(zUp ? positions.slice() : positions, 3));
     if (indices) geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.computeVertexNormals();
     if (zUp) geometry.rotateX(-Math.PI / 2);
