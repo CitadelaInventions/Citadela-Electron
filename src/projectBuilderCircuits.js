@@ -10,6 +10,7 @@ const typeNames = {
   dcvoltagesource: 'vsource', dcvoltage: 'vsource', powersupply: 'vsource', gnd: 'ground',
   motor: 'dc_motor', gearmotor: 'dc_motor', limitswitch: 'switch', endstopswitch: 'switch', diodeled: 'led',
   pot: 'potentiometer', variableresistor: 'potentiometer', rheostat: 'potentiometer',
+  fan: 'cooling_fan', dcfan: 'cooling_fan',
 };
 const definitions = new Map(COMPONENT_LIST.map((part) => [part.type, part]));
 const labels = new Map(COMPONENT_LIST.map((part) => [canonical(part.label), part.type]));

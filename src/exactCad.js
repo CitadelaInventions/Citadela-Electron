@@ -61,14 +61,15 @@ function shapeInfo(part) {
     const planeById = new Map(faces.filter((face) => face.geomType === 'PLANE').map((face) => [face.hashCode, {
       center: vector(() => face.center), normal: vector(() => face.normalAt()),
     }]));
-    const edgeById = new Map(edges.map((edge) => [edge.hashCode, { center: vector(() => edge.pointAt(.5)), length: edge.length }]));
+    const edgeById = new Map(edges.map((edge) => [edge.hashCode, { center: vector(() => edge.pointAt(.5)), length: edge.length,
+      ...(edge.geomType === 'LINE' && { start: vector(() => edge.pointAt(0)), end: vector(() => edge.pointAt(1)) }) }]));
     return {
       id: part.id, name: part.name, material: part.material,
       vertices: Float32Array.from(geometry.vertices), triangles: Uint32Array.from(geometry.triangles),
       normals: Float32Array.from(geometry.normals), lines: Float32Array.from(boundaries.lines),
       faces: geometry.faceGroups.map(({ start, count, faceId }) => ({ start, count, pick: planeById.get(faceId) })),
       edges: boundaries.edgeGroups.map(({ start, count, edgeId }) => ({ start, count, pick: edgeById.get(edgeId) })),
-      volume: properties.volume, center: properties.centerOfMass, surface: measureArea(part.shape),
+      volume: properties.volume, center: properties.centerOfMass, bounds: bounds(part.shape), surface: measureArea(part.shape),
     };
   } finally { properties.delete(); for (const entity of [...faces, ...edges]) entity.delete(); }
 }
@@ -339,7 +340,7 @@ export async function buildExactCad(input, action = 'build') {
           if (volume > .001) collisions.push({ a: a.name, b: b.name, volume });
         } finally { intersection.delete(); }
       }
-      return { collisions };
+      return { collisions, bodies: visible.length, errors };
     }
     const result = visible.map(shapeInfo);
     if (result.reduce((count, part) => count + part.triangles.length, 0) > 1_800_000) {

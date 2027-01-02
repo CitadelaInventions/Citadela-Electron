@@ -3893,10 +3893,10 @@ if (!previewOnly && !workflowGuest && window.citadelaProjectBuilder) {
         import('./projectBuilderStudio.js'), import('./projectBuilderWorkbench.js'),
       ]);
       installProjectBuilderStudio({ button: projectBuilderButton, registerGlow, service: window.citadelaProjectBuilder,
-        getProject: getProjectStudio, switchView, validate, custom: () => customPartTemplates,
+        getProject: getProjectStudio, getView: () => activeTab, switchView, validate, custom: () => customPartTemplates,
         api: projectBuilderWorkbench({
           compile: window.citadelaIde?.command ? (fqbn, source) => window.citadelaIde.command('compile', { fqbn, source }) : null,
-          exact: window.engineeringCAD ? (model) => window.engineeringCAD.run(model, 'build') : null,
+          exact: window.engineeringCAD ? (model, action = 'build') => window.engineeringCAD.run(model, action) : null,
         }),
         postChat: (room, message) => workflow.postBuilderMessage(room, message),
       });

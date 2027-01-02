@@ -1,6 +1,6 @@
 {
   "name": "citadela-electron",
-  "version": "0.84.0",
+  "version": "0.85.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
     "Project Builder moves beyond planning, identifies truncated commands, and reports missing deliverables before marking a build complete.",

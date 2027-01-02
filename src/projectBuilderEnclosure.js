@@ -11,12 +11,7 @@ export function pcbEnclosure(board, { id = 'pcb-enclosure', height = 16, opening
   const rectangle = (width, height, x, y, offset, plane = 'XY') => ({ shape: 'rectangle', width, height, x, y, offset, plane });
   const outline = (extra, level) => rectangle(width + extra, depth + extra, width / 2, depth / 2, level);
   const features = [];
-  function extrude(key, name, profile, distance, operation = 'new', target = '') {
-    const sketch = key + '-profile';
-    const strings = (input) => Object.fromEntries(Object.entries(input).map(([field, value]) => [field, String(value)]));
-    features.push({ id: sketch, name: name + ' profile', kind: 'sketch', input: strings(profile) },
-      { id: key, name, kind: 'extrude', input: strings({ sketch, depth: distance, operation, target, material: 'ABS' }) });
-  }
+  const extrude = (...args) => features.push(...engineeringExtrusion(...args));
   extrude(floor, 'PCB enclosure base', outline(6, 0), rim);
   extrude(id + '-pocket', 'PCB cavity', outline(1.6, baseHeight), height + .4, 'cut', floor);
   extrude(lid, 'PCB enclosure lid', outline(6, rim), lidHeight);
@@ -33,4 +28,10 @@ export function pcbEnclosure(board, { id = 'pcb-enclosure', height = 16, opening
     return { part, x, y, diameter };
   });
   return { features, floor, lid, width: width + 6, depth: depth + 6, height: rim + lidHeight, apertures };
+}
+export function engineeringExtrusion(key, name, profile, distance, operation = 'new', target = '') {
+  const sketch = key + '-profile';
+  const strings = (input) => Object.fromEntries(Object.entries(input).map(([field, value]) => [field, String(value)]));
+  return [{ id: sketch, name: name + ' profile', kind: 'sketch', input: strings(profile) },
+    { id: key, name, kind: 'extrude', input: strings({ sketch, depth: distance, operation, target, material: 'ABS' }) }];
 }

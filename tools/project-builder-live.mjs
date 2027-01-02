@@ -27,8 +27,10 @@ const prompts = [
     files: ['circuits/schematic.json', 'pcb/board.json', 'engineering/model.cieng', 'assembly/machine.json'] },
   { id: 'dimmable-led', goal: 'Make a dimmable LED with a potentiometer and make a casing for it.',
     files: ['circuits/schematic.json', 'pcb/board.json', 'engineering/model.cieng'] },
+  { id: 'desktop-fan', goal: 'build a desktop fan that can be controlled with a potentiometer to control the fan speed. Make a casing.',
+    files: ['circuits/schematic.json', 'ide/Sketch.ino', 'engineering/model.cieng'] },
 ];
-const projectNames = { 'heart-led-panel': 'Heart LED Panel', 'dimmable-led': 'Dimmable LED' };
+const projectNames = { 'heart-led-panel': 'Heart LED Panel', 'dimmable-led': 'Dimmable LED', 'desktop-fan': 'Potentiometer Desktop Fan' };
 
 const proxy = createServer(async (req, res) => {
   const abort = new AbortController();
@@ -155,10 +157,12 @@ try {
       return !value.trim() || value === 'null' || value === '[]' || name === 'circuits/schematic.json' && !JSON.parse(value).components?.length
         || name === 'assembly/machine.json' && !JSON.parse(value).parts?.length;
     });
-    const check = id === 'dimmable-led' ? /LED dimmer passed at three knob positions/ :
+    const check = id === 'desktop-fan' ? /Fan speed test passed/ : id === 'dimmable-led' ? /LED dimmer passed at three knob positions/ :
       id === 'heart-led-panel' ? /Side switch passed/ : id === 'compact-led-test' ?
       /LED current measured [\d.]+ mA/ : /Opening and closing limit switches passed/;
-    const passed = !missing.length && history.some((line) => check.test(line));
+    const passed = !missing.length && history.some((line) => check.test(line)) &&
+      (id !== 'desktop-fan' || history.some((line) => /fan casing in Engineering/.test(line)) &&
+        !history.some((line) => /LED dimmer passed|unrouted connections\.$/.test(line)));
     const result = { id, phase: phase === 'Running' ? 'Finished' : phase, passed, applied, outcome, missing, history };
     results.push(result);
     await log('result', result);
@@ -182,6 +186,12 @@ try {
       profile = await mkdtemp(path.join(root, 'electron-'));
       page = await showHome();
       await startProject(projectNames['dimmable-led']);
+    }
+    if (id === 'dimmable-led' && !selectedPrompt) {
+      await app.close();
+      profile = await mkdtemp(path.join(root, 'electron-'));
+      page = await showHome();
+      await startProject(projectNames['desktop-fan']);
     }
   }
   await save('state.json', { phase: 'Complete', results });

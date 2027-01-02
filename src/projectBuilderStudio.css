@@ -46,6 +46,7 @@
   animation: builder-guide-enter .16s ease-out;
 }
 .builder-guide[hidden] { display: none; }
+.builder-guide-filters { flex-wrap: wrap; }
 .builder-guide table { width: 100%; margin-top: 8px; border-collapse: collapse; text-align: left; }
 .builder-guide :is(th,td) { padding: 7px; border-bottom: 1px solid #d5e5e2; vertical-align: top; }
 .builder-guide td { overflow-wrap: anywhere; }

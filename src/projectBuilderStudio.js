@@ -7,7 +7,7 @@ import './projectBuilderStudio.css';
 
 const errorText = (error) => String(error.message || error).replace(/^Error invoking remote method '[^']+': Error: /, '');
 
-export function installProjectBuilderStudio({ button, registerGlow, service, getProject, switchView, validate, custom, api, postChat }) {
+export function installProjectBuilderStudio({ button, registerGlow, service, getProject, getView, switchView, validate, custom, api, postChat }) {
   const dialog = document.createElement('dialog');
   dialog.id = 'projectBuilderDialog';
   dialog.className = 'scheme-assistant-dialog model-ai-dialog project-builder-dialog';
@@ -35,7 +35,8 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
           <div class="builder-preview"></div><div class="builder-detail"></div>
         </section>
         <section class="builder-guide" id="builderCommandGuide" aria-label="Workbench command guide" hidden>
-          <label>Workspace <select name="commands"></select></label>
+          <div class="builder-actions builder-guide-filters"><label>Workspace <select name="commands"></select></label>
+            <label hidden>Feature <select name="feature"></select></label></div>
           <p class="builder-guide-note"></p>
           <table><thead><tr><th scope="col">Command</th><th scope="col">Inputs and behavior</th><th scope="col">Example</th></tr></thead><tbody></tbody></table>
         </section>
@@ -55,13 +56,18 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
   const preview = projectBuilderPreview(find('.builder-preview'), find('.builder-detail'));
   let model, running, draft, selected, projectKey;
 
-  const commandWorkspace = field('commands');
+  const commandWorkspace = field('commands'), commandFeature = field('feature');
   for (const { workspace } of builderCommandGuide()) commandWorkspace.add(new Option(builderWorkspaces[workspace], workspace));
+  commandFeature.add(new Option('All commands', ''));
+  for (const kind of builderCommandGuide({ workspace: 'engineering' }).featureKinds) commandFeature.add(new Option(kind, kind));
   commandWorkspace.value = 'schematic';
   function showCommands() {
     const guide = builderCommandGuide({ workspace: commandWorkspace.value });
+    commandFeature.closest('label').hidden = !guide.featureKinds;
+    const feature = guide.featureKinds && commandFeature.value ? builderCommandGuide({ feature: commandFeature.value }) : null;
     find('.builder-guide-note').textContent = guide.note ?? '';
-    find('.builder-guide tbody').replaceChildren(...guide.commands.map(({ action, usage, example }) => {
+    const rows = feature ? [{ action: feature.kind, usage: feature.usage, example: feature.inputs }] : guide.commands;
+    find('.builder-guide tbody').replaceChildren(...rows.map(({ action, usage, example }) => {
       const row = document.createElement('tr');
       row.insertCell().textContent = action;
       row.insertCell().textContent = usage;
@@ -72,8 +78,10 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
     }));
   }
   commandWorkspace.addEventListener('change', showCommands);
+  commandFeature.addEventListener('change', showCommands);
   action('guide').addEventListener('click', () => {
     const panel = find('.builder-guide'), open = panel.hidden;
+    if (open && getView() === 'engineering') commandWorkspace.value = 'engineering';
     panel.hidden = !open;
     action('guide').setAttribute('aria-expanded', String(open));
     if (open) { showCommands(); commandWorkspace.focus(); }
@@ -197,7 +205,7 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
       job.summary = await buildProjectDraft({ goal, priority, original: job.original, files: job.files, prompt: builderPrompt, signal,
         verified, referenceError,
         checks: job.checks, refine: field('refine').checked,
-        context: () => ({ files: Object.keys(job.files).slice(0, 60), catalogExamples: builderCatalogHints(goal), memory: Array.isArray(history) ? history.slice(-2)
+        context: () => ({ activeWorkspace: getView(), files: Object.keys(job.files).slice(0, 60), catalogExamples: builderCatalogHints(goal), memory: Array.isArray(history) ? history.slice(-2)
           .map(({ goal, summary }) => ({ goal: String(goal).slice(0, 360), summary: String(summary).slice(0, 360) })) : [],
           previousDraft: job.summary.slice(0, 800) }),
         step: async (messages) => {
@@ -209,13 +217,15 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
           if (project.identity() !== projectKey) throw new Error('The active project changed while the builder was running.');
           showStatus('Running ' + command.replaceAll('_', ' ') + '…');
           const result = await execute(command, params);
-          if (result.paths?.length && ['pcb', 'assembly', 'cnc_design', 'enclosure'].includes(command)) {
+          if (result.paths?.length && ['pcb', 'assembly', 'cnc_design', 'enclosure', 'fan_speed'].includes(command)) {
             for (const path of ['circuits/schematic.json', 'pcb/board.json']) job.dependencies.add(path);
           }
           if (result.paths?.length && ['assembly', 'assembly_check'].includes(command)) {
             for (const path of ['modeling/solids.json', 'engineering/model.cieng', 'mechanical/gear-train.json', 'ide/Sketch.ino', 'ide/settings.json']) job.dependencies.add(path);
           }
           if (result.paths?.length && command === 'scenario') job.dependencies.add('modeling/solids.json');
+          if (result.paths?.length && command === 'engineering_import') job.dependencies.add(params.path);
+          if (result.paths?.length && command === 'engineering_export') job.dependencies.add('engineering/model.cieng');
           return result;
         },
         update: record,

@@ -82,8 +82,9 @@ function scenario(workspace, current, selection, changes) {
 
 export function projectBuilderWorkbench({ compile, exact }) {
   let latestExact, latestEngineering;
-  async function buildEngineering(document) {
+  async function buildEngineering(document, action = 'build') {
     if (!exact) throw new Error('The exact CAD kernel is unavailable.');
+    if (action !== 'build') return exact(document, action);
     const key = JSON.stringify(document);
     if (latestEngineering === key) return latestExact;
     const built = await exact(document);
