@@ -37,7 +37,8 @@ const atx20 = ['+3.3 V', '+3.3 V', 'COM', '+5 V', 'COM', '+5 V', 'COM', 'PWR_OK'
 const i2c = [['vcc', 'VCC'], ['gnd', 'GND'], ['sda', 'SDA'], ['scl', 'SCL']];
 
 const connector = (type, label, symbol, contacts, catalogGroup = type) => ({
-  type, label, symbol, category: 'Connectors', pins: pins(contacts), defaults: {}, catalogGroup, hardware: true,
+  type, label, symbol, category: 'Connectors', pins: pins(contacts),
+  defaults: type.startsWith('usb_') ? { usbPower: false } : {}, catalogGroup, hardware: true,
   electricalModel: 'connector', visualModel: 'connector',
 });
 const usb = (type, label, symbol, labels, group) =>

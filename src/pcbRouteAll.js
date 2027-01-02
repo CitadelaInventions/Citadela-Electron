@@ -5,7 +5,7 @@ import { distance, terminalKey } from './pcbRouteGeometry.js';
 
 const pairKey = ({ from, to }) => JSON.stringify([terminalKey(from), terminalKey(to)].sort());
 
-function installLayerRoute(document, pcb, wire, legs) {
+function installLayerRoute(document, pcb, wire, legs, width) {
   let draft = pcb;
   const endpoints = [wire.from];
   for (const leg of legs.slice(0, -1)) {
@@ -16,7 +16,7 @@ function installLayerRoute(document, pcb, wire, legs) {
   endpoints.push(wire.to);
   for (const [index, { layer, points }] of legs.entries()) {
     draft = routePcbPads(document, draft, endpoints[index], endpoints[index + 1], {
-      layer, waypoints: points.slice(1, -1), fixedPath: true,
+      layer, width, waypoints: points.slice(1, -1), fixedPath: true,
     });
   }
   return draft;
@@ -25,11 +25,19 @@ function installLayerRoute(document, pcb, wire, legs) {
 function connect(document, pcb, wire) {
   try { return routePcbPads(document, pcb, wire.from, wire.to); }
   catch { /* Try the other copper layer through clear vias. */ }
+  const surfaceContact = [wire.from, wire.to].some(({ layers }) => layers?.length === 1);
+  const width = surfaceContact ? .15 : pcb.options.traceWidth;
+  const layer = wire.from.layers?.[0] ?? wire.to.layers?.[0] ?? pcb.options.copperLayer;
+  if (surfaceContact) {
+    try { return routePcbPads(document, pcb, wire.from, wire.to, { width, layer }); }
+    catch { /* A layer transition can still free the route. */ }
+  }
   const excludedVias = new Set();
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const legs = findPcbLayerRoute(document, pcb, { ...wire.from, netId: wire.netId }, wire.to, excludedVias);
+    const routing = width === pcb.options.traceWidth ? pcb : { ...pcb, options: { ...pcb.options, traceWidth: width } };
+    const legs = findPcbLayerRoute(document, routing, { ...wire.from, netId: wire.netId }, wire.to, excludedVias);
     if (!legs) break;
-    try { return installLayerRoute(document, pcb, wire, legs); }
+    try { return installLayerRoute(document, pcb, wire, legs, width); }
     catch {
       // The completed route also checks clearance between new vias and its own trace segments.
       for (const { points } of legs.slice(0, -1)) {

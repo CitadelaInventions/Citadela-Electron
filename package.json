@@ -1,10 +1,12 @@
 {
   "name": "citadela-electron",
-  "version": "0.86.0",
+  "version": "0.87.0",
   "description": "Citadela circuit editor and 3D electron simulator",
   "citadelaReleaseNotes": [
-    "Project Builder moves beyond planning, identifies truncated commands, and reports missing deliverables before marking a build complete.",
-    "The heart LED panel includes a switched schematic, fixed LED positions on the routed PCB, an editable enclosure, and an assembled preview."
+    "Undo the most recently applied Project Builder draft from the AI window.",
+    "USB connectors have separate through-hole and surface-mount contact patterns and selectable virtual 5 V power. The tactile switch has four footprint pads.",
+    "Engineering can bring in a movable PCB reference. Wire segments share the editor grid, and Assembly shows more live circuit controls.",
+    "CNC job verification checks the confirmed work offset and travel. Jog feeds use firmware rate limits, and the 3018 preview batches its model geometry."
   ],
   "type": "module",
   "main": "electron/bootstrap.cjs",

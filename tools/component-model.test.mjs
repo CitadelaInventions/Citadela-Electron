@@ -27,6 +27,22 @@ assert.deepEqual(electricalHeat.componentPaths.R1.map(({ fromPin, toPin }) =>
 close(electricalHeat.componentPaths.R1[0].currentA,
   electricalHeat.componentReadouts.R1.current, 1e-9);
 
+for (const [type, positive, ground] of [['usb_a', 'p1', 'p4'], ['usb_b', 'p1', 'p4'],
+  ['usb_c', 'b9', 'a12'], ['usb_c_16', 'b9', 'b12'], ['usb_c_6', 'vbus', 'gnd'],
+  ['usb_micro', 'p1', 'p5'], ['usb_mini', 'p1', 'p5']]) {
+  const receptacle = createComponent(type, 0, 0, 'J1');
+  const load = createComponent('resistor', 3, 0, 'R1');
+  load.params.resistance = 100;
+  const circuit = { components: [receptacle, load], wires: [
+    wire('feed', 'J1', positive, 'R1', 'a'), wire('return', 'R1', 'b', 'J1', ground),
+  ] };
+  close(analyzeCircuit(circuit).componentReadouts.R1.current, 0, 1e-8);
+  receptacle.params.usbPower = true;
+  const enabled = analyzeCircuit(circuit);
+  assert.equal(enabled.converged, true, type);
+  close(enabled.componentReadouts.R1.current, .04987, .0002);
+}
+
 // Two copper feeds between the same terminals share current by conductance.
 const parallel = structuredClone(starter);
 const feed = parallel.wires[0];

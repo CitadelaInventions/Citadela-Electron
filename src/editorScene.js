@@ -24,6 +24,7 @@ import { UNO_BOARD } from './arduinoUno.js';
 import { workspaceColor } from './appearance.js';
 import { connectPackageLeads, sizeSimulationPackage } from './simulationPackages.js';
 import { createRfVisuals } from './rfVisuals.js';
+import { snapEditorCoordinate } from './editorBoardBounds.js';
 
 const PIN_Z = 0.55;
 const WIRE_Z = 0.16;
@@ -103,7 +104,7 @@ export function getOrthogonalPreviewPolyline(start, end) {
     !Number.isFinite(end.x) || !Number.isFinite(end.y)) return [];
   const route = [{ x: start.x, y: start.y }];
   if (!sameCoordinate(start.x, end.x) && !sameCoordinate(start.y, end.y)) {
-    const middleX = (start.x + end.x) / 2;
+    const middleX = snapEditorCoordinate((start.x + end.x) / 2);
     route.push({ x: middleX, y: start.y }, { x: middleX, y: end.y });
   }
   route.push({ x: end.x, y: end.y });

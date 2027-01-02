@@ -87,9 +87,14 @@ function enforceTravel(target, ranges, workSystem, line) {
   }
 }
 
-function jogCommand(request) {
-  const { mode, feed } = request;
-  if (!Number.isFinite(feed) || feed < 1 || feed > 5000) throw new Error('Jog feed must be 1–5000 mm/min.');
+function jogCommand(request, settings) {
+  const { mode } = request;
+  const axes = mode === 'step' ? [request.axis] : ['x', 'y'];
+  const rates = axes.map((axis) => Number(settings?.get(String(110 + AXES.indexOf(axis)))))
+    .filter((value) => Number.isFinite(value) && value > 0);
+  const limit = rates.length ? Math.floor(Math.min(...rates)) : 5000;
+  const feed = Math.round(request.feed);
+  if (!Number.isFinite(request.feed) || feed < 1 || feed > limit) throw new Error(`Jog feed must be between 1 and ${limit} mm/min.`);
   if (mode === 'step') {
     if (!AXES.includes(request.axis) || !Number.isFinite(request.distance) ||
         Math.abs(request.distance) < .001 || Math.abs(request.distance) > 25) {
@@ -692,6 +697,14 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         throw new Error('Enter a G-code macro of up to 8,000 characters.');
       }
       function verifySetup(state) {
+        if (request.confirmedFrame) {
+          const { id, homeId, offset } = request.confirmedFrame;
+          if (state.connectionId !== id || state.homeId !== homeId || !state.machine || !state.work ||
+              AXES.some((axis) => !Number.isFinite(offset?.[axis]) ||
+                Math.abs(state.machine[axis] - state.work[axis] - offset[axis]) > .005)) {
+            throw new Error('The confirmed work zero or homing changed. Preview the job from the live position again.');
+          }
+        }
         if (!request.setup) return;
         const { id, x, y, z, clearance } = request.setup;
         if (state.connectionId !== id || state.workSystem !== (request.setup.workSystem ?? 'G54') ||
@@ -743,13 +756,16 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
         const range = current.workArea?.[axis];
         return !range || to[axis] < range.min || to[axis] > range.max;
       }))) throw new Error('A macro move is outside the verified XYZ travel range.');
-      if (current.softLimits && current.workArea) for (const { line, to } of parsed?.moves ?? []) {
+      if (current.softLimits && !AXES.every((axis) => current.workArea?.[axis])) {
+        throw new Error('Home the machine in Citadela and wait for its verified XYZ travel before checking or running this job.');
+      }
+      if (current.workArea) for (const { line, to } of parsed?.moves ?? []) {
         enforceTravel(to, current.workArea, workSystem, line);
       }
       verifySetup(current);
       if (action === 'check-job') {
         return { workSystem, softLimits: current.softLimits,
-          checkedTravel: Boolean(current.softLimits && AXES.every((axis) => current.workArea?.[axis])),
+          checkedTravel: Boolean(AXES.every((axis) => current.workArea?.[axis])),
           blocks: blocks.length - 2 };
       }
       let stream = blocks, recoveryNotice = '';
@@ -858,7 +874,7 @@ function createCncController({ listPorts, makePort, makeNetwork, emit, now = Dat
           throw new Error('Raise the cutter to the configured jog clearance first.');
         }
       }
-      const line = jogCommand(request);
+      const line = jogCommand(request, c.settings);
       if (live.workArea && live.work) {
         const target = request.mode === 'work' ? { x: fmt(request.x), y: fmt(request.y) }
           : { [request.axis]: live.work[request.axis] + fmt(request.distance) };

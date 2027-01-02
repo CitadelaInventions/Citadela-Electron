@@ -90,7 +90,8 @@ export function assemblyDemoAssets(example = 'drive') {
     for (const asset of pcb) asset.position[1] += 9;
     const support = demoMesh('mounting-plate', 'Backing plate', new THREE.BoxGeometry(154, 7.4, 106),
       new THREE.MeshStandardMaterial({ color: '#899ea3', metalness: .48, roughness: .48 }), [74, 3.7, -50], { anchored: true });
-    const wheel = demoMesh('pulley', 'Driven pulley', boredDisc(9.5, 1.17, 7),
+    // Keep the pulley clear of the board edge with the motor's rear terminal footprint.
+    const wheel = demoMesh('pulley', 'Driven pulley', boredDisc(7.3, 1.17, 7),
       new THREE.MeshStandardMaterial({ color: '#307b78', metalness: .45, roughness: .42 }), [153, 20, -47],
       { mass: .021, bores: frontBore(1.17, 7) });
     return [...pcb, support, wheel, fastenerAsset('socket:3:8')];

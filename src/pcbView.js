@@ -341,7 +341,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     if (ref?.viaId) return currentPcb?.vias?.find((via) => via.id === ref.viaId);
     return getPcbFootprints(circuit(), currentPcb).find((footprint) =>
       footprint.componentId === ref?.componentId)?.pads.find((pad) =>
-        pad.pinId === ref?.pinId);
+        pad.pinId === ref?.pinId || pad.aliases?.includes(ref?.pinId));
   }
 
   function routeLeg(a, b, bendAngle) {
@@ -415,6 +415,10 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
         }) : svgNode(group, 'circle', {
           class: 'pcb-pad', cx: x, cy: y, r: radius,
         });
+        if (pad.mechanical) {
+          padHit.setAttribute('class', 'pcb-pad-hole');
+          continue;
+        }
         padHit.dataset.hitKind = 'pad';
         padHit.dataset.componentId = footprint.componentId;
         padHit.dataset.pinId = pad.pinId;
@@ -638,6 +642,31 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     } catch (error) { routeHint(error.message, true); }
   }
 
+  function choosePad(ref, point) {
+    const refLabel = ref.viaId || `${ref.componentId}:${ref.pinId}`;
+    if (!routeStart) {
+      routeStart = ref;
+      routeWaypoints = [];
+      routeCursor = point;
+      routeHint(`Routing from ${refLabel} · click destination pad or via; add bends if needed`);
+      renderRoutePreview();
+      return;
+    }
+    try {
+      const { traceWidth, traceColor, copperLayer, bendAngle } = currentPcb.options;
+      const next = routePcbPads(circuit(), currentPcb, routeStart, ref, {
+        waypoints: routeWaypoints, width: traceWidth, color: traceColor, layer: copperLayer, bendAngle,
+      });
+      const traceId = next.traces.at(-1)?.id;
+      clearRoute();
+      propose(next);
+      if (traceId) select({ kind: 'trace', traceId });
+      routeHint(`Trace ${traceId} placed · click another pad or via to route`);
+    } catch (error) {
+      routeHint(error.message, true);
+    }
+  }
+
   function pointerDown(event) {
     if (event.button !== 0 && event.button !== 1 && event.button !== 2) return;
     const point = worldPoint(event.clientX, event.clientY);
@@ -689,35 +718,9 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
         draft: currentPcb, moved: false };
       return;
     }
-    const footprintPad = hit === 'pad' && target.dataset.componentId.startsWith('PCB-') && currentPcb.native && !routeMode && !routeStart;
-    if (hit === 'pad' && !footprintPad || hit === 'feature' && target.dataset.featureKind === 'via' && routeMode) {
-      const ref = hit === 'pad' ? { componentId: target.dataset.componentId,
-        pinId: target.dataset.pinId } : { viaId: target.dataset.featureId };
-      const refLabel = ref.viaId || `${ref.componentId}:${ref.pinId}`;
-      if (!routeStart) {
-        routeStart = ref;
-        routeWaypoints = [];
-        routeCursor = point;
-        routeHint(`Routing from ${refLabel} · click destination pad or via; add bends if needed`);
-        renderRoutePreview();
-      } else {
-        try {
-          const next = routePcbPads(circuit(), currentPcb, routeStart, ref, {
-            waypoints: routeWaypoints,
-            width: currentPcb.options.traceWidth,
-            color: currentPcb.options.traceColor,
-            layer: currentPcb.options.copperLayer,
-            bendAngle: currentPcb.options.bendAngle,
-          });
-          const traceId = next.traces.at(-1)?.id;
-          clearRoute();
-          propose(next);
-          if (traceId) select({ kind: 'trace', traceId });
-          routeHint(`Trace ${traceId} placed · click another pad or via to route`);
-        } catch (error) {
-          routeHint(error.message, true);
-        }
-      }
+    const pad = hit === 'pad' && { componentId: target.dataset.componentId, pinId: target.dataset.pinId };
+    if (pad && (routeMode || routeStart) || hit === 'feature' && target.dataset.featureKind === 'via' && routeMode) {
+      choosePad(pad || { viaId: target.dataset.featureId }, point);
       return;
     }
     if (routeStart && event.button === 0) {
@@ -732,7 +735,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       select({ kind: 'trace', traceId });
       drag = { kind: 'trace-vertex', pointerId: event.pointerId,
         traceId, pointIndex: Number(target.dataset.pointIndex),
-        draft: currentPcb, moved: false };
+        initial: currentPcb, draft: currentPcb, moved: false };
       svg.classList.add('is-dragging');
       return;
     }
@@ -754,7 +757,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       }
       return;
     }
-    if (hit === 'component' || footprintPad) {
+    if (hit === 'component' || pad) {
       const componentId = target.dataset.componentId;
       const footprint = getPcbFootprints(circuit(), currentPcb)
         .find((entry) => entry.componentId === componentId);
@@ -762,6 +765,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       if (!footprint) return;
       drag = { kind: 'component', pointerId: event.pointerId, componentId,
         offsetX: point.x - footprint.x, offsetY: point.y - footprint.y,
+        ...(pad && !footprint.imported && { pendingPad: pad, clientX: event.clientX, clientY: event.clientY }),
         draft: currentPcb, moved: false };
       svg.classList.add('is-dragging');
       return;
@@ -797,7 +801,7 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     if (!point) return;
     if (drag.kind === 'trace-vertex') {
       try {
-        const next = movePcbTraceVertex(circuit(), drag.draft, drag.traceId,
+        const next = movePcbTraceVertex(circuit(), drag.initial, drag.traceId,
           drag.pointIndex, snapped(point.x), snapped(point.y));
         if (JSON.stringify(next) !== JSON.stringify(drag.draft)) {
           drag.draft = next;
@@ -821,6 +825,10 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
       return;
     }
     if (drag.kind === 'component') {
+      if (drag.pendingPad) {
+        if (Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 5) return;
+        delete drag.pendingPad;
+      }
       let next;
       try { next = withLayoutChange(movePcbComponent(circuit(), drag.draft, drag.componentId,
         snapped(point.x - drag.offsetX), snapped(point.y - drag.offsetY)), drag.draft); }
@@ -876,6 +884,10 @@ export function createPcbView({ container, getDocument, onChange, onSelect = () 
     }
     if (completed.moved && completed.kind !== 'pan') propose(completed.draft);
     else if (completed.kind === 'draw') render(currentPcb);
+    else if (completed.pendingPad && event.type === 'pointerup') {
+      const point = worldPoint(event.clientX, event.clientY);
+      if (point) choosePad(completed.pendingPad, point);
+    }
   }
 
   function resizeFromInputs() {

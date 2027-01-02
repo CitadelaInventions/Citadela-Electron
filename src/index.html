@@ -593,6 +593,7 @@
                 <label>Surface Z (mm) <input id="cncSurfaceZ" type="number" value="0" step="any" /></label>
               </div>
               <button id="cncApplyStart" class="pcb-tool" type="button">Apply start position</button>
+              <button id="cncUseLiveStart" class="pcb-tool" type="button" disabled>Preview from live position</button>
               <p id="cncError" class="cnc-error" role="alert"></p>
               <div class="cnc-buttons">
                 <button id="cncBackToSetup" class="pcb-tool" type="button">PCB setup</button>
@@ -629,8 +630,8 @@
                 <div class="cnc-setup cnc-jog-values">
                   <label>XY step (mm) <input id="cncJogXyStep" type="number" min=".001" max="25" step="any" value="1" required /></label>
                   <label>Z step (mm) <input id="cncJogZStep" type="number" min=".001" max="25" step="any" value=".1" required /></label>
-                  <label>XY feed (mm/min) <input id="cncJogXyFeed" type="number" min="1" max="5000" step="any" value="100" required /></label>
-                  <label>Z feed (mm/min) <input id="cncJogZFeed" type="number" min="1" max="5000" step="any" value="50" required /></label>
+                  <label>XY feed (mm/min) <input id="cncJogXyFeed" type="number" min="0" max="5000" step="1" value="100" required /></label>
+                  <label>Z feed (mm/min) <input id="cncJogZFeed" type="number" min="0" max="5000" step="1" value="50" required /></label>
                   <label class="cnc-full">XY jog clearance above surface (mm) <input id="cncJogClearance" type="number" min=".1" max="100" step="any" value="2" /></label>
                 </div>
                 <div class="cnc-jog-controller" role="group" aria-label="Jog machine axes">

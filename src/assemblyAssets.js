@@ -9,6 +9,7 @@ import { restoreFloorHeights } from './gearFloors.js';
 import { createAssemblyPcb } from './pcb3DView.js';
 import { surfaceMaterial } from './surfaceMaterials.js';
 import { assemblyPartKey } from './assemblyModel.js';
+import { connectPackageLeads, sizeSimulationPackage } from './simulationPackages.js';
 
 const yAxis = new THREE.Vector3(0, 1, 0);
 const sceneUp = -Math.PI / 2;
@@ -26,12 +27,19 @@ function centeredAsset(source, ref, name, object, extra) {
 
 function markSignals(model) {
   const signals = { rotor: model.userData.rotor?.uuid, horn: model.userData.servoHorn?.uuid, knob: model.userData.actuator?.object?.uuid,
-    lamp: model.userData.ledDomeMaterial?.uuid };
+    lamp: model.userData.ledDomeMaterial?.uuid, powered: model.userData.powerIndicator?.uuid };
   model.traverse((node) => {
     if (node.uuid === signals.rotor) node.userData.assemblyMotion = 'rotor';
     if (node.uuid === signals.horn) node.userData.assemblyMotion = 'horn';
-    if (node.uuid === signals.knob && model.userData.actuator.mode === 'knob') node.userData.assemblyMotion = 'knob';
-    if (signals.lamp && node.material?.uuid === signals.lamp) node.userData.assemblyMotion = 'lamp';
+    if (node.uuid === signals.knob) {
+      node.userData.assemblyMotion = model.userData.actuator.mode;
+      node.userData.assemblyRest = model.userData.actuator.restZ;
+    }
+    const lampRole = model.name.startsWith('rgb_led ') ? 'rgb' : 'lamp';
+    if (signals.lamp && node.material?.uuid === signals.lamp) node.userData.assemblyMotion = lampRole;
+    if (signals.powered && node.material?.uuid === signals.powered) node.userData.assemblyMotion = 'powered';
+    const segment = model.userData.segmentMaterials?.find(({ material }) => material === node.material);
+    if (segment) node.userData.assemblyMotion = `segment:${segment.pin}`;
   });
 }
 
@@ -51,13 +59,21 @@ export function electricalAssemblyAssets(document, source = 'preview') {
         actuator: { axis: [0, 0, -1], socket: [0, 0, 0], radius: 1.5, reach: 4, type: 'motor' },
       });
     }
-    const model = physicalComponentModel(part);
-    model.scale.setScalar(10); model.rotation.x = sceneUp;
+    const shell = physicalComponentModel(part, false);
     const position = [part.x * 10, 0, -part.y * 10], rotation = [0, Number(part.rotation) || 0, 0];
     const definition = getComponentDefinition(part.type), type = definition?.visualModel ?? part.type;
+    const model = new THREE.Group();
+    model.add(shell);
+    const size = sizeSimulationPackage(shell, part, definition);
+    if (size) {
+      const leads = connectPackageLeads(shell, definition);
+      leads.traverse((node) => { node.userData.assemblyDecoration = true; });
+      model.add(leads);
+    }
+    model.scale.setScalar(10); model.rotation.x = sceneUp;
     const pinLocals = Object.fromEntries((definition?.pins ?? []).map(({ id, x, y }) => [id, [x * 10, 5.5, -y * 10]]));
-    const actuator = actuatorShape(type, 10);
-    markSignals(model);
+    const actuator = actuatorShape(type, 10, shell.position.z * 10);
+    markSignals(shell);
     return asset(source, part.id, `${part.id} · ${definition?.label ?? part.type}`,
       model, position, { rotation, anchored: true, circuitId: part.id, control: type, pinLocals, actuator, mass: type === 'dc_motor' ? .022 : .015 });
   });
@@ -80,6 +96,8 @@ export function pcbAssemblyAssets(document, source = 'pcb') {
     return asset(source, part.id, `${part.id} · ${type === 'servo' ? 'PCB servo' : 'PCB motor'}`,
       model, [footprint.x, 0, -footprint.y], {
         rotation: [0, footprint.rotation, 0], actuator, circuitId: part.id, control: type,
+        pinLocals: Object.fromEntries(footprint.pads.filter((pad) => !pad.mechanical)
+          .flatMap((pad) => [pad.pinId, ...(pad.aliases ?? [])].map((id) => [id, [pad.localX, 0, -pad.localY]]))),
         mountTo: board.key, mass: type === 'servo' ? .016 : .022, bores: [],
       });
   })];

@@ -1,6 +1,7 @@
 import { getComponentDefinition } from './componentCatalog.js';
 import { UNO_ALIASES, UNO_BOARD } from './arduinoUno.js';
 import { getElectricalModel } from './electricalPartsCatalog.js';
+import { componentPackage, packagePinAliases } from './componentPackages.js';
 
 /** PCB coordinates are millimetres, with (0, 0) at the board's upper-left. */
 const MIN_SIZE = 10;
@@ -47,6 +48,8 @@ export function validateNativePcbData(input) {
 }
 
 function footprintSize(component) {
+  const profile = componentPackage(component.type);
+  if (profile) return { width: profile.width, height: profile.height };
   const model = getComponentDefinition(component.type)?.electricalModel ?? component.type;
   const packageSize = getElectricalModel(component.catalogPartId)?.dimensionsMm;
   if (packageSize?.length >= 2) {
@@ -105,6 +108,40 @@ function padLocals(component, width, height) {
   return pins.map((pin, index) => ({ pin, number: `${index + 1}`,
     x: round(clamp(pin.x / 0.65 * (width / 2 - 1.3), -width / 2, width / 2)),
     y: round(clamp(pin.y / 0.65 * (height / 2 - 1.3), -height / 2, height / 2)) }));
+}
+
+function contactOutline(x, y, width, height, radius) {
+  if (!radius) return [{ x: x - width / 2, y: y - height / 2 }, { x: x + width / 2, y: y - height / 2 },
+    { x: x + width / 2, y: y + height / 2 }, { x: x - width / 2, y: y + height / 2 }];
+  return [[1, 1], [-1, 1], [-1, -1], [1, -1]].flatMap(([sx, sy], quadrant) =>
+    Array.from({ length: 7 }, (_, index) => {
+      const angle = (quadrant + index / 6) * Math.PI / 2;
+      return { x: x + sx * (width / 2 - radius) + Math.cos(angle) * radius,
+        y: y + sy * (height / 2 - radius) + Math.sin(angle) * radius };
+    }));
+}
+
+function packagePad(placement, definition, pad, index) {
+  const { pin, number, x, y, width, height, shape, drill, aliases } = pad;
+  const world = (point) => {
+    const rotated = rotatePoint(point.x, point.y, placement.rotation);
+    return { x: placement.x + rotated.x, y: placement.y + rotated.y };
+  };
+  const shortSide = Math.min(width, height);
+  const radius = shape === 'rect' ? 0 : shortSide * (pad.cornerRatio ?? .5);
+  const center = world(pad);
+  const localRings = pin ? [contactOutline(x, y, width, height, radius)] : [];
+  const diameter = drill ? Math.min(...drill) : 0;
+  let localDrill;
+  if (drill) {
+    const dx = (drill[0] - diameter) / 2, dy = (drill[1] - diameter) / 2;
+    localDrill = { x, y, diameter, ...(dx || dy ? { path: [{ x: x - dx, y: y - dy }, { x: x + dx, y: y + dy }] } : {}) };
+  }
+  return { ...center, localX: x, localY: y, pinId: pin ?? `mount-${index}`, aliases, number,
+    label: definition.pins.find(({ id }) => id === pin)?.label ?? 'Mounting hole',
+    width, height, shape, cornerRatio: pad.cornerRatio, diameter: shortSide, drill: diameter, localDrill, mechanical: !pin,
+    layers: !pin ? [] : drill ? ['F.Cu', 'B.Cu'] : ['F.Cu'], localRings, rings: localRings.map((ring) => ring.map(world)),
+    drillGeometry: localDrill && { ...center, diameter, ...(localDrill.path && { path: localDrill.path.map(world) }) } };
 }
 
 function rectPoints(width, height) {
@@ -355,7 +392,7 @@ export function normalizePcbLayout(document, input = document?.pcb) {
   for (const [index, component] of components.entries()) {
     const saved = existing.get(component.id);
     const free = saved ? null : spread?.[index] ?? nextFreePosition(board, placements, component);
-    const defaultFootprintId = FOOTPRINT_IDS[component.type] ?? null;
+    const defaultFootprintId = componentPackage(component.type)?.library ?? FOOTPRINT_IDS[component.type] ?? null;
     const rawId = saved?.footprintId;
     const footprintId = typeof rawId === 'string' && rawId.length <= 160 &&
       /^[A-Za-z0-9_.+-]+:[A-Za-z0-9_.+-]+$/.test(rawId)
@@ -409,11 +446,12 @@ export function getPcbFootprints(document, pcb = document?.pcb) {
     }
     const definition = getComponentDefinition(component.type);
     const { width, height } = footprintSize(component);
-    const suggested = FOOTPRINT_IDS[component.type] ?? null;
-    const footprintSource = !placement.footprintId ? 'unmapped' :
+    const profile = componentPackage(component.type);
+    const suggested = profile?.library ?? FOOTPRINT_IDS[component.type] ?? null;
+    const footprintSource = !placement.footprintId ? suggested && profile ? 'package' : 'unmapped' :
       placement.footprintId === suggested ? 'suggested' : 'assigned';
     const localPads = padLocals(component, width, height);
-    const pads = localPads.map((pad) => {
+    const pads = profile ? profile.pads.map((pad, index) => packagePad(placement, definition, pad, index)) : localPads.map((pad) => {
       const rotated = rotatePoint(pad.x, pad.y, placement.rotation);
       const nearest = Math.min(...localPads.filter((other) => other !== pad)
         .map((other) => Math.hypot(other.x - pad.x, other.y - pad.y)));
@@ -424,9 +462,9 @@ export function getPcbFootprints(document, pcb = document?.pcb) {
         drill: round(Math.min(.8, diameter * .42)),
         x: round(placement.x + rotated.x), y: round(placement.y + rotated.y) };
     });
-    return { ...placement, type: component.type,
+    return { ...placement, footprintId: placement.footprintId ?? profile?.library ?? null, type: component.type,
       label: component.name || definition.label, width, height, pads,
-      footprintSource, provisional: true };
+      footprintSource, provisional: !profile?.library || Boolean(placement.footprintId && placement.footprintId !== suggested) };
   });
 }
 
@@ -532,7 +570,7 @@ export function autoArrangePcb(document, pcb = document?.pcb) {
     const position = spread?.[index] ?? nextFreePosition(current.board, placements, component);
     const old = current.placements.find((placement) => placement.componentId === component.id);
     placements.push({ componentId: component.id, ...position, rotation: 0,
-      footprintId: old?.footprintId ?? FOOTPRINT_IDS[component.type] ?? null,
+      footprintId: old?.footprintId ?? componentPackage(component.type)?.library ?? FOOTPRINT_IDS[component.type] ?? null,
       component });
   }
   return normalizePcbLayout(document, { ...current,
@@ -567,6 +605,7 @@ export function getPcbNets(document, pcb = document?.pcb) {
     .map((component) => componentKey(component.id, 'g'));
   for (const key of groundKeys.slice(1)) join(groundKeys[0], key);
   for (const component of document?.components ?? []) {
+    for (const [pin, alias] of packagePinAliases(component.type)) join(componentKey(component.id, pin), componentKey(component.id, alias));
     if (component.type !== 'arduino_uno') continue;
     for (const [pin, alias] of UNO_ALIASES) join(componentKey(component.id, pin), componentKey(component.id, alias));
   }
@@ -588,7 +627,8 @@ export function getPcbNets(document, pcb = document?.pcb) {
   }
   const footprints = getPcbFootprints(document, pcb);
   const padByKey = new Map(footprints.flatMap((footprint) =>
-    footprint.pads.map((pad) => [componentKey(footprint.componentId, pad.pinId), pad])));
+    [...footprint.pads].reverse().flatMap((pad) => [pad.pinId, ...(pad.aliases ?? [])]
+      .map((pin) => [componentKey(footprint.componentId, pin), pad]))));
   const schematic = [...groups.values()].map((keys) => {
     keys.sort();
     const id = keys[0];
@@ -597,7 +637,7 @@ export function getPcbNets(document, pcb = document?.pcb) {
     const terminals = keys.map((key) => {
       const ref = references.get(key);
       const pad = padByKey.get(key);
-      return { ...ref, x: pad?.x ?? null, y: pad?.y ?? null };
+      return { ...ref, x: pad?.x ?? null, y: pad?.y ?? null, layers: pad?.layers };
     });
     return { id, name, terminals };
   });

@@ -65,7 +65,7 @@ export async function checkCncDesigner(app, page, profile) {
   assert.equal(await converter.locator('path').count(), 2);
   const svgPath = path.join(profile, 'art-result.svg');
   await app.evaluate(({ app }, filePath) => {
-    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
+    process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json')('./electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, svgPath);
   await converter.getByRole('button', { name: 'Save SVG' }).click();
   for (let retry = 0; retry < 20; retry += 1) {
@@ -83,7 +83,7 @@ export async function checkCncDesigner(app, page, profile) {
   await page.waitForFunction(() => document.getElementById('cncFileName').textContent === 'Citadela-CNC-Design.nc', null, { timeout: 8000 });
   const gcodePath = path.join(profile, 'design-job.nc');
   await app.evaluate(({ app }, filePath) => {
-    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
+    process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json')('./electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, gcodePath);
   await page.locator('#cncExportJob').click();
   await page.waitForFunction(() => document.getElementById('statusText').textContent.includes('design-job.nc'));
@@ -99,7 +99,7 @@ export async function checkCncDesigner(app, page, profile) {
   assert.ok(await stages.locator('option').count() >= 3);
   const bundlePath = path.join(profile, 'design-job.citadela-cnc');
   await app.evaluate(({ app }, filePath) => {
-    process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
+    process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json')('./electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath });
   }, bundlePath);
   await page.getByRole('button', { name: 'Export CNC job' }).click();
   await page.waitForFunction(() => document.getElementById('statusText').textContent.includes('design-job.citadela-cnc'));
@@ -199,7 +199,7 @@ export async function checkEditablePcbAndTutorials(app, page, profile) {
   await inspector.getByLabel('Width (mm)', { exact: true }).press('Tab');
   await page.waitForFunction(() => document.querySelector('#pcbViewport [data-trace-id="T1"] .pcb-trace').getAttribute('stroke-width') === '0.31');
   const file = path.join(profile, 'imported-board.json');
-  await app.evaluate(({ app }, filePath) => { process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath }); }, file);
+  await app.evaluate(({ app }, filePath) => { process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json')('./electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath }); }, file);
   await page.locator('#saveCircuit').click();
   await page.waitForFunction(() => document.getElementById('statusText').textContent.includes('imported-board.json'));
   const saved = readFileSync(file);

@@ -12,6 +12,7 @@ import { installAssemblyHardwareCatalog } from './assemblyHardwareCatalog.js';
 import { contactForceText } from './assemblyContactOverlay.js';
 import { createAssemblyScene } from './assemblyScene.js';
 import { installAssemblyWheel } from './assemblyWheel.js';
+import { getComponentDefinition } from './componentCatalog.js';
 import './assemblyStudio.css';
 
 const button = (action, label, cls = '') => `<button type="button" class="pcb-tool ${cls}" data-assembly="${action}">${label}</button>`;
@@ -23,6 +24,25 @@ const inputType = {
   potentiometer: ['position', 'Wiper position', 'range'], ultrasonic_hcsr04: ['distanceCm', 'Distance (cm)', 'range', 400],
   touch_sensor: ['touched', 'Touched', 'check'], reed_switch: ['closed', 'Magnet present', 'check'],
 };
+const liveParameters = {
+  usbPower: ['Virtual USB power', 'check'], toB: ['Switch position B', 'check'],
+  plugged: ['Plug inserted', 'check'], humidityPct: ['Humidity (%)', 'range', 100],
+};
+
+function assemblyControls(part) {
+  const definition = getComponentDefinition(part.type);
+  const defaults = definition?.defaults ?? {};
+  const options = Object.entries(liveParameters).filter(([key]) => Object.hasOwn(defaults, key))
+    .map(([key, details]) => [key, ...details]);
+  for (const control of definition?.controls ?? []) {
+    const { key, label, min, max, step, unit, toggle, options: choices } = control;
+    const title = unit ? `${label} (${unit})` : label;
+    options.push([key, title, choices ? 'select' : toggle ? 'check' : 'range', max, min, step, choices]);
+  }
+  const preferred = inputType[part.type];
+  if (preferred && !options.some(([key]) => key === preferred[0])) options.unshift(preferred);
+  return options;
+}
 
 function instantiate(asset, position = asset.position) {
   return { id: assemblyPartKey(asset.source, asset.ref), ref: asset.ref, source: asset.source, name: asset.name,
@@ -122,7 +142,7 @@ export function createAssemblyStudio(panel, providers) {
     if (undo.length > 32) undo.shift();
     redo.length = 0;
   };
-  const chooseInputs = () => circuit().components.filter(({ type }) => inputType[type]);
+  const chooseInputs = () => circuit().components.flatMap((part) => assemblyControls(part).map((definition) => ({ part, definition })));
   function compatibleBoards(document, sketch) {
     return document.components.filter(({ type }) => avr[type] && sketch?.board?.startsWith(avr[type]));
   }
@@ -131,19 +151,25 @@ export function createAssemblyStudio(panel, providers) {
     const holder = find('.assembly-inputs');
     const options = state.parts.length ? chooseInputs() : [];
     holder.hidden = !options.length;
-    holder.querySelector('div').replaceChildren(...options.map((part) => {
-      const [key, title, presentation, max = 1] = inputType[part.type];
-      const label = document.createElement('label'), name = document.createElement('span'), input = document.createElement('input');
+    holder.querySelector('div').replaceChildren(...options.map(({ part, definition }) => {
+      const [key, title, presentation, max = 1, min = 0, step = max === 1 ? .01 : 1, choices] = definition;
+      const label = document.createElement('label'), name = document.createElement('span');
+      const input = document.createElement(presentation === 'select' ? 'select' : 'input');
       label.title = `${part.id} · ${title}`;
       name.textContent = state.fan?.control === part.id ? 'Fan potentiometer' : `${part.id} · ${title}`;
-      input.type = presentation === 'check' ? 'checkbox' : 'range';
-      input.min = 0; input.max = max; input.step = max === 1 ? .01 : 1;
-      const current = inputs.get(part.id)?.value ?? part.params[key];
-      if (presentation === 'check') input.checked = Boolean(current);
-      else input.value = Number.isFinite(current) ? current : max / 2;
+      const current = inputs.get(part.id)?.[key] ?? part.params[key];
+      if (presentation === 'select') {
+        input.replaceChildren(...choices.map((choice, index) => new Option(choice, index)));
+        input.value = Number.isInteger(current) ? current : 0;
+      } else {
+        input.type = presentation === 'check' ? 'checkbox' : 'range';
+        input.min = min; input.max = max; input.step = step;
+        if (presentation === 'check') input.checked = Boolean(current);
+        else input.value = Number.isFinite(current) ? current : (min + max) / 2;
+      }
       input.addEventListener('input', () => {
-        const value = input.type === 'checkbox' ? input.checked : input.valueAsNumber;
-        inputs.set(part.id, { key, value });
+        const value = presentation === 'check' ? input.checked : Number(input.value);
+        inputs.set(part.id, { ...inputs.get(part.id), [key]: value });
         runtime?.inputs(part.id, key, value);
         if (part.type === 'potentiometer') scene.turnControl(state.parts.find(({ ref, source }) => ref === part.id && source === 'preview')?.id, value);
       });
@@ -511,7 +537,7 @@ export function createAssemblyStudio(panel, providers) {
     }
     for (const [id, override] of inputs) {
       const part = local.components.find((item) => item.id === id);
-      if (part) part.params[override.key] = override.value;
+      if (part) Object.assign(part.params, override);
     }
     await initializeAssemblyPhysics();
     return ticket === revision ? createAssemblySimulation(state, entries, local, mechanism) : null;

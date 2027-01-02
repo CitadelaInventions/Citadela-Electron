@@ -90,7 +90,7 @@ import { DEFAULT_PARTICLE_SIZE_SCALE, MIN_PARTICLE_SIZE_SCALE,
   MAX_PARTICLE_SIZE_SCALE, formatParticleSizeScale } from './particleSize.js';
 import { SIGNAL_VISIBLE_CURRENT_A } from './signalFlow.js';
 import { MIN_BOARD_SIZE, MAX_BOARD_SIZE, boardExtentForDocument, minimumBoardSizeForDocument,
-  normalizeBoardSize } from './editorBoardBounds.js';
+  normalizeBoardSize, snapEditorCoordinate } from './editorBoardBounds.js';
 import {
   DEFAULT_EFFECTIVE_PERMITTIVITY, createModelClock,
   estimateSignalTransitSeconds, formatModelTime,
@@ -200,7 +200,7 @@ const paramHelp = {
   d2High: 'Digital output level on Arduino D2.',
   d3High: 'Digital output level on Arduino D3 when PWM is off.',
   d3Pwm: 'Use PWM on Arduino D3 instead of a constant high or low level.',
-  usbPower: 'Supply the Uno from virtual USB. Turn this off when powering it through the 5V or VIN header.',
+  usbPower: 'Enable a virtual 5 V USB supply. On a connector, wire your circuit to VBUS and GND.',
   capacityAh: 'Nominal battery capacity at full charge.',
   stateOfCharge: 'Initial fraction of battery capacity remaining, from 0 to 1.',
   sensedTemperature: 'Temperature sensed by the thermistor; can differ from its estimated self-heating temperature.',
@@ -767,7 +767,7 @@ function getEngineeringStudio() {
       if (!cncDesigner) throw new Error('Open the desktop CNC Designer before transferring a profile.');
       cncDesigner.importEngineeringProfile(profile, name);
       switchView('designer');
-    });
+    }, () => doc);
     return engineeringStudio;
   }).catch((error) => { loadingEngineering = null; throw error; });
   return loadingEngineering;
@@ -2432,8 +2432,8 @@ function snappedPlacement(clientX, clientY, view) {
   const point = view.getWorldPoint(clientX, clientY);
   if (!point) return null;
   const b = view.boardBounds;
-  const x = Math.max(b.minX, Math.min(b.maxX, Math.round(point.x * 4) / 4));
-  const y = Math.max(b.minY, Math.min(b.maxY, Math.round(point.y * 4) / 4));
+  const x = Math.max(b.minX, Math.min(b.maxX, snapEditorCoordinate(point.x)));
+  const y = Math.max(b.minY, Math.min(b.maxY, snapEditorCoordinate(point.y)));
   return { x, y };
 }
 
@@ -2487,24 +2487,26 @@ function connectPin(hit) {
   updateInteractionState();
 }
 
-function wireDragAnchors(wire) {
-  const saved = wire.points ?? wire.waypoints ?? [];
-  if (saved.length) return saved.map((point) => ({ x: point.x, y: point.y }));
+function wireDragSegment(wire, cursor) {
   const route = getWireWorldPolyline(wire, doc.components);
-  if (route.length > 2) return route.slice(1, -1).map((point) => ({ ...point }));
-  const [start, end] = route;
-  if (!start || !end) return [];
-  return [
-    { x: start.x + (end.x - start.x) / 3, y: start.y + (end.y - start.y) / 3 },
-    { x: start.x + (end.x - start.x) * 2 / 3, y: start.y + (end.y - start.y) * 2 / 3 },
-  ];
+  let segment = null, distance = Infinity;
+  for (let index = 0; index + 1 < route.length; index += 1) {
+    const start = route[index], end = route[index + 1];
+    const axis = Math.abs(start.x - end.x) > .00001 ? 'y' : 'x';
+    const along = axis === 'y' ? 'x' : 'y';
+    const closest = Math.max(Math.min(start[along], end[along]),
+      Math.min(Math.max(start[along], end[along]), cursor[along]));
+    const gap = Math.hypot(start[axis] - cursor[axis], closest - cursor[along]);
+    if (gap < distance) { distance = gap; segment = { route, index, axis }; }
+  }
+  return segment;
 }
 
 function pointerDown(event, view) {
   if (event.button !== 0) return;
   const hit = view.hitTest(event.clientX, event.clientY);
   showTerminal(view, hit, event);
-  if (hit?.kind === 'pin') {
+  if (hit?.kind === 'pin' && wireStart) {
     event.preventDefault(); event.stopImmediatePropagation();
     connectPin(hit);
     return;
@@ -2517,14 +2519,15 @@ function pointerDown(event, view) {
     return;
   }
   if (placing || wireStart) cancelPendingAction();
-  if (hit?.kind === 'component') {
+  if (hit?.kind === 'component' || hit?.kind === 'pin') {
     event.preventDefault(); event.stopImmediatePropagation();
-    select(hit);
-    const part = selectedPart();
+    const part = doc.components.find(({ id }) => id === hit.componentId);
     const point = view.getWorldPoint(event.clientX, event.clientY);
     if (!part || !point) return;
+    if (hit.kind === 'component') select(hit);
     drag = { kind: 'component', id: part.id, before: copy(doc), offsetX: part.x - point.x,
-      offsetY: part.y - point.y, moved: false, view };
+      offsetY: part.y - point.y, moved: false, view,
+      ...(hit.kind === 'pin' && { pinClick: hit, downX: event.clientX, downY: event.clientY }) };
     if (view.controls) view.controls.enabled = false;
     view.canvas.setPointerCapture(event.pointerId);
     const surface = view === scene ? viewport : $('schematicViewport');
@@ -2536,9 +2539,10 @@ function pointerDown(event, view) {
     select(hit);
     const wire = doc.wires.find((item) => item.id === hit.wireId);
     const point = view.getWorldPoint(event.clientX, event.clientY);
-    if (!wire || !point) return;
+    const segment = wire && point && wireDragSegment(wire, point);
+    if (!segment) return;
     drag = { kind: 'wire', id: wire.id, before: copy(doc),
-      startX: point.x, startY: point.y, anchors: wireDragAnchors(wire),
+      cursor: point, segment,
       moved: false, view };
     if (view.controls) view.controls.enabled = false;
     view.canvas.setPointerCapture(event.pointerId);
@@ -2548,18 +2552,23 @@ function pointerDown(event, view) {
 
 function pointerMove(event, view) {
   if (drag) {
+    if (drag.pinClick) {
+      if (Math.hypot(event.clientX - drag.downX, event.clientY - drag.downY) < 5) return;
+      select({ kind: 'component', componentId: drag.id });
+      delete drag.pinClick;
+    }
     if (drag.kind === 'wire') {
       const wire = doc.wires.find((item) => item.id === drag.id);
       const point = drag.view.getWorldPoint(event.clientX, event.clientY);
-      if (!wire || !point || !drag.anchors.length) return;
+      if (!wire || !point) return;
       const b = drag.view.boardBounds;
-      const dx = Math.round((point.x - drag.startX) * 4) / 4;
-      const dy = Math.round((point.y - drag.startY) * 4) / 4;
-      if (!drag.moved && dx === 0 && dy === 0) return;
-      const next = drag.anchors.map((anchor) => ({
-        x: Math.max(b.minX, Math.min(b.maxX, anchor.x + dx)),
-        y: Math.max(b.minY, Math.min(b.maxY, anchor.y + dy)),
-      }));
+      const { route, index, axis } = drag.segment;
+      const bounds = axis === 'x' ? [b.minX, b.maxX] : [b.minY, b.maxY];
+      const delta = point[axis] - drag.cursor[axis];
+      if (!drag.moved && snapEditorCoordinate(delta) === 0) return;
+      const value = Math.max(bounds[0], Math.min(bounds[1], snapEditorCoordinate(route[index][axis] + delta)));
+      const next = [...route.slice(1, Math.max(1, index)), { ...route[index], [axis]: value },
+        { ...route[index + 1], [axis]: value }, ...route.slice(index + 2, -1)];
       if (JSON.stringify(next) !== JSON.stringify(wire.points ?? wire.waypoints ?? [])) {
         wire.points = next;
         delete wire.waypoints;
@@ -2572,8 +2581,8 @@ function pointerMove(event, view) {
     const point = drag.view.getWorldPoint(event.clientX, event.clientY);
     if (!part || !point) return;
     const b = drag.view.boardBounds;
-    const x = Math.max(b.minX, Math.min(b.maxX, Math.round((point.x + drag.offsetX) * 4) / 4));
-    const y = Math.max(b.minY, Math.min(b.maxY, Math.round((point.y + drag.offsetY) * 4) / 4));
+    const x = Math.max(b.minX, Math.min(b.maxX, snapEditorCoordinate(point.x + drag.offsetX)));
+    const y = Math.max(b.minY, Math.min(b.maxY, snapEditorCoordinate(point.y + drag.offsetY)));
     if (x !== part.x || y !== part.y) {
       part.x = x; part.y = y; drag.moved = true;
       forEachView((item) => item.moveComponent(part.id, x, y, doc));
@@ -2607,7 +2616,9 @@ function pointerUp(event) {
     refresh({ resetState: false });
     status(drag.kind === 'wire' ? 'Wire route moved' : 'Component moved');
   }
+  const pinClick = drag.pinClick;
   drag = null;
+  if (pinClick && event.type === 'pointerup') connectPin(pinClick);
   const hit = view.hitTest(event.clientX, event.clientY);
   updateCursor(view, hit);
   (view === scene ? viewport : $('schematicViewport')).classList.remove('is-dragging');

@@ -355,6 +355,18 @@ function zipFiles(files) {
 export { zipFiles as createZipArchive };
 
 function padLine(pad, net = null, inLibrary = false) {
+  if (pad.width && pad.height) {
+    const mode = pad.mechanical ? 'np_thru_hole' : pad.drill ? 'thru_hole' : 'smd';
+    const at = `(at ${number(pad.localX)} ${number(pad.localY)})`;
+    const size = `(size ${number(pad.width)} ${number(pad.height)})`;
+    const slot = pad.localDrill?.path;
+    const drill = slot ? ` (drill oval ${number(Math.abs(slot[1].x - slot[0].x) + pad.drill)} ${number(Math.abs(slot[1].y - slot[0].y) + pad.drill)})`
+      : pad.drill ? ` (drill ${number(pad.drill)})` : '';
+    const layers = pad.drill ? '"*.Cu" "*.Mask"' : '"F.Cu" "F.Paste" "F.Mask"';
+    const corner = pad.shape === 'roundrect' ? ` (roundrect_rratio ${number(pad.cornerRatio ?? .25)})` : '';
+    const connection = inLibrary || pad.mechanical ? '' : ` (net ${net?.number || 0} ${quote(net?.name || '')})`;
+    return `    (pad ${quote(pad.number)} ${mode} ${pad.shape} ${at} ${size}${drill} (layers ${layers})${corner}${connection} (tstamp ${uuid()}))`;
+  }
   const connection = inLibrary ? '' : ` (net ${net?.number || 0} ${quote(net?.name || '')})`;
   const diameter = number(pad.diameter ?? 2.2);
   const drill = number(pad.drill ?? .8);
@@ -374,7 +386,7 @@ function footprintBody(footprint, reference, value, context) {
     `    (fp_line (start ${number(a)} ${number(b)}) (end ${number(c)} ${number(d)})` +
     ` (layer "F.SilkS") (width 0.12) (tstamp ${uuid()}))`).join('\n');
   const pads = footprint.pads.map((pad) => padLine(pad,
-    context?.netlist.pinNets.get(pinKey(footprint.componentId, pad.pinId)),
+    [pad.pinId, ...(pad.aliases ?? [])].map((id) => context?.netlist.pinNets.get(pinKey(footprint.componentId, id))).find(Boolean),
     !context)).join('\n');
   return `    (fp_text reference ${quote(reference)} (at 0 ${number(-halfHeight - 2.2)}) (layer "F.SilkS")` +
     ` (effects (font (size 1 1) (thickness 0.15))) (tstamp ${uuid()}))\n` +

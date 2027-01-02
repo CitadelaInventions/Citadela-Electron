@@ -3,6 +3,8 @@ import { getComponentDefinition } from './componentCatalog.js';
 
 /** Board geometry shared by the schematic and 3D editors. */
 export const WORKSPACE_GRID_STEP = 1;
+export const EDITOR_SNAP_STEP = WORKSPACE_GRID_STEP / 4;
+export const snapEditorCoordinate = (value) => Math.round(value / EDITOR_SNAP_STEP) * EDITOR_SNAP_STEP;
 export const DEFAULT_BOARD_EXTENT = Object.freeze({
   minX: -9, maxX: 9, minY: -5.75, maxY: 5.75,
 });

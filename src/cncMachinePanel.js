@@ -51,12 +51,14 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
     const key = `citadela.${input.id}`;
     try {
       input.value = localStorage.getItem(key) ?? input.defaultValue;
+      if (input === fields.feed && Number.isFinite(input.valueAsNumber)) input.valueAsNumber = Math.round(input.valueAsNumber);
       if (!input.checkValidity()) input.value = input.defaultValue;
     } catch { input.value = input.defaultValue; }
     input.addEventListener('change', () => {
       if (!input.checkValidity()) return;
       try { localStorage.setItem(key, input.value); } catch { /* Jog settings remain editable. */ }
     });
+    if (input === fields.feed) input.addEventListener('input', paintJog);
   }
 
   function showError(error) {
@@ -104,7 +106,9 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
 
   function paintJog() {
     const ready = canStep();
-    for (const button of jogButtons) button.disabled = !ready;
+    for (const button of jogButtons) {
+      button.disabled = !ready || !(jogFields[button.dataset.jog.startsWith('z') ? 'z' : 'xy'].feed.valueAsNumber > 0);
+    }
     keyboardJog.disabled = !keyboardArmed && (!ready || !visible || machinePanel.hidden);
     keyboardJog.setAttribute('aria-pressed', String(keyboardArmed));
     keyboardJog.title = keyboardArmed ? 'Turn off keyboard jogging' : 'Turn on keyboard jogging';
@@ -121,7 +125,7 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
     if (!visible || machinePanel.hidden || !canStep()) return;
     const axis = direction[0];
     const fields = jogFields[axis === 'z' ? 'z' : 'xy'];
-    if (!fields.step.reportValidity() || !fields.feed.reportValidity()) return;
+    if (!fields.step.reportValidity() || !fields.feed.reportValidity() || fields.feed.valueAsNumber <= 0) return;
     stepPending = true;
     paintJog();
     try {
@@ -151,6 +155,16 @@ export function createCncMachinePanel({ onLiveState, onSurfaceSample, onTab, get
   }
 
   function paint() {
+    const rates = new Map(live.settings);
+    const maximum = (...ids) => {
+      const values = ids.map((id) => Number(rates.get(id))).filter((value) => Number.isFinite(value) && value > 0);
+      return values.length ? Math.floor(Math.min(...values)) : 5000;
+    };
+    for (const [field, max] of [[jogFields.xy.feed, maximum('110', '111')], [jogFields.z.feed, maximum('112')]]) {
+      if (+field.max === max) continue;
+      field.max = max;
+      if (field.valueAsNumber > max) field.valueAsNumber = max;
+    }
     const options = getSender();
     const tcp = options.driver === 'tcp';
     const job = live.job?.active;

@@ -205,6 +205,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     globalStop.disabled = stopButton.disabled;
     element('cncLoadFile').disabled = locked;
     element('cncApplyStart').disabled = locked;
+    element('cncUseLiveStart').disabled = locked || !source || !state?.work || mismatch;
     stagePicker.disabled = locked;
     play.disabled = seek.disabled = element('cncRestart').disabled = !program || locked;
     element('cncRunFile').textContent = sequence ? `Operation ${sequence.index + 1} of ${source.stages.length} · ${source.stages[sequence.index].name}`
@@ -435,6 +436,12 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     try { load(source, stageIndex); }
     catch (error) { element('cncError').textContent = error.message; }
   });
+  element('cncUseLiveStart').addEventListener('click', () => {
+    if (!source || !liveState?.work) return;
+    ['x', 'y', 'z'].forEach((axis, index) => { startInputs[index].valueAsNumber = liveState.work[axis]; });
+    try { load(source, stageIndex); }
+    catch (error) { element('cncError').textContent = error.message; }
+  });
   play.addEventListener('click', () => {
     if (!program) return;
     if (playing) { stop(); return; }
@@ -465,8 +472,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     scene.setProgram(program, { surface: previewSurface, outline: source.outline });
   }
 
-  async function runStage(stage, setup) {
-    const state = liveState;
+  async function runStage(stage, setup, state = liveState) {
     starting = true;
     stop();
     showLive();
@@ -489,7 +495,9 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
         frame: stage.optical.frame, clearance: stage.startZ, spindle: stage.optical.spindle });
       else {
         if (!setup && recoveryEnabled.checked && !recoveryClearance.checkValidity()) throw new Error('Enter a valid recovery clearance Z.');
-        await command('start-job', { key: jobKey, text: stage.text, start: state.work, workSystem: state.workSystem, setup,
+        const confirmedFrame = state.machine && { id: state.connectionId, homeId: state.homeId,
+          offset: Object.fromEntries(['x', 'y', 'z'].map((axis) => [axis, state.machine[axis] - state.work[axis]])) };
+        await command('start-job', { key: jobKey, text: stage.text, start: state.work, workSystem: state.workSystem, setup, confirmedFrame,
           ...(!setup && recoveryEnabled.checked && { recovery: { clearance: recoveryClearance.valueAsNumber, file: source.file } }) });
       }
     } catch (error) {
@@ -553,7 +561,11 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
     const state = liveState;
     const first = source.stages?.[0];
     const label = first ? `${source.stages.length} operations starting with ${first.name} using ${first.bit}` : source.file;
-    if (!window.confirm(`Run ${label} on ${state.path} in ${state.workSystem}? Verify work zero, cutter clearance and spindle setup. The machine may move immediately.`)) return;
+    const format = (point) => ['x', 'y', 'z'].map((axis) => `${axis.toUpperCase()} ${point[axis].toFixed(3)}`).join('  ');
+    const origin = state.machine && Object.fromEntries(['x', 'y', 'z'].map((axis) => [axis, state.machine[axis] - state.work[axis]]));
+    if (!window.confirm(`Run ${label} on ${state.path} in ${state.workSystem}?\n\nLive start · ${format(state.work)}` +
+        (origin ? `\n${state.workSystem} zero in machine coordinates · ${format(origin)}` : '') +
+        '\n\nVerify stock alignment, cutter clearance and spindle setup. The machine may move immediately.')) return;
     let setup;
     if (first) {
       const { connectionId: id, work, machine } = state;
@@ -561,7 +573,7 @@ export function createCncWorkspace({ getDocument, openPreview, save }) {
       setup = { id, x, y, z, workSystem: state.workSystem, clearance: first.startZ };
       sequence = { id, x, y, workSystem: state.workSystem, index: 0, phase: 'running' };
     }
-    try { await runStage(first ?? source, setup); }
+    try { await runStage(first ?? source, setup, state); }
     catch (error) { endSequence(error.message.replace(/^Error invoking remote method .*?: Error: /, '')); }
   });
   element('cncReviewRecovery').addEventListener('click', async () => {

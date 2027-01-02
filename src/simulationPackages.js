@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { componentPackage, isUsbConnector } from './componentPackages.js';
 
 // Nominal package dimensions in mm along the model's X, Y and Z axes.
 // The schematic anchor positions represent the ends of the flexible leads.
@@ -19,6 +20,10 @@ const PACKAGES = {
 };
 
 export function nominalPackageMm(part, definition) {
+  if (isUsbConnector(part.type)) {
+    const { width, height } = componentPackage(part.type);
+    return [width, height, 12];
+  }
   if (definition.category === 'Integrated circuits') {
     return [7.6, Math.max(9.8, definition.pins.length / 2 * 2.54), 4.3];
   }
@@ -55,10 +60,14 @@ export function connectPackageLeads(model, definition) {
   const material = new THREE.MeshStandardMaterial({ color: 0xb5b3ad, metalness: .66, roughness: .33 });
   const up = new THREE.Vector3(0, 1, 0);
   for (const [index, pin] of definition.pins.entries()) {
-    const from = new THREE.Vector3(...(model.userData.terminals?.[index] ?? [pin.x, pin.y, .48])).multiply(model.scale).add(model.position);
+    const terminal = model.userData.terminals?.[index];
+    const from = new THREE.Vector3(...(terminal ?? [pin.x, pin.y, .48])).multiply(model.scale).add(model.position);
     const to = new THREE.Vector3(pin.x, pin.y, .55);
-    if (model.userData.terminals) {
-      const tail = from.clone().add(new THREE.Vector3(-.26, Math.sign(from.y) * .40, -.03));
+    if (terminal) {
+      const usb = isUsbConnector(definition.type);
+      const tail = from.clone().add(usb
+        ? new THREE.Vector3(Math.sign(to.x) * .16, 0, -.025)
+        : new THREE.Vector3(-.26, Math.sign(from.y) * .40, -.03));
       const corner = new THREE.Vector3(to.x, tail.y, .25);
       const curve = new THREE.CatmullRomCurve3([from, tail, corner, to]);
       leads.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 22, .024, 8, false), material));

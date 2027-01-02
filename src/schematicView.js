@@ -3,7 +3,7 @@ import { terminalName } from './terminalNames.js';
 import { getOrthogonalPreviewPolyline, getWireWorldPolyline } from './editorScene.js';
 import { UNO_BOARD } from './arduinoUno.js';
 import { boardExtentForDocument, editableBoundsForExtent,
-  DEFAULT_BOARD_EXTENT, WORKSPACE_GRID_STEP } from './editorBoardBounds.js';
+  DEFAULT_BOARD_EXTENT, EDITOR_SNAP_STEP, WORKSPACE_GRID_STEP } from './editorBoardBounds.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const HOME = { x: -9, y: -5.75, width: 18, height: 11.5 };
@@ -348,8 +348,13 @@ export function createSchematicView(container) {
   const defs = node(svg, 'defs');
   const step = WORKSPACE_GRID_STEP;
   const major = step * 5;
+  const sub = node(defs, 'pattern', { id: `${patternId}-snap`, width: EDITOR_SNAP_STEP, height: EDITOR_SNAP_STEP,
+    patternUnits: 'userSpaceOnUse' });
+  node(sub, 'path', { d: `M ${EDITOR_SNAP_STEP} 0 L 0 0 0 ${EDITOR_SNAP_STEP}`, fill: 'none',
+    stroke: '#315167', 'stroke-width': .008, opacity: .21 });
   const fine = node(defs, 'pattern', { id: `${patternId}-fine`, width: step, height: step,
     patternUnits: 'userSpaceOnUse' });
+  node(fine, 'rect', { width: step, height: step, fill: `url(#${patternId}-snap)` });
   node(fine, 'path', { d: `M ${step} 0 L 0 0 0 ${step}`, fill: 'none', stroke: '#315167',
     'stroke-width': 0.015, opacity: 0.5 });
   const coarse = node(defs, 'pattern', { id: patternId, width: major, height: major,

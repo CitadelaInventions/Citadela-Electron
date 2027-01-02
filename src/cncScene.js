@@ -66,7 +66,7 @@ export function createCncScene(container, onContext) {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100000);
   camera.up.set(0, 0, 1);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.domElement.setAttribute('aria-label', '3D CNC toolpath and simulated cutter position');
   container.append(renderer.domElement);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -110,6 +110,8 @@ export function createCncScene(container, onContext) {
   let areaKey;
   let fittedHome;
   let machineArea;
+  let machineFrame;
+  let renderFrame = 0;
   let surfaceVisible = false;
   let surfaceBounds;
   let aiBounds;
@@ -134,7 +136,11 @@ export function createCncScene(container, onContext) {
   }
 
   function render() {
-    if (visible && container.clientWidth > 1) renderer.render(scene, camera);
+    if (!visible || renderFrame) return;
+    renderFrame = requestAnimationFrame(() => {
+      renderFrame = 0;
+      if (visible && container.clientWidth > 1) renderer.render(scene, camera);
+    });
   }
 
   function fit() {
@@ -395,8 +401,15 @@ export function createCncScene(container, onContext) {
       liveTip.visible = Boolean(position);
       if (position) liveTip.position.set(position.x, position.y, position.z);
       if (!state.connected) fittedHome = null;
-      if (state.workArea || !state.homed) machineArea = state.workArea;
-      machine.place(machineArea, programBounds, surfaceZ);
+      const frame = state.connected && state.homed ? `${state.connectionId}/${state.homeId}` : null;
+      // The controller can briefly omit WCO while reporting a fixture change.
+      // Keep the last bed placement until it can supply the new work bounds.
+      const nextArea = state.workArea ?? (frame && frame === machineFrame ? machineArea : null);
+      if (JSON.stringify(nextArea) !== JSON.stringify(machineArea)) {
+        machineArea = nextArea;
+        machine.place(machineArea, programBounds, surfaceZ);
+      }
+      machineFrame = frame;
       if (liveMode || !tip || !simulatedPosition) visualizeTip(position ?? simulatedPosition);
       else visualizeTip(simulatedPosition);
       updateEnvelope();
@@ -408,6 +421,7 @@ export function createCncScene(container, onContext) {
     },
     setVisible(value) { visible = value; if (visible && resize()) render(); },
     dispose() {
+      cancelAnimationFrame(renderFrame);
       observer.disconnect();
       controls.dispose();
       canvas.removeEventListener('pointerdown', rememberRightClick);

@@ -3,6 +3,7 @@ import { getComponentDefinition } from './componentCatalog.js';
 import { physicalPcbPackage } from './physicalComponents.js';
 import { UNO_BOARD } from './arduinoUno.js';
 import { attachExactPcbPackage, attachSimulationShell } from './hardwareModels.js';
+import { isUsbConnector } from './componentPackages.js';
 
 const AXIAL = new Set(['resistor', 'diode', 'zener', 'schottky', 'photodiode', 'fuse', 'inductor', 'dc_motor']);
 const RADIAL = new Set(['led', 'rgb_led', 'capacitor', 'buzzer', 'lamp', 'phototransistor']);
@@ -53,11 +54,13 @@ function lead(parent, pad, contact, thickness, radius, material) {
 }
 
 /** Reuse the detailed exteriors at a uniform scale and form a separate lead for each real pad. */
-export function createPcbComponentModel(component, footprint, thickness) {
+export function createPcbComponentModel(component, footprint, thickness, { live = false } = {}) {
   const type = getComponentDefinition(component.type)?.visualModel ?? component.type;
   const root = new THREE.Group();
   root.name = `${component.id} package and leads`;
   const body = physicalPcbPackage(component);
+  const usb = isUsbConnector(component.type);
+  const pinIds = getComponentDefinition(component.type)?.pins.map(({ id }) => id) ?? [];
   for (const mesh of body.children.filter((child) => child.userData.previewLead)) {
     mesh.removeFromParent();
     mesh.geometry.dispose();
@@ -74,6 +77,7 @@ export function createPcbComponentModel(component, footprint, thickness) {
   const lift = uno ? 3 : nano ? 1.55 : AXIAL.has(type) ? .34 : .16;
   root.userData.packageScale = scale;
   body.scale.setScalar(scale);
+  if (usb || type === 'dc_motor') body.scale.y = -scale;
   body.position.z = lift - bounds.min.z * scale;
   root.userData.packageLift = body.position.z;
   root.add(body);
@@ -92,14 +96,31 @@ export function createPcbComponentModel(component, footprint, thickness) {
     }
   }
   for (const pad of footprint.pads) {
+    if (pad.mechanical) continue;
     const position = localPad(footprint, pad);
+    if (pad.drill === 0) {
+      const tab = new THREE.Mesh(new THREE.BoxGeometry(pad.width * .72, pad.height * .76, .2), tinned);
+      tab.position.set(position.x, position.y, .13);
+      tab.userData.pcbPadContact = { x: position.x, y: position.y, z: 0 };
+      root.add(tab);
+      continue;
+    }
     const radius = Math.min(.25, (pad.drill ?? .8) * .34);
     const contact = {
       x: THREE.MathUtils.clamp(position.x, xMin + .12, xMax - .12),
       y: THREE.MathUtils.clamp(position.y, yMin + .12, yMax - .12),
       z: lift + Math.min(.55, span.z * scale * .25),
     };
-    if (AXIAL.has(type)) {
+    const terminal = body.userData.terminals?.[pinIds.indexOf(pad.pinId)];
+    if (terminal && type === 'dc_motor') {
+      contact.x = terminal[0] * scale;
+      contact.y = -terminal[1] * scale;
+      contact.z = body.position.z + terminal[2] * scale;
+    } else if (usb || type === 'pushbutton') {
+      contact.x = position.x;
+      contact.y = position.y;
+      contact.z = lift + .25;
+    } else if (AXIAL.has(type)) {
       contact.x = position.x < 0 ? xMin + radius : xMax - radius;
       contact.y = 0;
       contact.z = body.position.z + .55 * scale;
@@ -119,6 +140,10 @@ export function createPcbComponentModel(component, footprint, thickness) {
   }
   root.position.set(footprint.x, footprint.y, 0);
   root.rotation.z = footprint.rotation * Math.PI / 180;
-  if (!attachExactPcbPackage(root, component, footprint)) attachSimulationShell(body, component, 'pcb-body');
+  const liveShell = live && (body.userData.actuator || body.userData.ledDomeMaterial ||
+    body.userData.powerIndicator || body.userData.segmentMaterials || body.userData.rotor || body.userData.servoHorn);
+  if (!liveShell && component.type !== 'pushbutton' && !attachExactPcbPackage(root, component, footprint)) {
+    if (!usb) attachSimulationShell(body, component, 'pcb-body');
+  }
   return root;
 }

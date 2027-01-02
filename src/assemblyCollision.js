@@ -37,6 +37,7 @@ export function collisionMesh(asset) {
   if (!geometry) return (asset.collision = null);
   geometry.computeBoundingBox();
   const bvh = new MeshBVH(geometry, { strategy: SAH, indirect: true });
+  geometry.boundsTree = bvh;
   return (asset.collision = { geometry, bvh, bounds: geometry.boundingBox });
 }
 
@@ -85,7 +86,9 @@ export function axialSweepEnvelope(mesh) {
   const geometry = new CylinderGeometry(radius / Math.cos(Math.PI / 48) + .05, radius / Math.cos(Math.PI / 48) + .05,
     max.z - min.z + .1, 48).rotateX(Math.PI / 2).translate(0, 0, (max.z + min.z) / 2);
   geometry.computeBoundingBox();
-  return { geometry, bvh: new MeshBVH(geometry), bounds: geometry.boundingBox };
+  const bvh = new MeshBVH(geometry);
+  geometry.boundsTree = bvh;
+  return { geometry, bvh, bounds: geometry.boundingBox };
 }
 
 export const collisionPair = (a, b) => [a, b].sort().join('\u0000');

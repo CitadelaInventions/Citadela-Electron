@@ -5,6 +5,7 @@ import { getComponentDefinition } from './componentCatalog.js';
 import { getElectricalModel } from './electricalPartsCatalog.js';
 import { getMosfetModel } from './mosfetCatalog.js';
 import { getBjtModel } from './bjtCatalog.js';
+import { componentPackage, isUsbConnector, usbPackageOrigin } from './componentPackages.js';
 
 const packages = {
   resistor: 'resistor', diode: 'diode', zener: 'diode', schottky: 'diode',
@@ -116,6 +117,11 @@ function install(owner, id, callback) {
 export function attachSimulationShell(owner, part, scale = 'schematic') {
   const asset = hardwarePackageFor(part);
   if (!asset) { owner.userData.hardwareFidelity = 'Procedural reference'; return; }
+  const usbOrigin = usbPackageOrigin(part.type);
+  if (isUsbConnector(part.type) && !usbOrigin) {
+    owner.userData.hardwareFidelity = 'Procedural reference';
+    return;
+  }
   const { id } = asset;
   const fallback = [...owner.children];
   owner.userData.componentId = part.id;
@@ -128,7 +134,8 @@ export function attachSimulationShell(owner, part, scale = 'schematic') {
     const factor = reciprocalScale * (board ? 1 : 1 / MILLIMETRES_PER_SCHEMATIC_UNIT);
     const plane = (board ? -owner.position.z : .19 - owner.position.z) * reciprocalScale;
     model.scale.setScalar(factor);
-    model.position.set(-center.x * factor, -center.y * factor, plane - (board ? 0 : bounds.min.z * factor));
+    if (usbOrigin) model.position.set(-usbOrigin[0] * factor, usbOrigin[1] * factor, 0);
+    else model.position.set(-center.x * factor, -center.y * factor, plane - (board ? 0 : bounds.min.z * factor));
     owner.userData.hardwareFidelity = asset.match;
     owner.userData.hardwareDimensionsMm = span.toArray();
     for (const child of fallback) if (!child.userData.previewLead && !child.userData.liveControl) child.visible = false;
@@ -156,6 +163,17 @@ export function attachSimulationShell(owner, part, scale = 'schematic') {
 }
 
 export function attachExactPcbPackage(root, part, footprint) {
+  const origin = usbPackageOrigin(part.type);
+  if (origin && footprint.footprintId === componentPackage(part.type).library) {
+    const mounting = [...root.children];
+    install(root, packages[part.type], (model) => {
+      model.scale.y = -1;
+      model.position.set(-origin[0], -origin[1], 0);
+      root.userData.hardwareFidelity = 'Verified footprint match';
+      for (const child of mounting) child.visible = false;
+    });
+    return true;
+  }
   const match = exactPcb[part.type];
   const source = match && sources[match.model];
   if (!source || footprint.footprintId !== `${source.library}:${match.name ?? source.name}`) return false;

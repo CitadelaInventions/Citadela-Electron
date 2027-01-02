@@ -1,12 +1,14 @@
 import { snapSketch } from './sketchConstraints.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { saveCitadelaBlob } from './fileManager.js';
 import { createEngineeringGestures } from './engineeringGestures.js';
 import { createEngineeringBodyTools } from './engineeringBodyTools.js';
 import { grabCanvas } from './workspaceMedia.js';
 import { meshGeometry } from './solidImport.js';
+import { createPcbEngineeringReference } from './engineeringPcbReference.js';
 import { buildEngineering, engineeringExample, engineeringInterferences, engineeringMaterials, engineeringStorage,
   evaluateDimension, featureDefaults, normalizeEngineering, resolveDimensions, sketchDxf } from './engineeringModel.js';
 
@@ -24,7 +26,7 @@ const svgTag = (tag, attributes) => {
   return shape;
 };
 
-export function createEngineeringStudio(panel, initial, sendProfile) {
+export function createEngineeringStudio(panel, initial, sendProfile, getPcbCircuit) {
   panel.innerHTML = `<section class="engineering-frame">
     <aside class="engineering-history"><header><h2>Features</h2><button class="pcb-tool" data-eng="blank" title="Start a new engineering model">New</button></header>
       <input name="engineering-title" aria-label="Model name" maxlength="90"><ol class="engineering-tree" aria-label="Feature history"></ol>
@@ -40,6 +42,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
       <button class="pcb-tool" data-eng="forceback">Forceback Colission</button>
       <button class="pcb-tool" data-eng="mirror" aria-expanded="false">Mirror</button>
       <button class="pcb-tool" data-eng="physics" aria-pressed="false">Force Physics</button>
+      <button class="pcb-tool" data-eng="pcb-reference" title="Import the current PCB as a reference">Import PCB</button>
       <button class="pcb-tool" data-eng="undo">Undo</button><button class="pcb-tool" data-eng="redo">Redo</button>
       <button class="pcb-tool" data-eng="more" aria-controls="engineeringAdvanced" aria-expanded="false">Advanced</button>
       <div id="engineeringAdvanced" class="studio-actions" hidden>${['sketch', 'revolve', 'pattern', 'mate', 'fillet', 'chamfer'].map((id) =>
@@ -63,7 +66,11 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
         <svg class="engineering-plan" role="img" aria-label="Dimensioned profile" hidden></svg>
         <svg class="engineering-extrusion-preview" viewBox="0 0 170 111" role="img" aria-label="Solid height preview" hidden></svg>
         <div class="engineering-viewport-tools"><button class="pcb-tool" data-eng="view" aria-pressed="false">Sketch view</button>
-          <button class="pcb-tool" data-eng="fit">Fit</button></div>
+          <button class="pcb-tool" data-eng="fit">Fit</button>
+          <span data-pcb-reference-tools hidden>
+            <button class="pcb-tool" data-eng="pcb-move" aria-pressed="false">Move PCB</button>
+            <button class="pcb-tool" data-eng="pcb-rotate" aria-pressed="false">Rotate PCB</button>
+          </span></div>
         <div class="engineering-mouse-guide"><strong></strong><p></p></div>
         <div class="engineering-operation studio-actions" hidden>
           <button class="pcb-tool" data-eng="profile-rectangle" aria-pressed="true">Rectangle</button>
@@ -136,6 +143,12 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   grid.position.z = -.1;
   const references = new THREE.Group();
   scene.add(lamp, fill, grid, group, references);
+  const referenceGizmo = renderer && new TransformControls(camera, renderer.domElement);
+  if (referenceGizmo) {
+    referenceGizmo.setSize(.75);
+    scene.add(referenceGizmo.getHelper());
+  }
+  let referenceTool = null;
   const mirrorPlane = new THREE.Group();
   const planeSurface = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ color: '#318ab5', side: THREE.DoubleSide, transparent: true, opacity: .14, depthWrite: false }));
@@ -165,7 +178,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     gestures = createEngineeringGestures({
       canvas: renderer.domElement, stage: find('.engineering-stage'), scene, group, camera, orbit, render,
       available: () => !panel.hidden && !sketchMode && !pendingCad && exactParts.length > 0,
-      blocked: () => Boolean(bodyTools?.blocksFace),
+      blocked: () => Boolean(referenceTool || bodyTools?.blocksFace),
       commit: commitGesture,
       preview: previewGesture,
       report: (message) => { status.textContent = message; },
@@ -502,6 +515,7 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     updateGuide();
     showMirrorPlane();
     button('draw').setAttribute('aria-pressed', String(sketchMode));
+    syncReferenceGizmo();
     updateCadTools();
   }
   function updateGuide() {
@@ -731,6 +745,28 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     }
     const action = target.dataset.eng, item = feature(), index = documentModel.features.indexOf(item);
     try {
+      if (action === 'pcb-reference') {
+        if (!getPcbCircuit || !referenceGizmo) throw new Error('The PCB reference needs the Engineering 3D viewport.');
+        const asset = createPcbEngineeringReference(getPcbCircuit());
+        const prior = documentModel.references?.find(({ kind }) => kind === 'pcb');
+        if (!prior && (documentModel.references?.length ?? 0) >= 8) throw new Error('Engineering can store up to eight mesh references.');
+        change(() => {
+          documentModel.references = [...(documentModel.references ?? []).filter(({ kind }) => kind !== 'pcb'),
+            prior ? { ...asset, position: prior.position, rotation: prior.rotation } : asset];
+        });
+        sketchMode = false;
+        drawReferences(); setDrawTool(null); syncSketchMode(); fitView();
+        status.textContent = 'PCB reference imported. Use Move PCB or Rotate PCB to position it.';
+        return;
+      }
+      if (action === 'pcb-move' || action === 'pcb-rotate') {
+        const next = action === 'pcb-move' ? 'translate' : 'rotate';
+        referenceTool = referenceTool === next ? null : next;
+        if (referenceTool) { sketchMode = false; setDrawTool(null); syncSketchMode(); }
+        syncReferenceGizmo();
+        render();
+        return;
+      }
       if (action === 'forceback') {
         bodyTools?.stop(); sketchMode = false; syncSketchMode();
         bodyTools?.startRetreat(); return;
@@ -1080,14 +1116,49 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
     drawing?.ghost.remove(); drawing = null;
     if (vertexDrag || profileDrag) { vertexDrag = profileDrag = null; drawPlan(); }
   });
+  function syncReferenceGizmo() {
+    const pcb = references.children.find((mesh) => mesh.userData.pcbReference);
+    if (!pcb) referenceTool = null;
+    find('[data-pcb-reference-tools]').hidden = !pcb;
+    referenceGizmo?.detach();
+    if (pcb && referenceTool && !sketchMode) {
+      referenceGizmo.setMode(referenceTool);
+      referenceGizmo.attach(pcb);
+    }
+    button('pcb-move').setAttribute('aria-pressed', String(referenceTool === 'translate'));
+    button('pcb-rotate').setAttribute('aria-pressed', String(referenceTool === 'rotate'));
+  }
+  referenceGizmo?.addEventListener('dragging-changed', ({ value }) => {
+    orbit.enabled = !value;
+    if (value) gestures?.cancel();
+  });
+  referenceGizmo?.addEventListener('objectChange', render);
+  referenceGizmo?.addEventListener('mouseUp', () => {
+    const mesh = referenceGizmo.object;
+    const asset = documentModel.references?.find(({ kind }) => kind === 'pcb');
+    if (!mesh || !asset) return;
+    change(() => {
+      asset.position = mesh.position.toArray();
+      asset.rotation = [mesh.rotation.x - Math.PI / 2, mesh.rotation.y, mesh.rotation.z];
+    });
+  });
   function drawReferences() {
+    referenceGizmo?.detach();
     for (const mesh of [...references.children]) { references.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
     for (const asset of documentModel.references ?? []) {
-      const mesh = new THREE.Mesh(meshGeometry(asset.mesh), new THREE.MeshStandardMaterial({ color: '#70b3a5', roughness: .8, side: THREE.DoubleSide }));
+      const pcb = asset.kind === 'pcb';
+      const mesh = new THREE.Mesh(meshGeometry(asset.mesh), new THREE.MeshStandardMaterial({ color: '#70b3a5', roughness: .8, side: THREE.DoubleSide,
+        ...(pcb && { transparent: true, opacity: .36, depthWrite: false }) }));
       mesh.scale.fromArray(asset.size); mesh.rotation.x = Math.PI / 2;
       mesh.position.z = asset.size[1] / 2;
+      if (pcb) {
+        mesh.userData.pcbReference = true;
+        mesh.position.fromArray(asset.position);
+        mesh.rotation.set(asset.rotation[0] + Math.PI / 2, asset.rotation[1], asset.rotation[2]);
+      }
       references.add(mesh);
     }
+    syncReferenceGizmo();
   }
   try { restore(initial ?? JSON.parse(localStorage.getItem(engineeringStorage)) ?? engineeringExample()); }
   catch { restore(engineeringExample()); }
@@ -1120,6 +1191,6 @@ export function createEngineeringStudio(panel, initial, sendProfile) {
   }, dispose: () => {
     observer.disconnect(); clearPreview(); gestures?.dispose(); orbit?.dispose(); built?.dispose();
     for (const mesh of references.children) { mesh.geometry.dispose(); mesh.material.dispose(); }
-    renderer?.dispose();
+    referenceGizmo?.dispose(); renderer?.dispose();
   } };
 }

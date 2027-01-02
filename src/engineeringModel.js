@@ -105,6 +105,9 @@ export function engineeringExample() {
   };
 }
 
+const validReferencePose = (value, limit) => Array.isArray(value) && value.length === 3 &&
+  value.every((coordinate) => Number.isFinite(coordinate) && Math.abs(coordinate) <= limit) ? value.slice() : null;
+
 export function normalizeEngineering(input) {
   if (!input || input.version !== 1 || !Array.isArray(input.features)) throw new Error('Choose a Citadela engineering model.');
   const str = (value, length = 200) => String(value ?? '').slice(0, length);
@@ -130,10 +133,13 @@ export function normalizeEngineering(input) {
     return [[id, source]];
   }));
   const references = (Array.isArray(input.references) ? input.references : []).slice(0, 8).flatMap((asset) =>
-    Array.isArray(asset?.size) && asset.size.length === 3 && asset.size.every((value) => Number.isFinite(value) && value > 0 && value <= 500) &&
+    Array.isArray(asset?.size) && asset.size.length === 3 && asset.size.every((value) => Number.isFinite(value) && value > 0 && value <= (asset.kind === 'pcb' ? 1000 : 500)) &&
     Array.isArray(asset.mesh) && asset.mesh.length >= 9 && asset.mesh.length <= 216000 && asset.mesh.length % 9 === 0 &&
     asset.mesh.every((value) => Number.isFinite(value) && Math.abs(value) < .51)
-      ? [{ name: str(asset.name, 80), size: asset.size.slice(), mesh: asset.mesh.slice() }] : []);
+      ? [{ name: str(asset.name, 80), size: asset.size.slice(), mesh: asset.mesh.slice(),
+        ...(asset.kind === 'pcb' && { kind: 'pcb',
+          position: validReferencePose(asset.position, 5000) ?? [0, 0, asset.size[1] / 2],
+          rotation: validReferencePose(asset.rotation, Math.PI * 4) ?? [0, 0, 0] }) }] : []);
   return { version: 1, stepFiles, ...(references.length && { references }), title: str(input.title, 90) || 'Untitled model', variables: cleanVariables(input.variables),
     configurations, active: configurations.some(({ name }) => name === input.active) ? input.active : configurations[0].name, features };
 }

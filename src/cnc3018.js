@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surfaceMaterial } from './surfaceMaterials.js';
 
 const spindleOffset = 112;
@@ -331,10 +332,36 @@ export function createCnc3018() {
   // Flexible service leads follow the carriage without pulling the frame or spindle off their guides.
   const loom = new THREE.Group();
   base.add(loom);
+  for (const assembly of [base, table, carriage, spindle]) {
+    const groups = new Map();
+    for (const child of assembly.children) {
+      if (!child.isMesh || Array.isArray(child.material)) continue;
+      const batch = groups.get(child.material) ?? [];
+      batch.push(child);
+      groups.set(child.material, batch);
+    }
+    for (const [material, batch] of groups) {
+      if (batch.length < 2) continue;
+      const shapes = batch.map((child) => {
+        child.updateMatrix();
+        const shape = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
+        return shape.applyMatrix4(child.matrix);
+      });
+      const merged = mergeGeometries(shapes);
+      for (const shape of shapes) shape.dispose();
+      if (!merged) continue;
+      for (const child of batch) {
+        child.removeFromParent();
+        geometry.delete(child.geometry);
+        child.geometry.dispose();
+      }
+      mesh(assembly, merged, material, 0, 0, 0);
+    }
+  }
   let loomX = Infinity, loomZ = Infinity;
   function updateLoom() {
     const x = carriage.position.x, z = spindle.position.z;
-    if (Math.abs(x - loomX) < 1.5 && Math.abs(z - loomZ) < 1.5) return;
+    if (Math.abs(x - loomX) < 4 && Math.abs(z - loomZ) < 3) return;
     loomX = x; loomZ = z;
     while (loom.children.length) {
       const lead = loom.children[0];

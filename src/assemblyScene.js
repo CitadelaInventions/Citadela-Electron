@@ -244,6 +244,19 @@ export function createAssemblyScene(host, actions) {
     hide() { visibility = false; if (frame) cancelAnimationFrame(frame); frame = null; },
     setPose(id, part) { const root = objectsById.get(id)?.root; if (root) setPose(root, part); },
     update(runtime, showContacts = true) {
+      function updateSignal(node, role, signals, inputs) {
+        if (role === 'knob') node.rotation.z = (.5 - (inputs?.position ?? .5)) * Math.PI * 1.5;
+        if (role === 'button') node.position.z = node.userData.assemblyRest - (inputs?.pressed ? .065 : 0);
+        if (role === 'lamp' && node.material?.emissive) node.material.emissiveIntensity = (signals?.brightness ?? 0) * 2.1;
+        if (role === 'rgb' && node.material?.emissive) {
+          node.material.emissive.setRGB(signals?.redBrightness ?? 0, signals?.greenBrightness ?? 0, signals?.blueBrightness ?? 0);
+          node.material.emissiveIntensity = 2.1;
+        }
+        if (role === 'powered' && node.material?.emissive) node.material.emissiveIntensity = signals?.powered ? .8 : 0;
+        if (role.startsWith('segment:') && node.material?.emissive) {
+          node.material.emissiveIntensity = (signals?.segments?.[role.slice(8)] ?? 0) * 2.1;
+        }
+      }
       for (const [id, { root, moving, packages, circuitId }] of objectsById) {
         const pose = runtime.pose(id);
         if (pose && !(transform.dragging && root === transform.object)) { root.position.copy(pose.position); root.quaternion.copy(pose.rotation); }
@@ -251,11 +264,9 @@ export function createAssemblyScene(host, actions) {
         const shaftAngle = runtime.shaftAngle(id);
         if (moving.rotor) moving.rotor.rotation.x = shaftAngle ?? signals?.angleRadians ?? 0;
         if (moving.horn) moving.horn.rotation.z = -(shaftAngle ?? ((signals?.angleDegrees ?? 90) - 90) * Math.PI / 180);
-        if (moving.knob && circuitId) moving.knob.rotation.z = (.5 - (runtime.part(circuitId)?.params.position ?? .5)) * Math.PI * 1.5;
-        if (moving.lamp?.material?.emissive) moving.lamp.material.emissiveIntensity = (signals?.brightness ?? 0) * 2.1;
-        for (const { id, role, node } of packages) if (role === 'lamp' && node.material?.emissive) {
-          node.material.emissiveIntensity = (runtime.readout(id)?.brightness ?? 0) * 2.1;
-        }
+        const inputs = circuitId && runtime.part(circuitId)?.params;
+        for (const [role, node] of Object.entries(moving)) updateSignal(node, role, signals, inputs);
+        for (const { id, role, node } of packages) updateSignal(node, role, runtime.readout(id), runtime.part(id)?.params);
       }
       const blocked = runtime.obstruction && objectsById.get(runtime.obstruction.obstacle)?.root;
       obstruction.visible = Boolean(blocked);

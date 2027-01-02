@@ -31,14 +31,36 @@ function boardShape(board, bores = [], cutouts = []) {
   for (const point of points.slice(1)) shape.lineTo(point.x, point.y);
   shape.closePath();
   for (const bore of bores) {
-    const hole = new THREE.Path();
-    hole.absarc(bore.x, bore.y, bore.radius, 0, Math.PI * 2, true);
-    shape.holes.push(hole);
+    shape.holes.push(borePath(bore));
   }
   for (const cutout of cutouts) {
     shape.holes.push(new THREE.Path(cutout.map(({ x, y }) => new THREE.Vector2(x, y))));
   }
   return shape;
+}
+
+function borePath({ x, y, radius, path }) {
+  const hole = new THREE.Path();
+  if (!path?.length) {
+    hole.absarc(x, y, radius, 0, Math.PI * 2, true);
+    return hole;
+  }
+  const first = path[0], end = path.at(-1), angle = Math.atan2(end.y - first.y, end.x - first.x);
+  hole.absarc(first.x, first.y, radius, angle + Math.PI / 2, angle + Math.PI * 1.5, false);
+  hole.absarc(end.x, end.y, radius, angle - Math.PI / 2, angle + Math.PI / 2, false);
+  hole.closePath();
+  return hole;
+}
+
+function padBore(pad) {
+  return { x: pad.drillGeometry?.x ?? pad.x, y: pad.drillGeometry?.y ?? pad.y,
+    radius: (pad.drill ?? .8) / 2, path: pad.drillGeometry?.path };
+}
+
+function shapedCopper(pad, ring, material) {
+  const shape = new THREE.Shape(ring.map(({ x, y }) => new THREE.Vector2(x, y)));
+  if (pad.drillGeometry) shape.holes.push(borePath(padBore(pad)));
+  return new THREE.Mesh(new THREE.ShapeGeometry(shape), material);
 }
 
 function gridMaterial(step, color, opacity) {
@@ -154,8 +176,7 @@ export function createAssemblyPcb(document) {
   const thickness = pcb.options.boardThickness;
   const group = new THREE.Group(), moving = [];
   const bores = [
-    ...footprints.flatMap(({ pads }) => pads.filter(({ drill }) => drill > 0).map((pad) =>
-      ({ x: pad.drillGeometry?.x ?? pad.x, y: pad.drillGeometry?.y ?? pad.y, radius: pad.drill / 2 }))),
+    ...footprints.flatMap(({ pads }) => pads.filter(({ drill }) => drill > 0).map(padBore)),
     ...pcb.vias.map(({ x, y, drill }) => ({ x, y, radius: drill / 2 })),
     ...pcb.holes.map(({ x, y, diameter }) => ({ x, y, radius: diameter / 2 })),
   ];
@@ -171,6 +192,15 @@ export function createAssemblyPcb(document) {
     if (strip) { strip.traverse((node) => { node.userData.assemblyDecoration = true; }); group.add(strip); }
   }
   for (const pad of [...footprints.flatMap(({ pads }) => pads), ...pcb.vias]) {
+    if (pad.layers && pad.rings) {
+      for (const layer of pad.layers) for (const ring of pad.rings) {
+        const mesh = shapedCopper(pad, ring, tin);
+        mesh.position.z = layer === 'B.Cu' ? -thickness - .06 : .06;
+        mesh.userData.assemblyDecoration = true;
+        group.add(mesh);
+      }
+      continue;
+    }
     const mesh = copperRing(pad.x, pad.y, (pad.diameter ?? 2.2) / 2, Math.max(.01, (pad.drill ?? .8) / 2), .06, tin);
     mesh.userData.assemblyDecoration = true;
     group.add(mesh);
@@ -178,7 +208,7 @@ export function createAssemblyPcb(document) {
   for (const footprint of footprints) {
     const part = document.components.find(({ id }) => id === footprint.componentId);
     if (part) {
-      const model = createPcbComponentModel(part, footprint, thickness);
+      const model = createPcbComponentModel(part, footprint, thickness, { live: true });
       const type = getComponentDefinition(part.type)?.visualModel ?? part.type;
       if (type === 'dc_motor' || type === 'servo') moving.push({ part, footprint, model, type });
       else { model.userData.assemblyPackage = part.id; group.add(model); }
@@ -281,9 +311,7 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
     renderer.domElement.dataset.gridMm = String(step);
     renderer.domElement.dataset.bare = String(bareBoard);
     const bores = [
-      ...footprints.flatMap((footprint) => footprint.pads.filter((pad) => pad.drill !== 0).map((pad) => ({
-        x: pad.drillGeometry?.x ?? pad.x, y: pad.drillGeometry?.y ?? pad.y, radius: (pad.drill ?? .8) / 2,
-      }))),
+      ...footprints.flatMap((footprint) => footprint.pads.filter((pad) => pad.drill !== 0).map(padBore)),
       ...pcb.vias.map((via) => ({ x: via.x, y: via.y, radius: via.drill / 2 })),
       ...pcb.holes.map((hole) => ({ x: hole.x, y: hole.y,
         radius: hole.diameter / 2 })),
@@ -335,14 +363,7 @@ export function createPcb3DView(container, { getDocument, onSelect = () => {}, o
         if (pad.layers) {
           for (const layer of pad.layers) {
             for (const ring of pad.rings) {
-              const shape = new THREE.Shape(ring.map(({ x, y }) => new THREE.Vector2(x, y)));
-              if (pad.drillGeometry) {
-                const { x, y, diameter } = pad.drillGeometry;
-                const hole = new THREE.Path();
-                hole.absarc(x, y, diameter / 2, 0, Math.PI * 2, true);
-                shape.holes.push(hole);
-              }
-              const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), padMaterial);
+              const mesh = shapedCopper(pad, ring, padMaterial);
               mesh.position.z = layer === 'B.Cu' ? -thickness - .035 : .035;
               mesh.userData.pcbSelection = { kind: 'component', componentId: footprint.componentId };
               geometryRoot.add(mesh);

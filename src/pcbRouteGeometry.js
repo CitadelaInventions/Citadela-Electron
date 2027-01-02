@@ -49,11 +49,25 @@ function insideRing(points, p) {
 
 export function landingPoints(footprints, vias, junctions = []) {
   return new Map([
-    ...footprints.flatMap(({ componentId, pads }) => pads.map((pad) =>
-      [terminalKey({ componentId, pinId: pad.pinId }), { ...pad, radius: pad.diameter / 2 }])),
+    ...footprints.flatMap(({ componentId, pads }) => [...pads].reverse().flatMap((pad) => [pad.pinId, ...(pad.aliases ?? [])].map((pinId) =>
+      [terminalKey({ componentId, pinId }), { ...pad, radius: pad.diameter / 2 }]))),
     ...vias.map((via) => [terminalKey({ viaId: via.id }), { ...via, radius: via.diameter / 2 }]),
     ...junctions.map(({ id, x, y }) => [terminalKey({ junctionId: id }), { x, y, radius: 0 }]),
   ]);
+}
+
+export function padDistance(pad, a, b) {
+  const drill = pad.drillGeometry;
+  if (pad.mechanical && drill?.path) return segmentDistance(a, b, ...drill.path) - drill.diameter / 2;
+  if (!pad.rings?.length) return pointSegmentDistance(pad, a, b) - (pad.diameter ?? 2.2) / 2;
+  let minimum = Infinity;
+  for (const ring of pad.rings) {
+    if (insideRing(ring, a) || insideRing(ring, b)) return 0;
+    for (let index = 0; index < ring.length; index += 1) {
+      minimum = Math.min(minimum, segmentDistance(a, b, ring[index], ring[(index + 1) % ring.length]));
+    }
+  }
+  return minimum;
 }
 
 export function sharedLandings(first, second, landings, clearance) {

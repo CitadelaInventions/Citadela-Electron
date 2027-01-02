@@ -4,10 +4,14 @@ import { MIN_SOLVER_STEP_SECONDS } from './timePhysics.js';
 import { segmentPins } from './hardwareDefinitions.js';
 import { interactiveBranches, updateInteractiveState } from './interactiveParts.js';
 import { advanceRf } from './rfNetwork.js';
+import { packagePinAliases, usbPowerPins } from './componentPackages.js';
 
 const OPEN_RESISTANCE = 1e10;
 const GMIN = 1e-10;
 const pinKey = (componentId, pin) => `${componentId}:${pin}`;
+const USB_VOLTAGE = 5;
+const USB_SOURCE_RESISTANCE = .25;
+const USB_CURRENT_LIMIT = .5;
 const clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
 
 function finite(value, fallback, minimum = -Infinity, maximum = Infinity) {
@@ -61,7 +65,11 @@ function topology(document, wireResistance) {
   }
   const pins = components.flatMap((component) => CATALOG[component.type].pins.map((pin) => pinKey(component.id, pin.id)));
   const union = new UnionFind(pins);
+  const usbSupplies = new Map();
   for (const component of components) {
+    for (const [pin, alias] of packagePinAliases(component.type)) union.union(pinKey(component.id, pin), pinKey(component.id, alias));
+    const usb = component.params?.usbPower === true && usbPowerPins(CATALOG[component.type]);
+    if (usb) usbSupplies.set(component.id, usb);
     if (component.type === 'arduino_uno') {
       for (const [pin, alias] of UNO_ALIASES) union.union(pinKey(component.id, pin), pinKey(component.id, alias));
     }
@@ -90,7 +98,7 @@ function topology(document, wireResistance) {
   const groundPins = components.filter((component) => component.type === 'ground').map((component) => pinKey(component.id, 'g'));
   for (let index = 1; index < groundPins.length; index += 1) union.union(groundPins[0], groundPins[index]);
   const usbBoard = components.find((component) => ['arduino_uno', 'arduino_nano', 'esp_board'].includes(electricalModelOf(component)) && component.params?.usbPower);
-  if (!groundPins.length && !usbBoard && pins.length) warnings.push('No ground reference: one node is set to 0 V for solving.');
+  if (!groundPins.length && !usbBoard && !usbSupplies.size && pins.length) warnings.push('No ground reference: one node is set to 0 V for solving.');
   if (groundPins.length && !wires.some((wire) => groundPins.some((pin) =>
     pin === pinKey(wire.from.componentId, wire.from.pin) || pin === pinKey(wire.to.componentId, wire.to.pin)))) {
     warnings.push('Ground is not connected to the circuit.');
@@ -107,9 +115,25 @@ function topology(document, wireResistance) {
     (pinsByNode[node] ||= []).push(pin);
   }
   const nodes = [...roots.values()];
+  const firstUsb = usbSupplies.entries().next().value;
   const groundNode = groundPins.length ? pinNodes[groundPins[0]]
-    : usbBoard ? pinNodes[pinKey(usbBoard.id, 'gnd')] : (nodes[0] ?? null);
-  return { components, idealWires, resistiveWires, pinNodes, pinsByNode, nodes, groundNode, warnings };
+    : usbBoard ? pinNodes[pinKey(usbBoard.id, 'gnd')]
+    : firstUsb ? pinNodes[pinKey(firstUsb[0], firstUsb[1].ground[0])] : (nodes[0] ?? null);
+  return { components, idealWires, resistiveWires, pinNodes, pinsByNode, nodes, groundNode, usbSupplies, warnings };
+}
+
+function usbSupplyBranches(topo, component) {
+  const supply = topo.usbSupplies.get(component.id);
+  if (!supply) return [];
+  const { positive, ground } = supply;
+  const branches = [[positive[0], ground[0], USB_SOURCE_RESISTANCE, USB_VOLTAGE]];
+  const present = new Set([positive[0], ground[0]].map((pin) => topo.pinNodes[pinKey(component.id, pin)]));
+  for (const family of [positive, ground]) for (const pin of family.slice(1)) {
+    const node = topo.pinNodes[pinKey(component.id, pin)];
+    if (!present.has(node)) branches.push([pin, family[0], .015, 0]);
+    present.add(node);
+  }
+  return branches;
 }
 
 function linearSystem(topology) {
@@ -370,6 +394,16 @@ function stampComponents(system, topo, guess, state, dt, rate, bootstrap = false
         break;
       }
       case 'connector':
+        for (const [from, to, resistance, target] of usbSupplyBranches(topo, component)) {
+          const output = (target - voltage(component, from, to)) / resistance;
+          if (!bootstrap && target && output > USB_CURRENT_LIMIT) {
+            current(node(component, from), node(component, to), -USB_CURRENT_LIMIT);
+          } else {
+            conductance(node(component, from), node(component, to), 1 / resistance);
+            if (target) current(node(component, from), node(component, to), -target / resistance);
+          }
+        }
+        break;
       case 'rf_antenna': break;
       case 'rf_transmitter':
       case 'rf_receiver': {
@@ -853,7 +887,17 @@ function measureComponents(topo, nodeVoltages, oldState, dt, rate) {
         });
         break;
       }
-      case 'connector': record(component, 0, 0, 0); break;
+      case 'connector': {
+        let voltage = 0, current = 0;
+        for (const [from, to, resistance, target] of usbSupplyBranches(topo, component)) {
+          const across = v(component, from) - v(component, to);
+          const flow = target ? Math.max(-USB_CURRENT_LIMIT, (across - target) / resistance) : across / resistance;
+          pair(component, from, to, flow);
+          if (target) { voltage = across; current = flow; }
+        }
+        record(component, voltage, current, voltage * current, { powered: voltage >= 4 });
+        break;
+      }
       case 'rf_antenna': record(component, v(component, 'feed') - v(component, 'gnd'), 0, 0,
         { transmitting: Boolean(oldState.rf?.transmitters?.[component.id]?.high) }); break;
       case 'rf_transmitter':
@@ -1457,7 +1501,7 @@ export function analyzeCircuit(document, dt = 1 / 60, previousState = null, unoO
 
   // Feedback op-amps need a linear starting point. A saturated zero guess can
   // otherwise alternate between both rails even when a valid follower exists.
-  if (topo.components.some((component) => ['opamp', 'vsource', 'acsource', 'battery',
+  if (topo.usbSupplies.size || topo.components.some((component) => ['opamp', 'vsource', 'acsource', 'battery',
     'thermocouple', 'solar_cell'].includes(electricalModelOf(component)))) {
     const bootstrap = linearSystem(topo);
     stampComponents(bootstrap, topo, guess, oldState, elapsed, rate, true);
@@ -1468,7 +1512,7 @@ export function analyzeCircuit(document, dt = 1 / 60, previousState = null, unoO
     }
   }
 
-  const nonlinear = topo.components.some((component) => [
+  const nonlinear = topo.usbSupplies.size > 0 || topo.components.some((component) => [
     'vsource', 'acsource', 'battery', 'diode', 'schottky', 'zener', 'led',
     'photodiode', 'rgb_led', 'npn', 'pnp', 'nmos', 'pmos', 'thermocouple',
     'solar_cell', 'varistor', 'phototransistor', 'bridge_rectifier',

@@ -44,6 +44,7 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
       <footer class="builder-footer">
         <details class="builder-files" hidden><summary></summary><ul></ul></details>
         <div class="builder-actions"><button type="button" class="pcb-tool pcb-route-tool" data-builder="apply" disabled>Apply draft</button>
+          <button type="button" class="pcb-tool" data-builder="undo" disabled>Undo applied draft</button>
           <button type="button" class="pcb-tool" data-builder="discard" disabled>Discard</button></div>
       </footer>
     </div>`;
@@ -54,6 +55,7 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
   const action = (name) => find('[data-builder=' + name + ']'), status = find('.builder-status'), log = find('ol');
   const fileList = find('.builder-files'), viewField = field('preview');
   const preview = projectBuilderPreview(find('.builder-preview'), find('.builder-detail'));
+  const appliedDrafts = new WeakMap();
   let model, running, draft, selected, projectKey;
 
   const commandWorkspace = field('commands'), commandFeature = field('feature');
@@ -100,6 +102,7 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
     launch.textContent = paths.length ? 'Revise draft' : 'Start building';
     action('stop').disabled = !active;
     action('apply').disabled = active || !paths.length;
+    action('undo').disabled = active || Boolean(paths.length) || !projectKey || !appliedDrafts.has(projectKey);
     action('discard').disabled = active || !draft || (!paths.length && !draft.chat.length);
     fileList.hidden = !paths.length;
     fileList.querySelector('summary').textContent = paths.length + (paths.length === 1 ? ' changed file' : ' changed files');
@@ -246,9 +249,12 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
     try {
       const project = getProject(), updates = changed(), paths = Object.keys(updates);
       if (project.identity() !== projectKey) throw new Error('The active project changed. This draft belongs to the previous project.');
-      checkBuilderConflicts(draft.original, project.contents(), [...new Set([...paths, ...draft.dependencies, builderMemory])]);
+      const current = project.contents(), affected = [...paths, builderMemory];
+      checkBuilderConflicts(draft.original, current, [...new Set([...affected, ...draft.dependencies])]);
       updates[builderMemory] = projectBuilderMemory(draft.files, draft.goal, draft.priority, draft.summary, paths, draft.checks);
       project.applyWorkflow(updates);
+      appliedDrafts.set(projectKey, { affected, after: project.contents(),
+        undo: Object.fromEntries(affected.map((path) => [path, current[path] ?? null])) });
       const unposted = draft.chat.filter((entry) => !entry.posted);
       clearDraft();
       if (unposted.length) {
@@ -257,6 +263,23 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
         record({ view: 'chat', label: 'Room messages awaiting review.' });
       }
       showStatus('Applied ' + paths.length + (paths.length === 1 ? ' project file.' : ' project files.'));
+    } catch (error) { showStatus(errorText(error)); }
+  });
+  action('undo').addEventListener('click', () => {
+    const project = getProject(), identity = project.identity(), applied = appliedDrafts.get(identity);
+    if (!applied || identity !== projectKey || running || Object.keys(changed()).length) return;
+    try {
+      checkBuilderConflicts(applied.after, project.contents(), applied.affected);
+      project.applyWorkflow(applied.undo);
+      appliedDrafts.delete(identity);
+      const chat = draft?.chat ?? [];
+      clearDraft();
+      if (chat.length) {
+        const now = project.contents();
+        draft = { original: now, files: { ...now }, chat, views: new Map(), checks: [], dependencies: new Set(), summary: '' };
+        record({ view: 'chat', label: 'Room messages awaiting review.' });
+      }
+      showStatus('Undid the applied draft.');
     } catch (error) { showStatus(errorText(error)); }
   });
   action('discard').addEventListener('click', () => { clearDraft(); showStatus('Draft discarded.'); });

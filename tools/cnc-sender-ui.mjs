@@ -378,7 +378,7 @@ export async function checkCncSender(page, app, profile) {
     assert.equal(await surface.locator('#cncSurfaceError').textContent(), '');
     assert.equal(received.filter((block) => /^G21 G90 G54 G94 G38\.2 Z-2 F30$/.test(block)).length, 4);
     const objPath = join(profile, 'surface.obj');
-    await app.evaluate(({ app }, filePath) => { process.mainModule.require(app.getAppPath() + '/electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath }); }, objPath);
+    await app.evaluate(({ app }, filePath) => { process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json')('./electron/fileManager.cjs').showSaveDialog = async () => ({ canceled: false, filePath }); }, objPath);
     await surface.getByRole('button', { name: 'Export 3D surface (.obj)' }).click();
     let obj;
     for (let tries = 0; tries < 40 && !obj; tries += 1) {

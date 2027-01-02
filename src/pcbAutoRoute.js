@@ -1,6 +1,6 @@
 import { getPcbFootprints } from './pcbLayout.js';
 import { DEFAULT_PCB_VIA } from './pcbFeatures.js';
-import { copperConflict, cross, distance, EPS, insideBoard, landingPoints,
+import { copperConflict, cross, distance, EPS, insideBoard, landingPoints, padDistance,
   pointSegmentDistance, segmentDistance, sharedLandings, terminalKey } from './pcbRouteGeometry.js';
 
 const round = (value) => Math.round(value * 1000) / 1000;
@@ -52,11 +52,14 @@ class MinHeap {
 
 function obstacleGeometry(document, pcb, from, to, width, netId, layer) {
   const clearance = pcb.options.clearance;
-  const landings = landingPoints(getPcbFootprints(document, pcb), pcb.vias);
+  const footprints = getPcbFootprints(document, pcb);
+  const landings = landingPoints(footprints, pcb.vias);
   const endpoints = [from, to].map(terminalKey);
-  const pads = [...landings].filter(([key]) => !endpoints.includes(key))
-    .map(([, pad]) => ({ x: pad.x, y: pad.y, radius: pad.radius + width / 2 + clearance }));
-  const circles = [...pads,
+  const pads = footprints.flatMap(({ componentId, pads }) => pads.filter((pad) =>
+    (pad.mechanical || !pad.layers || pad.layers.includes(layer)) &&
+    ![pad.pinId, ...(pad.aliases ?? [])].some((pinId) => endpoints.includes(terminalKey({ componentId, pinId })))));
+  const circles = [...pcb.vias.filter((via) => !endpoints.includes(terminalKey({ viaId: via.id })))
+    .map((via) => ({ x: via.x, y: via.y, radius: via.diameter / 2 + width / 2 + clearance })),
     ...pcb.holes.map((hole) => ({ x: hole.x, y: hole.y,
       radius: hole.diameter / 2 + (hole.plated ? .6 : 0) + width / 2 + clearance }))];
   const tracks = pcb.traces.filter((trace) => trace.layer === layer).flatMap((trace) => {
@@ -69,7 +72,7 @@ function obstacleGeometry(document, pcb, from, to, width, netId, layer) {
   });
   const edges = pcb.board.points.map((start, index, vertices) =>
     [start, vertices[(index + 1) % vertices.length]]);
-  return { circles, tracks, edges, margin: width / 2 + clearance };
+  return { pads, circles, tracks, edges, margin: width / 2 + clearance };
 }
 
 function validStep(board, obstacle, a, b) {
@@ -79,6 +82,9 @@ function validStep(board, obstacle, a, b) {
     segmentDistance(a, b, start, end) < obstacle.margin - EPS)) return false;
   if (obstacle.circles.some((circle) =>
     pointSegmentDistance(circle, a, b) < circle.radius - EPS)) return false;
+  if (obstacle.pads.some((pad) => pointSegmentDistance(pad, a, b) <
+      Math.max(pad.width ?? 0, pad.height ?? 0, pad.diameter ?? 2.2) + obstacle.margin &&
+      padDistance(pad, a, b) < obstacle.margin - EPS)) return false;
   if (obstacle.tracks.some((track) =>
     copperConflict(a, b, track.a, track.b, track.radius, track.shared))) return false;
   return true;
@@ -178,7 +184,6 @@ function searchGrid(board, source, target, step, bendAngle, obstacles, switchLay
   const parents = new Int32Array(best.length).fill(-1);
   const checkedVia = switchLayer && new Uint8Array(layerSize);
   const pointFor = (index) => ({ x: xs[index % nx], y: ys[Math.floor(index / nx)] });
-  best[start] = 0;
   const estimate = (position) => bendAngle === 90 ? minimumLength(position, target, 90) : distance(position, target);
   function offer(node, position, cost, parent) {
     if (cost >= best[node] - EPS) return;
@@ -186,16 +191,16 @@ function searchGrid(board, source, target, step, bendAngle, obstacles, switchLay
     parents[node] = parent;
     heap.push({ node, cost, score: cost + estimate(position) });
   }
-  heap.push({ node: start, cost: 0, score: estimate(source) });
+  for (const layer of switchLayer?.starts ?? [0]) offer(start + layer * layerSize, source, 0, -1);
   let winner = -1;
   let expanded = 0;
   while (heap.length && expanded < best.length) {
     const entry = heap.pop();
     if (entry.cost > best[entry.node] + EPS) continue;
-    if (entry.node === goal) { winner = entry.node; break; }
-    expanded += 1;
     const level = Math.floor(entry.node / layerSize);
     const index = entry.node % layerSize;
+    if (index === goal && (!switchLayer || switchLayer.ends.includes(level))) { winner = entry.node; break; }
+    expanded += 1;
     const xIndex = index % nx, yIndex = Math.floor(index / nx);
     const a = { x: xs[xIndex], y: ys[yIndex] };
     for (const [dx, dy] of directions) {
@@ -251,6 +256,8 @@ export function findPcbLayerRoute(document, pcb, from, to, excludedVias = new Se
     obstacleGeometry(document, viaBoard, null, null, DEFAULT_PCB_VIA.diameter, null, layer));
   const path = searchGrid(board, from, to, gridStep(pcb), bendAngle, obstacles, {
     cost: boardThickness,
+    starts: [from.layers && !from.layers.includes(layers[0]) ? 1 : 0],
+    ends: [to.layers && !to.layers.includes(layers[0]) ? 1 : 0],
     clear: (point) => !excludedVias.has(`${point.x},${point.y}`) &&
       viaObstacles.every((obstacle) => validStep(board, obstacle, point, point)),
   });
@@ -260,11 +267,10 @@ export function findPcbLayerRoute(document, pcb, from, to, excludedVias = new Se
     if (legs.at(-1)?.layer !== layers[level]) legs.push({ layer: layers[level], points: [] });
     legs.at(-1).points.push(point);
   }
-  if (legs.length < 2) return null;
   const transitions = legs.slice(0, -1).map(({ points }) => points.at(-1));
   for (const [index, leg] of legs.entries()) {
     const otherVias = transitions.filter((_, via) => via !== index - 1 && via !== index);
-    const base = obstacles[index % 2];
+    const base = obstacles[layers.indexOf(leg.layer)];
     const radius = (DEFAULT_PCB_VIA.diameter + traceWidth) / 2 + options.clearance;
     leg.points = smooth(leg.points, board, { ...base,
       circles: [...base.circles, ...otherVias.map((via) => ({ ...via, radius }))] }, bendAngle);

@@ -13,6 +13,10 @@ assert.equal(statusReport('<Idle|WPos:0,0,0|Pn:YP|Ov:100,100,80>', null, 1).prob
 assert.equal(statusReport('<Idle|WPos:0,0,0|Ov:100,100,80>', null, 1).spindleOverride, 80);
 assert.equal(jogCommand({ mode: 'step', axis: 'y', distance: -.5, feed: 120 }), '$J=G91 G21 Y-0.5 F120');
 assert.throws(() => jogCommand({ mode: 'step', axis: 'z', distance: 30, feed: 120 }), /step/);
+const rates = new Map([['110', '2500'], ['111', '1700'], ['112', '300']]);
+assert.equal(jogCommand({ mode: 'work', x: 1, y: 1, feed: 1624.016 }, rates), '$J=G90 G21 X1 Y1 F1624');
+assert.throws(() => jogCommand({ mode: 'work', x: 1, y: 1, feed: 1701 }, rates), /1700 mm\/min/);
+assert.throws(() => jogCommand({ mode: 'step', axis: 'z', distance: 1, feed: 301 }, rates), /300 mm\/min/);
 
 class MockPort extends EventEmitter {
   constructor() {
@@ -99,6 +103,9 @@ async function exerciseConnection() {
   await touched;
   port.report('<Idle|MPos:4,5,6|WCO:1,2,5>');
   const start = (await machine.command('snapshot')).work;
+  const liveFrame = { id: connectionId, homeId: 1, offset: { x: 1, y: 2, z: 5 } };
+  await assert.rejects(machine.command('start-job', { key: 'drill', start, text: 'G0 Z2\nM30',
+    confirmedFrame: { ...liveFrame, offset: { ...liveFrame.offset, x: 0 } } }), /work zero or homing changed/);
   await assert.rejects(machine.command('start-job', { key: 'drill', start, text: 'G0 Z2\nM30',
     setup: { id: connectionId, x: 1, y: 2, z: 5, clearance: 2 } }), /Retract/);
   await assert.rejects(machine.command('start-job', { key: 'drill', start, text: 'G0 Z2\nM30',

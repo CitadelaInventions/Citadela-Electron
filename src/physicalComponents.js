@@ -5,6 +5,7 @@ import { BAND_HEX, resistorBands } from './resistorBands.js';
 import { UNO_BOARD } from './arduinoUno.js';
 import { getElectricalModel } from './electricalPartsCatalog.js';
 import { attachSimulationShell } from './hardwareModels.js';
+import { componentPackage, isUsbConnector } from './componentPackages.js';
 
 const COPPER = 0xb7793b;
 const STEEL = 0xa8b0b5;
@@ -350,13 +351,47 @@ function hardwarePackage(group, part, definition) {
   }
 }
 
+function usbPackage(group, component, definition) {
+  const { width, height, pads } = componentPackage(component.type);
+  const typeA = /^usb_a/.test(component.type), typeB = /^usb_b/.test(component.type);
+  const sideOpening = component.type === 'usb_b';
+  const depth = typeB ? 1.09 : typeA ? .65 : /^usb_c/.test(component.type) ? .32 : .29;
+  const w = (sideOpening ? height : width) * .083;
+  const h = (sideOpening ? width : height) * .078;
+  const wall = .035, metal = { metalness: .8, roughness: .26 };
+  const shell = new THREE.Group();
+  if (sideOpening) shell.rotation.z = Math.PI / 2;
+  group.add(shell);
+  box(shell, w, h, wall, 0, 0, wall / 2, STEEL, metal);
+  box(shell, w, h, wall, 0, 0, depth - wall / 2, STEEL, metal, .018);
+  for (const x of [-w / 2 + wall / 2, w / 2 - wall / 2]) box(shell, wall, h, depth, x, 0, depth / 2, STEEL, metal);
+  box(shell, w - wall * 2, wall * 2, depth - 2 * wall, 0, h / 2 - wall, depth / 2, CASE);
+  const tongue = /^usb_c/.test(component.type) ? depth / 2 : depth * .34;
+  box(shell, w * .77, h * .62, .05, 0, -h * .17, tongue, /_3$/.test(component.type) ? 0x2466a5 : CASE);
+  const contacts = pads.filter(({ pin }) => pin && pin !== 'shield').length;
+  const duplex = /^usb_c/.test(component.type) && contacts > 12;
+  const rowSize = duplex ? Math.ceil(contacts / 2) : contacts;
+  for (let index = 0; index < contacts; index++) {
+    const x = (index % rowSize / Math.max(1, rowSize - 1) - .5) * w * .64;
+    box(shell, w / rowSize * .42, h * .12, .012, x, -h * .33,
+      index >= rowSize ? tongue - .028 : tongue + .029, 0xcfa450, metal);
+  }
+  group.userData.physicalUnits = true;
+  group.userData.terminals = definition.pins.map(({ id }) => {
+    const pad = pads.find(({ pin, aliases }) => pin === id || aliases?.includes(id));
+    return pad ? [pad.x / 10, -pad.y / 10, pad.drill ? .055 : .024] : null;
+  });
+}
+
 export function physicalComponentModel(component, useCad = true) {
   const group = new THREE.Group();
   group.name = `${component.type} exterior`;
   const definition = getComponentDefinition(component.type);
   const type = definition?.visualModel ?? component.type;
   const pins = definition?.pins || [];
-  if (type === 'ultrasonic_hcsr04' || type === 'ultrasonic_ping') {
+  if (isUsbConnector(component.type)) {
+    usbPackage(group, component, definition);
+  } else if (type === 'ultrasonic_hcsr04' || type === 'ultrasonic_ping') {
     boardPins(group, pins);
     box(group, 1.24, .69, .08, 0, 0, .38, type === 'ultrasonic_ping' ? 0x277b59 : 0x224c9a, {}, .04);
     for (const x of [-.32, .32]) {

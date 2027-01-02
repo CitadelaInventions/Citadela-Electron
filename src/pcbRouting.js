@@ -1,7 +1,7 @@
 import { getPcbFootprints, getPcbNets, normalizePcbLayout } from './pcbLayout.js';
 import { normalizePcbFeatures } from './pcbFeatures.js';
 import { findPcbRoute } from './pcbAutoRoute.js';
-import { copperConflict, EPS, insideBoard, landingPoints, pointSegmentDistance, segmentDistance,
+import { copperConflict, EPS, insideBoard, landingPoints, padDistance, pointSegmentDistance, segmentDistance,
   segmentsIntersect, sharedLandings, terminalKey as key } from './pcbRouteGeometry.js';
 
 const DEFAULT_OPTIONS = Object.freeze({
@@ -315,6 +315,12 @@ export function getPcbConnectionGroups(document, current) {
       const rootA = find(a), rootB = find(b);
       if (rootA && rootB && rootA !== rootB) parent.set(rootB, rootA);
     };
+    const sharedPads = new Map();
+    for (const terminal of terminals) {
+      const location = JSON.stringify([terminal.componentId, terminal.x, terminal.y]);
+      if (sharedPads.has(location)) join(key(terminal), sharedPads.get(location));
+      else sharedPads.set(location, key(terminal));
+    }
     for (const trace of current.traces.filter((item) => item.netId === net.id)) {
       join(key(trace.from), key(trace.to));
       for (const via of viaTerminals) {
@@ -454,12 +460,13 @@ export function validatePcbRouting(document, pcb = document?.pcb) {
     })) issues.push({ code: 'invalid-bend', traceId: trace.id,
       message: `Trace ${trace.id} has a segment outside its ${trace.bendAngle}° routing mode.` });
     for (const pad of pads) {
-      if (pad.layers && !pad.layers.includes(trace.layer)) continue;
+      if (!pad.mechanical && pad.layers && !pad.layers.includes(trace.layer)) continue;
       if (trace.freeAngle && trace.netId && pad.netId === trace.netId) continue;
-      if ([trace.from, trace.to].some((ref) => key(ref) === key(pad))) continue;
-      if (segments.some(([a, b]) => pointSegmentDistance(pad, a, b) <
-          clearance + (pad.diameter ?? 2.2) / 2 - EPS)) {
-        const otherNet = byPin.get(key(pad))?.netId !== trace.netId;
+      if ([trace.from, trace.to].some((ref) => ref.componentId === pad.componentId &&
+          [pad.pinId, ...(pad.aliases ?? [])].includes(ref.pinId))) continue;
+      if (segments.some(([a, b]) => padDistance(pad, a, b) < clearance - EPS)) {
+        const padNet = [pad.pinId, ...(pad.aliases ?? [])].map((pinId) => byPin.get(key({ componentId: pad.componentId, pinId }))?.netId).find(Boolean);
+        const otherNet = padNet !== trace.netId;
         issues.push({ code: otherNet ? 'short' : 'pad-clearance', traceId: trace.id,
           message: otherNet ? `Trace ${trace.id} touches a pad on another net.` :
             `Trace ${trace.id} crosses an unrelated pad on its own net.` });
