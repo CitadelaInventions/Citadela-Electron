@@ -59,7 +59,8 @@ export function createAssemblyStudio(panel, providers) {
         ${button('fit', 'Fit')}${button('contacts', 'Contacts')}${button('wheel', 'Tool wheel')}
       </div>
       <div class="assembly-empty"><strong>Build your machine</strong><span>Select project sources, add fasteners, or load an example.</span></div>
-      <div class="assembly-hud"><span data-clock>0.00 s</span><span data-contact>0 contacts</span><span data-mode>Editing</span></div>
+      <div class="assembly-hud"><span data-clock>0.00 s</span><span data-contact>0 contacts</span><span data-mode>Editing</span>
+        <span data-fan-rpm hidden>0 RPM</span></div>
       <output class="assembly-status" role="status">Ready to assemble</output>
     </div>
     <aside class="assembly-properties">
@@ -94,6 +95,7 @@ export function createAssemblyStudio(panel, providers) {
           <label>Ground plane<input type="checkbox" name="floor"></label>
         </fieldset>
         <fieldset class="assembly-inputs" hidden><legend>Live inputs</legend><div></div></fieldset>
+        <div class="assembly-part-actions" data-fan-flow hidden>${button('fan-flow', 'Test casing airflow')}</div>
         <fieldset class="assembly-contact-reading" hidden><legend>Contact forces</legend><div></div></fieldset>
         <details class="assembly-serial" hidden><summary>Arduino serial</summary><pre></pre></details>
       </div>
@@ -133,7 +135,7 @@ export function createAssemblyStudio(panel, providers) {
       const [key, title, presentation, max = 1] = inputType[part.type];
       const label = document.createElement('label'), name = document.createElement('span'), input = document.createElement('input');
       label.title = `${part.id} · ${title}`;
-      name.textContent = `${part.id} · ${title}`;
+      name.textContent = state.fan?.control === part.id ? 'Fan potentiometer' : `${part.id} · ${title}`;
       input.type = presentation === 'check' ? 'checkbox' : 'range';
       input.min = 0; input.max = max; input.step = max === 1 ? .01 : 1;
       const current = inputs.get(part.id)?.value ?? part.params[key];
@@ -143,6 +145,7 @@ export function createAssemblyStudio(panel, providers) {
         const value = input.type === 'checkbox' ? input.checked : input.valueAsNumber;
         inputs.set(part.id, { key, value });
         runtime?.inputs(part.id, key, value);
+        if (part.type === 'potentiometer') scene.turnControl(state.parts.find(({ ref, source }) => ref === part.id && source === 'preview')?.id, value);
       });
       label.append(name, input);
       return label;
@@ -166,6 +169,9 @@ export function createAssemblyStudio(panel, providers) {
     find('[data-contact]').textContent = `${contacts} contact${contacts === 1 ? '' : 's'}`;
     const interference = runtime?.obstruction;
     find('[data-mode]').textContent = interference ? 'Jammed' : running ? 'Running' : runtime ? 'Paused' : 'Editing';
+    const fanRpm = find('[data-fan-rpm]');
+    fanRpm.hidden = !state.fan;
+    if (state.fan) fanRpm.textContent = Math.abs(runtime?.rpm(state.fan.rotor) ?? 0).toFixed(0) + ' RPM';
     view.toggleAttribute('data-jammed', Boolean(interference));
     const readings = find('.assembly-contact-reading'), allContacts = showContacts && runtime?.contactDetails || [];
     const relevant = allContacts.filter(({ part, obstacle }) => !selected || part === selected || obstacle === selected ||
@@ -246,6 +252,7 @@ export function createAssemblyStudio(panel, providers) {
     action('run').disabled = busy || !entries.size;
     action('step').disabled = busy || running || !entries.size;
     find('.assembly-empty').hidden = Boolean(entries.size) || busy;
+    find('[data-fan-flow]').hidden = !state.fan || !providers.openFanFlow;
     const usesIde = state.demo || state.sources.includes('ide');
     const select = field('controller');
     find('[data-board-target]').hidden = !usesIde;
@@ -617,6 +624,14 @@ export function createAssemblyStudio(panel, providers) {
       refreshReadings(); return;
     }
     if (id === 'run' || id === 'step') { await run(id === 'step'); return; }
+    if (id === 'fan-flow' && state.fan) {
+      try {
+        const rpm = runtime ? Math.abs(runtime.rpm(state.fan.rotor)) :
+          Math.max(0, ...(state.fan.rpmTests ?? []).map(({ rpm }) => rpm));
+        await providers.openFanFlow?.(rpm);
+      } catch (error) { status(error.message); }
+      return;
+    }
     if (busy) return;
     if (['translate', 'rotate', 'select'].includes(id)) {
       tool = id; chooseScenePart(); paintInspector(); return;

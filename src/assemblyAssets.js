@@ -25,11 +25,12 @@ function centeredAsset(source, ref, name, object, extra) {
 }
 
 function markSignals(model) {
-  const signals = { rotor: model.userData.rotor?.uuid, horn: model.userData.servoHorn?.uuid,
+  const signals = { rotor: model.userData.rotor?.uuid, horn: model.userData.servoHorn?.uuid, knob: model.userData.actuator?.object?.uuid,
     lamp: model.userData.ledDomeMaterial?.uuid };
   model.traverse((node) => {
     if (node.uuid === signals.rotor) node.userData.assemblyMotion = 'rotor';
     if (node.uuid === signals.horn) node.userData.assemblyMotion = 'horn';
+    if (node.uuid === signals.knob && model.userData.actuator.mode === 'knob') node.userData.assemblyMotion = 'knob';
     if (signals.lamp && node.material?.uuid === signals.lamp) node.userData.assemblyMotion = 'lamp';
   });
 }
@@ -43,6 +44,13 @@ function actuatorShape(type, scale, lift = 0) {
 
 export function electricalAssemblyAssets(document, source = 'preview') {
   return document.components.map((part) => {
+    if (part.type === 'cooling_fan') {
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 9, 28).rotateX(Math.PI / 2).translate(0, 0, 8.5), finish('#4a666b'));
+      return asset(source, part.id, `${part.id} · Fan motor`, housing, [part.x * 10, 0, -part.y * 10], {
+        circuitId: part.id, control: 'dc_motor', anchored: true, mass: .022,
+        actuator: { axis: [0, 0, -1], socket: [0, 0, 0], radius: 1.5, reach: 4, type: 'motor' },
+      });
+    }
     const model = physicalComponentModel(part);
     model.scale.setScalar(10); model.rotation.x = sceneUp;
     const position = [part.x * 10, 0, -part.y * 10], rotation = [0, Number(part.rotation) || 0, 0];

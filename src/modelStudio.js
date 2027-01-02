@@ -19,6 +19,7 @@ import { createSurfacePicker, ensureSurfaceUV, surfaceCatalog, surfaceMaterial }
 import { forkProgram } from './shapeProgram.js';
 import { evaluateSolid as generate, solidOperations as operations } from './solidEvaluation.js';
 import { createWindTracers, MAX_WIND_PARTICLES } from './windTracers.js';
+import { estimateFanFlow, sampleFanDuct } from './fanTunnel.js';
 
 const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const triple = (array, min, max, fallback) => [0, 1, 2].map((i) => clamp(array?.[i], min, max, fallback));
@@ -176,7 +177,7 @@ function projectedArea(meshes, flow) {
   return count * width * height / 190 ** 2 / 1e6;
 }
 
-export function createModelStudio(model, aero, download, registerGlow, initial) {
+export function createModelStudio(model, aero, download, registerGlow, initial, loadFanTunnel) {
   model.innerHTML = `<aside class="studio-tools model-tools"><h2>3D Modeling</h2>
     <button class="pcb-tool model-catalog-trigger" data-model="catalog">＋ Shape catalog</button><button class="pcb-tool model-ai-trigger" data-model="ai" type="button">AI Shape Builder</button>
     <div class="model-editor-tabs" role="tablist" aria-label="Model editing">
@@ -247,7 +248,10 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
   const aeroFields = [['speed', 'Airspeed (m/s)', 0, 100, .1, 20], ['temperature', 'Temperature (°C)', -20, 50, 1, 20],
     ['humidity', 'Humidity (%)', 0, 100, 1, 50], ['pressure', 'Pressure (kPa)', 60, 110, .1, 101.3],
     ['yaw', 'Yaw (°)', -180, 180, 1, 0], ['pitch', 'Pitch (°)', -90, 90, 1, 0], ['cd', 'Drag coefficient', .01, 3, .01, 1.05]];
-  aero.innerHTML = `<aside class="studio-tools"><h2>Wind tunnel</h2><div class="studio-fields">${aeroFields.map(([key, label, min, max, step, value]) =>
+  aero.innerHTML = `<aside class="studio-tools"><h2>Wind tunnel</h2>
+    <div class="studio-fields" data-air-source hidden><label>Airflow source <select name="air-source"><option value="wind">3D Modeling</option><option value="fan">Assembled fan</option></select></label>
+      <label data-fan-rpm-field>Fan speed <output data-tunnel-rpm></output><input type="range" min="0" max="6000" step="1" name="fan-rpm" aria-label="Fan RPM"></label></div>
+    <div class="studio-fields" data-tunnel-settings>${aeroFields.map(([key, label, min, max, step, value]) =>
     `<label>${label} <input type="range" name="${key}" min="${min}" max="${max}" step="${step}" value="${value}" aria-label="${label}"></label>`).join('')}</div>
     <div class="studio-fields"><label>Particle count <output data-particle-count>900</output>
     <input type="range" name="tracers" aria-label="Particle count" min="80" max="${MAX_WIND_PARTICLES}" step="20" value="900"></label></div>
@@ -289,6 +293,7 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
   let bodies = [], selected, mode = 'objects', tool = 'translate', vertex = null, ghost, placement, movedGizmo = false, sculpt;
   let selection = new Set();
   let windPaused = false, modelRevision = 0, windKey, areaKey, area;
+  let fanFlow, fanTunnel, fanDuct, fanLoading, fanVersion = 0;
   const get = () => bodies.find(({ id }) => id === selected);
   const mesh = () => models.children.find((part) => part.userData.body === selected);
   function choose(ids, primary) {
@@ -299,7 +304,7 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
     vertex = null;
   }
   const snapshot = () => ({ bodies, air: { ...Object.fromEntries([...aeroFields.map(([key]) => key), 'tracers']
-    .map((key) => [key, slider(key).valueAsNumber])), particleRay: raySwitch.checked } });
+    .map((key) => [key, slider(key).valueAsNumber])), particleRay: raySwitch.checked, ...(fanFlow && { fanFlow }) } });
   const portable = () => ({ ...snapshot(), bodies: archiveSolidBodies(bodies) });
   const persist = () => { void writeSolidWorkspace(portable()).catch(() => report('Save the CI2E project to keep its large meshes.')); };
   const showTextures = createSurfacePicker((texture, id) => {
@@ -569,6 +574,38 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
   }
   function wind(capture = false) {
     if (aero.hidden && !capture) { tracers.suspend(); return; }
+    if (fanFlow && fanFlow.enabled !== false) {
+      if (!fanTunnel) {
+        aero.querySelector('output.studio-readout').textContent = 'Loading the assembled fan casing…';
+        void prepareFan().catch((error) => { aero.querySelector('output.studio-readout').textContent = error.message; });
+        return;
+      }
+      const { rpm } = fanFlow, estimate = estimateFanFlow(fanTunnel, fanDuct, rpm);
+      const amount = slider('tracers').valueAsNumber, nextKey = ['fan', fanVersion, rpm, amount].join('/');
+      aero.querySelector('[data-particle-count]').textContent = amount.toLocaleString();
+      aero.querySelector('[data-tunnel-rpm]').textContent = Math.round(rpm) + ' RPM';
+      aero.querySelector('output.studio-readout').textContent =
+        `${estimate.speed.toFixed(2)} m/s estimated axial speed\n${estimate.flow.toFixed(1)} m³/h estimated through the casing\n` +
+        `${fanDuct.lanes.length} of ${fanDuct.sampled} axial paths clear the casing and guards\nAxial flow estimate from rotor RPM and open area.`;
+      if (windKey !== nextKey) {
+        windKey = nextKey;
+        const newScene = tunnel.userData.fanVersion !== fanVersion;
+        if (newScene) {
+          clear(tunnel);
+          const material = new THREE.MeshStandardMaterial({ color: '#4f8990', side: THREE.DoubleSide, roughness: .66 });
+          for (const solid of fanTunnel.solids) tunnel.add(new THREE.Mesh(solid.clone(), material.clone()));
+          material.dispose();
+          tunnel.userData.fanVersion = fanVersion;
+          flowView.orbit.target.copy(fanTunnel.center);
+          flowView.camera.position.copy(fanTunnel.center).add(new THREE.Vector3(125, 86, 145));
+          flowView.orbit.update();
+        }
+        tracers.configure(tunnel.children, fanTunnel.direction, estimate.speed, amount, fanDuct.lanes);
+      }
+      tracers.play(!windPaused && !aero.hidden);
+      flowView.render();
+      return;
+    }
     const { air } = snapshot(), { speed, temperature, humidity, pressure, yaw, pitch, cd } = air;
     const theta = THREE.MathUtils.degToRad(yaw), tilt = THREE.MathUtils.degToRad(pitch);
     const direction = new THREE.Vector3(Math.cos(tilt) * Math.cos(theta), Math.sin(tilt), Math.cos(tilt) * Math.sin(theta));
@@ -584,6 +621,7 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
     if (windKey === nextKey) { tracers.play(!windPaused && !aero.hidden); flowView.render(); return; }
     windKey = nextKey;
     clear(tunnel);
+    tunnel.userData.fanVersion = null;
     for (const original of models.children) {
       const geometry = original.geometry.clone().applyMatrix4(original.matrixWorld), normals = geometry.getAttribute('normal'), colors = [];
       const low = new THREE.Color('#287eae'), high = new THREE.Color('#f57b4a'), color = new THREE.Color();
@@ -599,6 +637,31 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
     tracers.configure(tunnel.children, direction, speed, amount);
     tracers.play(!windPaused && !aero.hidden);
     flowView.render();
+  }
+  function prepareFan() {
+    if (fanTunnel) return Promise.resolve();
+    if (!loadFanTunnel) return Promise.reject(new Error('The Assembly fan is unavailable.'));
+    const version = fanVersion;
+    fanLoading ??= loadFanTunnel().then((prepared) => {
+      if (version !== fanVersion) { prepared.solids.forEach((geometry) => geometry.dispose()); return; }
+      fanTunnel = prepared;
+      fanDuct = sampleFanDuct(prepared);
+      wind();
+    }).finally(() => { if (version === fanVersion) fanLoading = null; });
+    return fanLoading;
+  }
+  function fanFlowFields() {
+    const enabled = fanFlow && fanFlow.enabled !== false;
+    aero.querySelector('[data-air-source]').hidden = !fanFlow;
+    aero.querySelector('[data-tunnel-settings]').hidden = Boolean(enabled);
+    aero.querySelector('[data-fan-rpm-field]').hidden = !enabled;
+    slider('air-source').value = enabled ? 'fan' : 'wind';
+    slider('fan-rpm').value = fanFlow?.rpm ?? 0;
+  }
+  function resetFanTunnel() {
+    fanVersion++;
+    fanTunnel?.solids.forEach((geometry) => geometry.dispose());
+    fanTunnel = fanDuct = fanLoading = null;
   }
   function rebuild() {
     gizmo.detach();
@@ -648,6 +711,10 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
     for (const [key, , min, max, , value] of aeroFields) slider(key).value = clamp(data?.air?.[key], min, max, value);
     slider('tracers').value = clamp(data?.air?.tracers, 80, MAX_WIND_PARTICLES, 900);
     raySwitch.checked = data?.air?.particleRay !== false;
+    fanFlow = Number.isFinite(data?.air?.fanFlow?.rpm) ? { rpm: clamp(data.air.fanFlow.rpm, 0, 6000, 0),
+      ...(data.air.fanFlow.enabled === false && { enabled: false }) } : null;
+    resetFanTunnel();
+    fanFlowFields();
     aero.toggleAttribute('data-particle-ray', raySwitch.checked);
     rebuild(); persist();
   }
@@ -1158,6 +1225,12 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
   });
   let windFrame;
   aero.addEventListener('input', (event) => {
+    if (event.target.name === 'air-source') {
+      if (!fanFlow) return;
+      fanFlow.enabled = event.target.value === 'fan';
+      fanFlowFields(); wind(); persist(); return;
+    }
+    if (event.target.name === 'fan-rpm' && fanFlow) fanFlow.rpm = event.target.valueAsNumber;
     if (event.target === raySwitch) {
       aero.toggleAttribute('data-particle-ray', raySwitch.checked); stopFiring();
       aero.querySelector('[data-wind-shot]').textContent = raySwitch.checked ? '' : 'Particle Ray is off.';
@@ -1169,7 +1242,7 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
     if (event.target.type !== 'range') return;
     cancelAnimationFrame(windFrame); windFrame = requestAnimationFrame(() => { wind(); persist(); });
   });
-  try { load(initial); } catch { load(); }
+  try { load(initial); } catch (failure) { load(); report(failure.message); }
   return { snapshot, portable, load, addAssets(items) { placeAssets(prepareAssets(items)); },
     simulationModels() { return { selected, revision: modelRevision, bodies: bodies.map(({ id, name, shape, position, angles, texture, color }) =>
       ({ id, name: name ?? shape, shape, position: [...position], angles: [...angles], texture, color })) }; },
@@ -1181,8 +1254,15 @@ export function createModelStudio(model, aero, download, registerGlow, initial) 
       return geometry;
     },
     importAsset(asset) { startPlacement(asset); },
+    async setFanFlow(rpm) {
+      fanFlow = { rpm: clamp(rpm, 0, 6000, 0) };
+      resetFanTunnel();
+      fanFlowFields();
+      await prepareFan();
+      wind(); persist();
+    },
     capture(viewName) {
-      if (!models.children.length) return null;
+      if (!models.children.length && !(viewName === 'aero' && fanFlow)) return null;
       if (viewName === 'aero') { wind(true); return flowView.capture(); }
       return view.capture();
     },

@@ -30,6 +30,11 @@ const prompts = [
   { id: 'desktop-fan', goal: 'build a desktop fan that can be controlled with a potentiometer to control the fan speed. Make a casing.',
     files: ['circuits/schematic.json', 'ide/Sketch.ino', 'engineering/model.cieng'] },
 ];
+const fanExtension = { id: 'fan-extension',
+  goal: 'Assemble the desktop fan from this project in 3D Assembly Core. Let me turn the potentiometer while it is running and see the blades change speed, then test airflow through the casing in Aerodynamics.',
+  files: ['circuits/schematic.json', 'ide/Sketch.ino', 'engineering/model.cieng', 'modeling/solids.json',
+    'assembly/machine.json', 'aerodynamics/wind-tunnel.json'] };
+if (selectedPrompt === fanExtension.id) prompts.push(fanExtension);
 const projectNames = { 'heart-led-panel': 'Heart LED Panel', 'dimmable-led': 'Dimmable LED', 'desktop-fan': 'Potentiometer Desktop Fan' };
 
 const proxy = createServer(async (req, res) => {
@@ -103,7 +108,17 @@ try {
     await input.press('Enter');
     await home.waitFor({ state: 'hidden' });
   }
-  await startProject(projectNames[selectedPrompt] ?? 'Curtain Rail Test');
+  if (selectedPrompt === fanExtension.id) {
+    const source = process.env.CITADELA_FAN_FIXTURE;
+    if (!source) throw new Error('Provide the checked desktop fan project as CITADELA_FAN_FIXTURE.');
+    const home = page.getByRole('main', { name: 'Citadela project home' });
+    await home.getByRole('button', { name: 'Open project', exact: true }).click();
+    const picker = page.locator('.citadela-file-manager');
+    await picker.getByLabel('Folder path').fill(path.dirname(source));
+    await picker.getByRole('button', { name: 'Go', exact: true }).click();
+    await picker.getByRole('button', { name: path.basename(source), exact: true }).dblclick();
+    await home.waitFor({ state: 'hidden' });
+  } else await startProject(projectNames[selectedPrompt] ?? 'Curtain Rail Test');
   for (const { id, goal, files } of prompts.filter(({ id }) => !selectedPrompt || selectedPrompt === id)) {
     const trigger = page.getByRole('button', { name: 'AI Project Builder', exact: true });
     const dialog = page.getByRole('dialog', { name: 'AI Project Builder' });
@@ -140,6 +155,33 @@ try {
     const applied = await apply.isEnabled();
     if (applied) await apply.click();
     await dialog.getByRole('button', { name: 'Back to workbench' }).click();
+    let interactive;
+    if (id === fanExtension.id && applied) {
+      await page.locator('#assemblyTab').click();
+      const workspace = page.locator('#assemblyViewport');
+      const knob = workspace.getByRole('slider', { name: 'Fan potentiometer', exact: true });
+      await knob.waitFor();
+      await knob.focus();
+      await knob.press('Home');
+      await workspace.getByRole('button', { name: 'Run', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('#assemblyViewport [data-mode]').textContent === 'Running', null, { timeout: 90000 });
+      const rpm = () => workspace.locator('[data-fan-rpm]').textContent().then(Number.parseFloat);
+      const stopped = await rpm();
+      await log('fan-running', { stopped, status: await workspace.locator('.assembly-status').textContent() });
+      await knob.evaluate((slider) => { slider.value = '.4'; slider.dispatchEvent(new Event('input', { bubbles: true })); });
+      await page.waitForFunction(() => Number.parseFloat(document.querySelector('#assemblyViewport [data-fan-rpm]').textContent) > 400, null, { timeout: 90000 });
+      const medium = await rpm();
+      await log('fan-speed-changed', { medium });
+      await knob.press('End');
+      await page.waitForFunction(() => Number.parseFloat(document.querySelector('#assemblyViewport [data-fan-rpm]').textContent) > 1200, null, { timeout: 90000 });
+      const high = await rpm();
+      await workspace.getByRole('button', { name: 'Test casing airflow', exact: true }).click();
+      const aero = page.locator('#aeroViewport');
+      await aero.locator('.studio-readout').filter({ hasText: /estimated through the casing/ }).waitFor({ timeout: 90000 });
+      const flow = await aero.locator('.studio-readout').textContent();
+      interactive = { stopped, medium, high, flow };
+      await log('interactive-fan', interactive);
+    }
     await page.locator('#projectTab').click();
     await page.getByRole('button', { name: 'Save CI2E', exact: true }).click();
     const picker = page.locator('.citadela-file-manager'), accept = picker.locator('[data-accept]:enabled');
@@ -157,13 +199,14 @@ try {
       return !value.trim() || value === 'null' || value === '[]' || name === 'circuits/schematic.json' && !JSON.parse(value).components?.length
         || name === 'assembly/machine.json' && !JSON.parse(value).parts?.length;
     });
-    const check = id === 'desktop-fan' ? /Fan speed test passed/ : id === 'dimmable-led' ? /LED dimmer passed at three knob positions/ :
+    const check = id === fanExtension.id ? /Fan airflow sampled/ : id === 'desktop-fan' ? /Fan speed test passed/ : id === 'dimmable-led' ? /LED dimmer passed at three knob positions/ :
       id === 'heart-led-panel' ? /Side switch passed/ : id === 'compact-led-test' ?
       /LED current measured [\d.]+ mA/ : /Opening and closing limit switches passed/;
     const passed = !missing.length && history.some((line) => check.test(line)) &&
       (id !== 'desktop-fan' || history.some((line) => /fan casing in Engineering/.test(line)) &&
-        !history.some((line) => /LED dimmer passed|unrouted connections\.$/.test(line)));
-    const result = { id, phase: phase === 'Running' ? 'Finished' : phase, passed, applied, outcome, missing, history };
+        !history.some((line) => /LED dimmer passed|unrouted connections\.$/.test(line))) &&
+      (id !== fanExtension.id || interactive?.stopped === 0 && interactive.medium > 400 && interactive.high > 1200);
+    const result = { id, phase: phase === 'Running' ? 'Finished' : phase, passed, applied, outcome, missing, history, interactive };
     results.push(result);
     await log('result', result);
     await save('state.json', { phase: 'Prompt completed', id, results });
@@ -197,7 +240,14 @@ try {
   await save('state.json', { phase: 'Complete', results });
   if (!results.length || results.some(({ passed }) => !passed)) process.exitCode = 1;
 } catch (error) {
-  await log('runner-error', { message: error.message, stack: error.stack });
+  const views = app?.windows() ?? [];
+  const ui = await views.find((window) => window.url().endsWith('/index.html'))?.evaluate(() => ({
+    assembly: document.querySelector('#assemblyViewport .assembly-status')?.textContent,
+    clock: document.querySelector('#assemblyViewport [data-clock]')?.textContent,
+    rpm: document.querySelector('#assemblyViewport [data-fan-rpm]')?.textContent,
+    aero: document.querySelector('#aeroViewport .studio-readout')?.textContent,
+  })).catch(() => undefined);
+  await log('runner-error', { message: error.message, stack: error.stack, ui });
   await save('state.json', { phase: 'Test interrupted', message: error.message, results });
   process.exitCode = 1;
 } finally {

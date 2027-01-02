@@ -220,8 +220,10 @@ export function installProjectBuilderStudio({ button, registerGlow, service, get
           if (result.paths?.length && ['pcb', 'assembly', 'cnc_design', 'enclosure', 'fan_speed'].includes(command)) {
             for (const path of ['circuits/schematic.json', 'pcb/board.json']) job.dependencies.add(path);
           }
-          if (result.paths?.length && ['assembly', 'assembly_check'].includes(command)) {
+          if (result.paths?.length && ['assembly', 'assembly_check', 'fan_assembly', 'fan_airflow'].includes(command)) {
             for (const path of ['modeling/solids.json', 'engineering/model.cieng', 'mechanical/gear-train.json', 'ide/Sketch.ino', 'ide/settings.json']) job.dependencies.add(path);
+            job.dependencies.add('circuits/schematic.json');
+            if (command === 'fan_airflow') job.dependencies.add('assembly/machine.json');
           }
           if (result.paths?.length && command === 'scenario') job.dependencies.add('modeling/solids.json');
           if (result.paths?.length && command === 'engineering_import') job.dependencies.add(params.path);

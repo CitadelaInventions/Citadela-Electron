@@ -1,6 +1,7 @@
 import { fileText } from './documentationSources.js';
 import { getComponentDefinition } from './componentCatalog.js';
 import { builderCircuitType } from './projectBuilderCircuits.js';
+import { assemblyFile } from './assemblyModel.js';
 
 export const builderMemory = 'planning/ai-project-history.json';
 export const builderPriorities = { balanced: 'Balanced', compact: 'Compact', complex: 'More features', serviceable: 'Easy to maintain' };
@@ -53,6 +54,8 @@ function needsWork(goal) {
     [/\b(schematic|wiring diagram|circuit diagram)\b/i, 'circuits/', 'Schematic'],
     [/\b(casing|enclosure|housing|case)\b/i, 'engineering/|modeling/', 'Enclosure'],
     [/\b(arduino code|arduino sketch|firmware)\b/i, 'ide/', 'Firmware'],
+    [/\b(?:gear train|gearbox)\b/i, 'mechanical/', 'Mechanical gear train'],
+    [/\b(?:plotter drawing|pen plot)\b/i, 'plotter/', 'Plotter drawing'],
   ].filter(([pattern]) => pattern.test(goal));
 }
 
@@ -87,13 +90,15 @@ function nextDimmerCommand(files, checks, workflow, original) {
 }
 
 function fanWorkflow(goal) {
-  if (!/\b(?:make|build|design|create|add|generate|fix)\b/i.test(goal) ||
-      !/\bfans?\b/i.test(goal) || !/\bpotentiometer\b/i.test(goal) || !/\bspeed\b/i.test(goal)) return null;
+  if (!/\b(?:make|build|design|create|add|generate|fix|assemble|test)\b/i.test(goal) ||
+      !/\bfans?\b/i.test(goal) || !/\b(?:potentiometer|airflow|assembl\w*)\b/i.test(goal)) return null;
   const voltage = Number(goal.match(/\b(\d+(?:\.\d+)?)\s*(?:v|volts?)\b/i)?.[1] ?? 6);
   const size = Number(goal.match(/\b(\d+)\s*mm\b/i)?.[1] ?? 80);
   const specialDrive = /\b(?:brushless|4[- ]?(?:wire|pin)|ac|esp\w*|555|nano|without (?:code|an arduino))\b/i.test(goal);
+  const airflow = /\b(?:airflow|aerodynamics|wind tunnel)\b/i.test(goal);
+  const assembly = airflow || /\b(?:assembl\w*|blades?\s+(?:change|turn|spin))\b/i.test(goal);
   return {
-    casing: /\b(?:case|casing|housing|enclosure)\b/i.test(goal),
+    casing: assembly || /\b(?:case|casing|housing|enclosure)\b/i.test(goal), assembly, airflow,
     pcb: /\b(?:pcb|printed circuit board)\b/i.test(goal),
     controller: !specialDrive && voltage >= 4.5 && voltage <= 9 ? { action: 'fan_speed', voltage } : null,
     housing: [60, 80, 92, 120].includes(size) ? { action: 'fan_housing', size } : null,
@@ -129,14 +134,22 @@ function fanStatus(files, checks, workflow) {
   const control = components.find(({ type }) => type === 'potentiometer')?.id;
   const load = components.find(({ type }) => isMotor(type))?.id;
   const tested = checks.some(({ evidence, circuitVersion }) => evidence?.fanSpeed && circuitVersion === files[schematicPath]);
-  const housing = checks.some(({ evidence, engineeringHousing, engineeringVersion }) =>
-    (evidence?.fanHousing || engineeringHousing) && engineeringVersion === files[engineeringPath]);
+  const cad = readBuilderFile(files, engineeringPath)?.features ?? [];
+  const housing = ['fan-shroud', 'fan-rear-guard'].every((id) => cad.some((feature) => feature.id === id && !feature.suppressed)) ||
+    checks.some(({ evidence, engineeringHousing, engineeringVersion }) =>
+      (evidence?.fanHousing || engineeringHousing) && engineeringVersion === files[engineeringPath]);
+  const machine = readBuilderFile(files, assemblyFile), assembled = Boolean(machine?.fan);
+  const assemblyTest = Boolean(machine?.fan?.rpmTests?.length);
+  const airTest = checks.some(({ evidence }) => evidence?.openLanes > 0);
   let next;
   if (!components.length) next = workflow.controller;
   else if (control && load && !tested) next = { action: 'fan_check', control, load };
   // CAD depends on the physical fan dimensions, not on copper routing.
   else if (tested && workflow.casing && !housing) next = workflow.housing;
-  return { circuit: Boolean(control && load), tested, housing, next,
+  else if (tested && workflow.assembly && !assembled) next = { action: 'fan_assembly', motor: load, control };
+  else if (tested && workflow.assembly && !assemblyTest) next = { action: 'assembly_check' };
+  else if (tested && workflow.airflow && !airTest) next = { action: 'fan_airflow' };
+  return { circuit: Boolean(control && load), tested, housing, assembled, assemblyTest, airTest, next,
     instruction: control && load ? 'Use fan_check to verify the potentiometer actually controls motor RPM.' :
       'Use fan_speed when it fits, or schematic with a DC fan/motor, supply return and potentiometer. An LED check does not satisfy this goal.' };
 }
@@ -149,8 +162,11 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
   const dimmer = dimmerWorkflow(goal, original);
   const fan = fanWorkflow(goal);
   const cadGoal = cadDeliverables(goal);
+  const gearGoal = /\b(?:gear train|gearbox)\b/i.test(goal) && /\b(?:check|test|verify|calculate|measure|show|report)\b/i.test(goal);
+  const gearRpm = gearGoal && goal.match(/(-?\d+(?:\.\d+)?)\s*rpm\b/i);
+  const outputProgram = /\b(?:export|save|generate)\b[^.\n]{0,60}\b(?:g-code|gcode)\b/i.test(goal);
   const ledAllowed = /\bleds?\b|\blight-emitting diode\b/i.test(goal);
-  const targets = needsWork(goal);
+  const targets = needsWork(goal).filter(([, , label]) => !fan || label !== 'Enclosure');
   if (dimmer) targets.push([null, 'circuits/', 'Schematic']);
   let summary = '', failures = 0, idle = 0, plannerWritten = false, previousFinish = false;
   let failedMeasurement;
@@ -164,17 +180,27 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
     }).map(([, , label]) => label);
     if (cadGoal.model && !changedFiles.includes(engineeringPath)) missing.push('Editable Engineering model');
     if (cadGoal.step && !changedFiles.some((file) => /\.(?:stp|step)$/i.test(file))) missing.push('STEP export');
+    const gearFile = 'mechanical/gear-train.json';
+    const gearCheck = gearGoal && !checks.some(({ evidence, mechanicalVersion }) =>
+      evidence?.gearsRpm && mechanicalVersion === files[gearFile]);
+    if (gearCheck) missing.push('Gear ratios and RPM check');
+    if (outputProgram && !changedFiles.includes('cnc/program.nc')) missing.push('G-code export');
+    const gearSource = gearCheck && readBuilderFile(files, gearFile)?.sourceId;
+    const gearNext = gearSource ? { action: 'gear_check', sourceId: gearSource, rpm: Number(gearRpm?.[1] ?? 60) } : null;
     const dimensionsUnverified = cadGoal.measurement && !checks.some(({ evidence, engineeringVersion }) =>
       evidence?.measurements && engineeringVersion === files[engineeringPath]);
     if (dimensionsUnverified) missing.push('Requested Engineering dimensions check');
     const measurementNext = dimensionsUnverified && changedFiles.includes(engineeringPath) &&
       failedMeasurement !== files[engineeringPath] ? { action: 'engineering_check', expect: [cadGoal.measurement] } : null;
     const fanState = fan && fanStatus(files, checks, fan);
-    const suggestedNext = fanState?.next ?? nextDimmerCommand(files, checks, dimmer, original) ?? measurementNext;
+    const suggestedNext = fanState?.next ?? nextDimmerCommand(files, checks, dimmer, original) ?? measurementNext ?? gearNext;
     if (fanState) {
       if (!fanState.circuit) missing.unshift('Fan speed circuit');
       else if (!fanState.tested) missing.push('Fan RPM test');
       if (fan.casing && !fanState.housing && !missing.includes('Enclosure')) missing.push('Enclosure');
+      if (fan.assembly && !fanState.assembled) missing.push('Fan assembly');
+      else if (fan.assembly && !fanState.assemblyTest) missing.push('Live knob sweep');
+      if (fan.airflow && !fanState.airTest) missing.push('Fan airflow test');
     }
     if (dimmer && !checks.some(({ evidence }) => evidence?.dimmerMilliamps) && !missing.includes('Schematic')) missing.push('Dimming check');
     const messages = [
@@ -219,7 +245,7 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
         update({ label: 'Reviewing the draft against the project goal.' });
         continue;
       }
-      if (action === 'planning' && plannerWritten && targets.length) {
+      if (action === 'planning' && plannerWritten && (targets.length || fan)) {
         throw new Error('The Planner has been updated. Continue with the remaining project deliverables: ' + (missing.join(', ') || 'verify the draft') + '.');
       }
       if (fan && !ledAllowed && ['circuit_module', 'led_panel', 'led_indicator'].includes(action)) {
@@ -241,7 +267,9 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
       fingerprint = JSON.stringify([action, params]);
       if (!useRecovery && rejected.has(fingerprint)) throw new Error('The same input already failed. ' + rejected.get(fingerprint));
       const inputsToRun = action === 'engineering_check' && cadGoal.measurement
-        ? { ...params, expect: [{ ...cadGoal.measurement, ...(params.expect?.[0]?.body && { body: params.expect[0].body }) }] } : params;
+        ? { ...params, expect: [{ ...cadGoal.measurement, ...(params.expect?.[0]?.body && { body: params.expect[0].body }) }] }
+        : action === 'gear_check' && gearGoal
+          ? { ...params, requireConnected: true, ...(gearRpm && { rpm: Number(gearRpm[1]) }) } : params;
       const result = await execute(action, inputsToRun);
       signal.throwIfAborted();
       if (result.evidence?.fanSpeed) result.circuitVersion = files[schematicPath];
@@ -253,12 +281,22 @@ export async function buildProjectDraft({ goal, priority, original, files, promp
       if (result.evidence?.fanHousing || result.engineeringHousing || result.evidence?.measurements) {
         result.engineeringVersion = files[engineeringPath];
       }
+      if (result.evidence?.gearsRpm) result.mechanicalVersion = files[gearFile];
       if (action === 'planning') plannerWritten = true;
       feedback = JSON.stringify(result.evidence ?? { status: result.label }).slice(0, 6800);
       toolResults.delete(action);
       toolResults.set(action, { action, result: feedback.slice(0, ['guide', 'catalog'].includes(action) ? 2500 : 1350) });
       if (result.paths?.length && (action !== 'planning' || !targets.length)) { failures = 0; idle = 0; rejected.clear(); }
       if (result.label) update(result);
+      if (fan?.airflow && action === 'fan_airflow' && result.evidence?.openLanes > 0 &&
+          missing.every((item) => ['Live knob sweep', 'Fan airflow test'].includes(item))) {
+        return 'Verified the assembled rotor and live speed control, and prepared the casing airflow test in Aerodynamics.';
+      }
+      if (gearGoal && action === 'gear_check' && result.evidence?.gearsRpm && !result.evidence.locked &&
+          missing.every((item) => item === 'Gear ratios and RPM check')) {
+        return 'Verified the gear train · ' + result.evidence.gearsRpm.map(({ id, rpm }) =>
+          id + ' ' + rpm + ' RPM' + (rpm ? (rpm > 0 ? ' clockwise' : ' counterclockwise') : '')).join(' · ') + '.';
+      }
       if (cadGoal.measurement && cadGoal.step && action === 'engineering_export' && result.paths?.length &&
           missing.every((item) => item === 'STEP export')) {
         return 'Verified the requested Engineering geometry and exported the editable design as STEP.';

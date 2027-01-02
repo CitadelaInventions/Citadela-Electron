@@ -53,8 +53,15 @@ export function normalizeAssembly(raw) {
   const test = raw?.driveTest;
   const driveTest = ids.has(test?.part) && [test.open, test.close, test.motor].every((id) => text(id))
     ? { part: test.part, open: text(test.open), close: text(test.close), motor: text(test.motor) } : null;
+  const fan = raw?.fan;
+  const fanDrive = [fan?.motor, fan?.rotor, fan?.shroud, fan?.guard].every((id) => ids.has(id)) && text(fan.control)
+    ? { motor: fan.motor, rotor: fan.rotor, shroud: fan.shroud, guard: fan.guard, control: text(fan.control),
+      diameter: assemblyNumber(fan.diameter, 30, 200, 69), rear: assemblyNumber(fan.rear, 12, 60, 28.2),
+      ...(Array.isArray(fan.rpmTests) && { rpmTests: fan.rpmTests.slice(0, 8).filter(({ position, rpm } = {}) =>
+        Number.isFinite(position) && position >= 0 && position <= 1 && Number.isFinite(rpm) && rpm >= 0) }),
+    } : null;
   return { version: 2, sources, parts, joints, firmware, controller: text(raw?.controller), demo: Boolean(example), example,
-    ...(travelLimits.length && { travelLimits }), ...(driveTest && { driveTest }),
+    ...(travelLimits.length && { travelLimits }), ...(driveTest && { driveTest }), ...(fanDrive && { fan: fanDrive }),
     gravity: assemblyNumber(raw?.gravity, 0, 30, 9.81), floor: raw?.floor !== false,
     speed: assemblyNumber(raw?.speed, .25, 2, 1) };
 }

@@ -160,7 +160,7 @@ export function createWindTracers(scene, render) {
     frame = requestAnimationFrame(tick);
   }
 
-  function configure(meshes, direction, velocity, amount) {
+  function configure(meshes, direction, velocity, amount, ductLanes) {
     flow.copy(direction);
     up.set(0, 1, 0);
     if (Math.abs(flow.dot(up)) > .95) up.set(0, 0, 1);
@@ -168,7 +168,7 @@ export function createWindTracers(scene, render) {
     up.crossVectors(flow, right).normalize();
     const group = new THREE.Box3();
     solids = meshes.map((mesh) => {
-      mesh.geometry.boundsTree = new MeshBVH(mesh.geometry);
+      mesh.geometry.boundsTree ??= new MeshBVH(mesh.geometry);
       mesh.raycast = acceleratedRaycast;
       const box = new THREE.Box3().setFromBufferAttribute(mesh.geometry.attributes.position);
       group.union(box);
@@ -205,6 +205,7 @@ export function createWindTracers(scene, render) {
         }
       }
     }
+    if (ductLanes) lanes = ductLanes;
     solids.forEach((entry) => { entry.swept = entry.box.clone().expandByScalar(run * .24 + width * .10); });
     stretch = run / 90;
     speed = velocity;

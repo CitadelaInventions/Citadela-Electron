@@ -235,6 +235,10 @@ export function createAssemblyScene(host, actions) {
   }
   return {
     canvas, rebuild, choose, invalidate, showShaft, showBores,
+    turnControl(id, position) {
+      const knob = objectsById.get(id)?.moving.knob;
+      if (knob) { knob.rotation.z = (.5 - position) * Math.PI * 1.5; invalidate(); }
+    },
     center: () => orbit.target.clone(),
     show() { visibility = true; resize(); },
     hide() { visibility = false; if (frame) cancelAnimationFrame(frame); frame = null; },
@@ -247,6 +251,7 @@ export function createAssemblyScene(host, actions) {
         const shaftAngle = runtime.shaftAngle(id);
         if (moving.rotor) moving.rotor.rotation.x = shaftAngle ?? signals?.angleRadians ?? 0;
         if (moving.horn) moving.horn.rotation.z = -(shaftAngle ?? ((signals?.angleDegrees ?? 90) - 90) * Math.PI / 180);
+        if (moving.knob && circuitId) moving.knob.rotation.z = (.5 - (runtime.part(circuitId)?.params.position ?? .5)) * Math.PI * 1.5;
         if (moving.lamp?.material?.emissive) moving.lamp.material.emissiveIntensity = (signals?.brightness ?? 0) * 2.1;
         for (const { id, role, node } of packages) if (role === 'lamp' && node.material?.emissive) {
           node.material.emissiveIntensity = (runtime.readout(id)?.brightness ?? 0) * 2.1;

@@ -736,7 +736,13 @@ function getMechanicalStudio() {
 function getModelStudio() {
   if (modelStudio) return Promise.resolve(modelStudio);
   loadingModel ??= Promise.all([import('./modelStudio.js'), readSolidWorkspace().catch(() => null)]).then(([{ createModelStudio }, saved]) => {
-    modelStudio = createModelStudio($('modelViewport'), $('aeroViewport'), downloadFile, registerGlow, modelDraft ?? saved);
+    modelStudio = createModelStudio($('modelViewport'), $('aeroViewport'), downloadFile, registerGlow, modelDraft ?? saved, async () => {
+      const machine = assemblyStudio?.snapshot() ?? (assemblyDraft === undefined ? storedStudio(assemblyStorage) : assemblyDraft);
+      const cad = engineeringStudio?.snapshot() ?? engineeringDraft ?? storedStudio(engineeringStorage);
+      if (!machine?.fan || !cad || !window.engineeringCAD) throw new Error('Open a project with an assembled fan and an Engineering casing.');
+      const { assembledFanTunnel } = await import('./fanTunnel.js');
+      return assembledFanTunnel(machine, await window.engineeringCAD.run(cad, 'build'));
+    });
     return modelStudio;
   }).catch((error) => { loadingModel = null; throw error; });
   return loadingModel;
@@ -778,6 +784,11 @@ function getAssemblyStudio() {
       exact: window.engineeringCAD ? (model) => window.engineeringCAD.run(model, 'build') : null,
       sketch: () => ide?.snapshot(),
       compile: window.citadelaIde?.command ? (fqbn, source) => window.citadelaIde.command('compile', { fqbn, source }) : null,
+      openFanFlow: async (rpm) => {
+        const studio = await getModelStudio();
+        await studio.setFanFlow(rpm);
+        switchView('aero');
+      },
     });
     assemblyStudio.load(assemblyDraft === undefined ? storedStudio(assemblyStorage) : assemblyDraft);
     return assemblyStudio;

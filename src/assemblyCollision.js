@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, DoubleSide, Matrix4, Quaternion, Ray, Vector3 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, CylinderGeometry, DoubleSide, Matrix4, Quaternion, Ray, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 import { MeshBVH, SAH } from 'three-mesh-bvh';
@@ -75,6 +75,17 @@ export function meshesInterfere(a, aWorld, b, bWorld) {
   const transform = aWorld.clone().invert().multiply(bWorld);
   return a.bvh.intersectsGeometry(b.geometry, transform) ||
     containsVertex(a, b, transform) || containsVertex(b, a, transform.clone().invert());
+}
+
+export function axialSweepEnvelope(mesh) {
+  const coordinates = mesh.geometry.attributes.position;
+  let radius = 0;
+  for (let i = 0; i < coordinates.count; i++) radius = Math.max(radius, Math.hypot(coordinates.getX(i), coordinates.getY(i)));
+  const { min, max } = mesh.bounds;
+  const geometry = new CylinderGeometry(radius / Math.cos(Math.PI / 48) + .05, radius / Math.cos(Math.PI / 48) + .05,
+    max.z - min.z + .1, 48).rotateX(Math.PI / 2).translate(0, 0, (max.z + min.z) / 2);
+  geometry.computeBoundingBox();
+  return { geometry, bvh: new MeshBVH(geometry), bounds: geometry.boundingBox };
 }
 
 export const collisionPair = (a, b) => [a, b].sort().join('\u0000');

@@ -6,6 +6,12 @@ import { Worker } from 'node:worker_threads';
 import { compileUnoSketch } from '../electron/arduinoCompiler.cjs';
 import { builderCommandGuide, builderPrompt, projectBuilderCommands } from '../src/projectBuilderCommands.js';
 import { buildProjectDraft } from '../src/projectBuilderSession.js';
+import { projectBuilderWorkbench } from '../src/projectBuilderWorkbench.js';
+
+globalThis.document = { createElement: () => ({ getContext: () => ({
+  measureText: (text) => ({ width: text.length * 22 }), fillText() {}, fillRect() {}, clearRect() {},
+  createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }), putImageData() {},
+}) }) };
 
 const goal = 'build a desktop fan that can be controlled with a potentiometer to control the fan speed. Make a casing.';
 const original = {}, files = {}, checks = [], commands = [], labels = [];
@@ -54,6 +60,21 @@ try {
   assert.deepEqual((await execute('engineering_check', {})).evidence.collisions, []);
   const cad = JSON.parse(files['engineering/model.cieng']);
   assert.equal(cad.features.filter(({ name, kind }) => /mounting hole/.test(name) && kind === 'extrude').length, 8);
+
+  const simulator = projectBuilderCommands({ files, custom: [], pendingChat: [], validate: (input) => input, signal,
+    api: projectBuilderWorkbench({ exact, compile }) });
+  const assembled = await simulator('fan_assembly', {});
+  assert.ok(assembled.evidence.rotor);
+  assert.equal(JSON.parse(files['modeling/solids.json'])[0].shape, 'Imported mesh');
+  const spinning = await simulator('assembly_check', {});
+  assert.ok(spinning.evidence.controls[3].rpm > 600);
+  assert.ok(spinning.evidence.controls[3].revolutions > spinning.evidence.controls[1].revolutions);
+  assert.ok(spinning.evidence.controls[4].rpm < spinning.evidence.controls[3].rpm * .35);
+  const airflow = await simulator('fan_airflow', {});
+  assert.ok(airflow.evidence.openLanes > 0 && airflow.evidence.openLanes < airflow.evidence.testedLanes);
+  assert.equal(airflow.evidence.readings[0].flow, 0);
+  assert.ok(airflow.evidence.readings[3].flow > airflow.evidence.readings[1].flow);
+  console.log('Assembly sweep:', spinning.evidence.controls.map(({ rpm }) => rpm), 'airflow:', airflow.evidence.readings.map(({ flow }) => flow.toFixed(2)));
 
   const featureReference = builderCommandGuide({ feature: 'forceback' });
   assert.ok(Object.hasOwn(featureReference.inputs, 'selector'));
@@ -109,6 +130,28 @@ try {
   assert.ok(plateLog.some((label) => label.includes('before exporting STEP')));
   assert.ok(plateLog.some((label) => label.includes('dimensions passed')));
   assert.match(plateFiles['engineering/plate.step'], /^ISO-10303-21;/);
+
+  const adjacentFiles = {};
+  const adjacent = projectBuilderCommands({ files: adjacentFiles, custom: [], pendingChat: [], signal,
+    api: projectBuilderWorkbench({ exact, compile }) });
+  await adjacent('planning', { tasks: [{ id: 'draw', title: 'Draw fixture', tab: 'designer' }, { id: 'verify', title: 'Verify fixture', tab: 'cnc' }],
+    links: [{ from: 'draw', to: 'verify', kind: 'sequence', notes: 'Review the cutter path first.' }] });
+  await adjacent('planning', { tasks: [{ id: 'draw', status: 'done' }] });
+  assert.equal(JSON.parse(adjacentFiles['planning/board.json']).blocks[0].status, 'done');
+  const meshRecovery = await adjacent('mechanical', { sourceId: 'gear-train-01', attachments: [{ a: 'drive', b: 'output', kind: 'shaft' }], gears: [
+    { id: 'drive', kind: 'spur', teeth: 20, module: 2, x: 0, y: 0 },
+    { id: 'output', kind: 'spur', teeth: 40, module: 2, x: 60, y: 0 },
+  ] });
+  assert.deepEqual(meshRecovery.evidence.shaftLinksReplacedByMesh, [['drive', 'output']]);
+  const gears = await adjacent('gear_check', { rpm: 120 });
+  assert.equal(gears.evidence.gearsRpm.find(({ id }) => id === 'output').rpm, -60);
+  await adjacent('cnc_objects', { stock: { width: 80, height: 50, thickness: 4, diameter: 2, workSystem: 'G55' },
+    items: [{ id: 'pocket', type: 'rectangle', operation: 'pocket', x: 40, y: 25, width: 22, height: 12, depth: 1 }] });
+  await adjacent('cnc_preview', { export: true });
+  const gcode = await adjacent('gcode_check', {});
+  assert.equal(gcode.evidence.workSystem, 'G55');
+  assert.ok(gcode.evidence.cutCount > 0);
+  assert.equal(builderCommandGuide({ workspace: 'aero', command: 'scenario' }).controls.tracers[1], 6000);
   console.log('Fan simulation RPM:', rpm.map(({ rpm: speed }) => speed).join(' / '),
     '· casing, clearances, feature revision, STEP round-trip and rail motion passed.');
 } finally {

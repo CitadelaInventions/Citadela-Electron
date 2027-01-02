@@ -1,12 +1,12 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Euler, Quaternion, Vector3 } from 'three';
+import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { analyzeCircuit } from './circuitModel.js';
 import { createUnoFleet } from './unoRuntime.js';
 import { restoreFloorHeights } from './gearFloors.js';
 import { buildGearDrive } from './planetaryDrive.js';
 import { gearConnections, turnDrive } from './gearTrain.js';
 import { collisionMesh, collisionObstacle, collisionPair, isConvexAssemblyMesh,
-  movingCollisionObstacle, sweptAssemblyInterference } from './assemblyCollision.js';
+  axialSweepEnvelope, meshesInterfere, movingCollisionObstacle, sweptAssemblyInterference } from './assemblyCollision.js';
 
 export const assemblyStep = 1 / 120;
 const mm = .001;
@@ -210,6 +210,10 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
     }
   }
   for (const node of movers.values()) Object.assign(node, mountingData(node, parts, definitions));
+  const rotor = model.fan && movers.get(model.fan.rotor);
+  const axialRotor = rotor?.mode === 'spin' && Math.abs(rotor.axis.z) > .9999 && rotor.pivot.lengthSq() < 1e-12 && meshes.get(rotor.id)
+    ? axialSweepEnvelope(meshes.get(rotor.id)) : null;
+  const clearance = new Map(), unit = new Vector3(1, 1, 1);
   function drivenRoot(node) {
     while (node.mode === 'follow' && movers.has(node.parent)) node = movers.get(node.parent);
     return node;
@@ -235,9 +239,10 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
         plan.inertia += part.mass * (node.ratio * mm) ** 2;
         continue;
       }
-      const [x, , z] = entries.get(id).bounds.size.map((value) => value * mm);
+      const [x, y, z] = entries.get(id).bounds.size.map((value) => value * mm), axis = drivenRoot(node).axis;
       const offset = threeVector(body.translation()).distanceTo(bodies.get(node.id).translation());
-      plan.inertia += part.mass * ((x * x + z * z) / 12 + offset ** 2) * node.ratio ** 2;
+      const diameterSquared = (1 - axis.x ** 2) * x * x + (1 - axis.y ** 2) * y * y + (1 - axis.z ** 2) * z * z;
+      plan.inertia += part.mass * (diameterSquared / 12 + offset ** 2) * node.ratio ** 2;
     }
   }
   const fleet = createUnoFleet(), circuit = structuredClone(document ?? { components: [], wires: [] });
@@ -327,7 +332,25 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
       }
       const relevant = [...obstacles.filter(({ id }) => movers.get(id)?.plan !== plan),
         ...pairs.map((motion) => movingCollisionObstacle(motion, parts.get(motion.id).name))];
-      const { fraction, hit } = sweptAssemblyInterference(pairs, relevant, model.floor, ignored);
+      let collisionPairs = ignored;
+      const spinning = axialRotor && stationary.has(plan.id) && pairs.find(({ id }) => id === rotor.id);
+      if (spinning) {
+        const axis = zAxis.clone().applyQuaternion(spinning.from.rotation);
+        const worldAxis = new Quaternion().setFromUnitVectors(zAxis, axis);
+        const world = new Matrix4().compose(spinning.from.position, worldAxis, unit);
+        for (const obstacle of relevant) {
+          if (obstacle.id !== model.fan.shroud && obstacle.id !== model.fan.guard || !stationary.has(obstacle.id) || liveMoves.has(obstacle.id)) continue;
+          const previous = clearance.get(obstacle.id);
+          const clear = previous?.obstacle.equals(obstacle.world) && previous.position.distanceToSquared(spinning.from.position) < 1e-8 &&
+              previous.axis.distanceToSquared(axis) < 1e-8 ? previous.clear : !meshesInterfere(axialRotor, world, obstacle.mesh, obstacle.world);
+          clearance.set(obstacle.id, { obstacle: obstacle.world, position: spinning.from.position, axis, clear });
+          if (clear) {
+            if (collisionPairs === ignored) collisionPairs = new Set(ignored);
+            collisionPairs.add(collisionPair(rotor.id, obstacle.id));
+          }
+        }
+      }
+      const { fraction, hit } = sweptAssemblyInterference(pairs, relevant, model.floor, collisionPairs);
       if (hit) {
         plan.jam = { ...hit, direction: Math.sign(delta),
           fixed: stationary.has(plan.id) && !liveMoves.has(plan.id) &&
@@ -466,7 +489,7 @@ export function createAssemblySimulation(model, entries, document, mechanics = n
     jam(id) { return (movers.get(id)?.plan ?? plans.get(id))?.jam; },
     get obstruction() { return [...plans.values()].find((plan) => plan.jam)?.jam; },
     shaftAngle(id) { return plans.get(id)?.angle; },
-    destroy() { world.free(); },
+    destroy() { axialRotor?.geometry.dispose(); world.free(); },
     serial: (id) => fleet.get(id)?.serial() ?? '',
   };
 }
